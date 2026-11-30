@@ -33,7 +33,7 @@ const mediacheck = require('./mediacheck');
 types.setTypeParser(20, (v) => Number(v)); // BIGINT (timestamps) -> number
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const COLLECTIONS = ['users', 'servers', 'messages', 'dms', 'friendships', 'emojis', 'payments', 'bots', 'calllog', 'themes', 'groups', 'gmsgs', 'badges', 'artists', 'affiliates', 'wordle', 'contexto', 'puzzle', 'notices', 'applications', 'features', 'releases', 'linkblocks', 'switches', 'devthemes'];
+const COLLECTIONS = ['users', 'servers', 'messages', 'dms', 'friendships', 'emojis', 'payments', 'bots', 'calllog', 'themes', 'groups', 'gmsgs', 'badges', 'artists', 'affiliates', 'wordle', 'contexto', 'puzzle', 'notices', 'applications', 'features', 'releases', 'linkblocks', 'switches', 'devthemes', 'posts'];
 const SCHEMA = process.env.DB_SCHEMA;
 if (SCHEMA && !/^[a-z_][a-z0-9_]*$/i.test(SCHEMA)) throw new Error('DB_SCHEMA may only contain letters, digits and underscores');
 
@@ -424,9 +424,10 @@ async function dropBlobs(items) {
 // ---------- images ----------
 const imageId = () => crypto.randomBytes(16).toString('hex'); // unguessable: the id is the access token for the URL
 // Everything anybody can see goes through here, so this is where the nudity check sits (server/mediacheck.js). Throws MEDIA_REFUSED (a 422).
-async function putImage(buf) {
+// `checked`: the caller already ran the check on the picture this one was made from (post pictures are checked as uploaded, then converted to AVIF).
+async function putImage(buf, { checked = false } = {}) {
   buf = require('./images').trimImage(buf); // nothing after the end of a PNG/JPEG/WebP is stored (a no-op for GIFs, audio and anything else)
-  await mediacheck.guardPublic(buf);
+  if (!checked) await mediacheck.guardPublic(buf);
   const iid = imageId();
   const sealed = seal(buf, `images:${iid}`);
   const { data, loc } = await placeBlob(`images/${iid}`, sealed);

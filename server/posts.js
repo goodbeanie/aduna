@@ -1,0 +1,235 @@
+'use strict';
+// Posts: a picture and/or some text, with likes and comments, and optionally a server or a shop item attached. Pure: no Express, no database,
+// no sharp (tested by posts-test.js; the routes are in postroutes.js).
+//
+// db().posts[id] = {
+//   id, authorId, text, image (an image id, AVIF, or null), width, height,
+//   attach: { kind: 'server' | 'item', id } or null,
+//   likes: [userId], comments: [{ id, by, text, at }], reports: [{ by, reason, at }],
+//   hidden: bool (enough reports from established accounts: only the author sees it until a moderator looks), createdAt
+// }
+// Nothing here trusts the request: every function builds a clean value from what it is given.
+
+const listing = require('./listing');
+const linksafe = require('./linksafe');
+
+const LIMITS = {
+  text: 2000, comment: 500, comments: 300, likes: 20000,
+  imageBytes: 8 * 1024 * 1024,
+  page: 20, maxPage: 40,
+  reportsToHide: 3, maxReports: 100, details: 300,
+  perAuthorPerDay: 30,
+};
+const REASONS = listing.REASONS;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+
+// What a person typed, as one clean string. Control characters go (a newline stays), three or more blank lines become one, and the ends are trimmed.
+// null when it is not a string at all.
+function cleanText(v, max) {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  return Array.from(s).length > max ? undefined : s; // undefined: too long
+}
+
+// The addresses written in a text (with or without http://).
+function urlsIn(text) {
+  const out = [];
+  for (const m of String(text || '').matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi)) {
+    let u = m[0].replace(/[.,;:!?)\]}]+$/, '');
+    if (/^www\./i.test(u)) u = 'https://' + u;
+    out.push(u);
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+// null when fine, else a sentence for the person. `checks.flagged(text)` is the word checker (appropriate.flagged), `checks.domains` the set of blocked domains.
+function textProblem(text, checks = {}) {
+  if (!text) return null;
+  if (checks.flagged && checks.flagged(text)) return 'That text is not allowed on Aduna. Please change it.';
+  if (checks.domains) for (const u of urlsIn(text)) if (linksafe.blockedBy(linksafe.hostOf(u), checks.domains)) return 'That text has a link to a site that is blocked on Aduna.';
+  return null;
+}
+
+// What the composer sent: { text, attach } or { error }. `hasImage` says a picture goes with it.
+function cleanInput(body, { hasImage = false } = {}) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const text = b.text === undefined || b.text === null ? '' : cleanText(b.text, LIMITS.text);
+  if (text === null) return { error: 'Bad text' };
+  if (text === undefined) return { error: `A post can be at most ${LIMITS.text} characters` };
+  if (!text && !hasImage) return { error: 'Write something or add a picture' };
+  const a = b.attach;
+  let attach = null;
+  if (a !== undefined && a !== null) {
+    if (typeof a !== 'object' || Array.isArray(a) || (a.kind !== 'server' && a.kind !== 'item') || typeof a.id !== 'string' || !ID.test(a.id)) return { error: 'Bad attachment' };
+    attach = { kind: a.kind, id: a.id };
+  }
+  return { text, attach };
+}
+
+// May this person attach this? ctx: { server(id), isMember(server, uid), isOwner(server, uid), item(id), forSale(item) }. null when fine, else a sentence.
+function attachProblem(attach, uid, ctx) {
+  if (!attach) return null;
+  if (attach.kind === 'server') {
+    const s = ctx.server(attach.id);
+    if (!s || !ctx.isMember(s, uid)) return 'You can only attach a server you are in';
+    if (s.visibility === 'private') return 'Private servers cannot be attached to a post';
+    if (s.listingHold) return 'That server cannot be attached right now';
+    if (s.visibility !== 'public' && !ctx.isOwner(s, uid)) return 'Only the owner can attach a server that is not published';
+    return null;
+  }
+  const it = ctx.item(attach.id);
+  if (!it || !ctx.forSale(it)) return 'That item is not in the shop';
+  return null;
+}
+
+function makePost({ id, authorId, text, image = null, width = 0, height = 0, attach = null, now = Date.now() }) {
+  return { id, authorId, text, image, width, height, attach, likes: [], comments: [], reports: [], hidden: false, createdAt: now };
+}
+
+// Likes: true when the post is liked afterwards.
+function toggleLike(post, uid) {
+  const i = post.likes.indexOf(uid);
+  if (i >= 0) { post.likes.splice(i, 1); return false; }
+  if (post.likes.length >= LIMITS.likes) return false;
+  post.likes.push(uid);
+  return true;
+}
+
+// { comment } or { error }. `text` is already cleaned and checked.
+function addComment(post, { id, by, text, now = Date.now() }) {
+  const t = cleanText(text, LIMITS.comment);
+  if (t === undefined) return { error: `A comment can be at most ${LIMITS.comment} characters` };
+  if (!t) return { error: 'Write a comment' };
+  if (post.comments.length >= LIMITS.comments) return { error: 'This post has too many comments' };
+  const comment = { id, by, text: t, at: now };
+  post.comments.push(comment);
+  return { comment };
+}
+
+// The author of the comment, the author of the post, or a moderator may remove it. `moderator` is a boolean.
+function removeComment(post, commentId, uid, moderator = false) {
+  const i = post.comments.findIndex((c) => c.id === commentId);
+  if (i < 0) return { error: 'Not found', status: 404 };
+  const c = post.comments[i];
+  if (c.by !== uid && post.authorId !== uid && !moderator) return { error: 'You cannot remove that comment', status: 403 };
+  post.comments.splice(i, 1);
+  return { ok: true };
+}
+
+// One report per person. { ok } or { error }. Enough reports from accounts that are old enough hide the post until a moderator looks at it.
+function report(post, by, reason, details, users, now = Date.now()) {
+  if (post.authorId === by) return { error: 'You cannot report your own post' };
+  if (!REASONS.includes(reason)) return { error: 'Pick a reason' };
+  if (post.reports.some((r) => r.by === by)) return { error: 'You already reported this post' };
+  if (post.reports.length >= LIMITS.maxReports) return { ok: true };
+  const entry = { by, reason, at: now };
+  const d = cleanText(details === undefined || details === null ? '' : details, LIMITS.details);
+  if (d) entry.details = d;
+  post.reports.push(entry);
+  if (listing.countedReports(post.reports, users, now) >= LIMITS.reportsToHide) post.hidden = true;
+  return { ok: true };
+}
+
+// Who may see the post: everybody, except that a hidden post is only for its author (and moderators), and a blocked pair sees nothing of each other.
+function visibleTo(post, viewerId, { blockedEither = () => false, moderator = false } = {}) {
+  if (!post) return false;
+  if (post.authorId === viewerId) return true;
+  if (moderator) return true;
+  if (post.hidden) return false;
+  return !blockedEither(post.authorId, viewerId);
+}
+
+// The pages of a feed. `posts` is db().posts. opts: { viewerId, scope: 'all' | 'friends' | 'user', userId, friends: Set, before: cursor, limit, visible: (post) => bool }.
+// Newest first. Returns { posts, next: cursor | null }.
+const cursorOf = (p) => p.createdAt + '.' + p.id;
+function parseCursor(c) {
+  const m = /^(\d{1,16})\.([A-Za-z0-9_-]{1,64})$/.exec(typeof c === 'string' ? c : '');
+  return m ? { at: Number(m[1]), id: m[2] } : null;
+}
+function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set(), before = null, limit = LIMITS.page, visible = () => true } = {}) {
+  const lim = Math.max(1, Math.min(LIMITS.maxPage, Number.isInteger(limit) ? limit : LIMITS.page));
+  const cur = parseCursor(before);
+  const keep = (p) => {
+    if (!p || !visible(p)) return false;
+    if (scope === 'friends') return p.authorId === viewerId || friends.has(p.authorId);
+    if (scope === 'user') return p.authorId === userId;
+    return true;
+  };
+  const older = (p) => !cur || p.createdAt < cur.at || (p.createdAt === cur.at && p.id < cur.id);
+  const all = [];
+  for (const id in posts) { const p = posts[id]; if (keep(p) && older(p)) all.push(p); }
+  all.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
+  const page = all.slice(0, lim);
+  return { posts: page, next: all.length > lim ? cursorOf(page[page.length - 1]) : null };
+}
+
+// How many posts this person made since `since` (for the daily limit).
+const countSince = (posts, authorId, since) => { let n = 0; for (const id in posts) if (posts[id].authorId === authorId && posts[id].createdAt >= since) n++; return n; };
+
+// The card of an attachment, built from what is true now. ctx: { server(id), memberCount(server), item(id), forSale(item) }.
+// `unavailable` cards keep the name so the post still reads well, but offer nothing to join or buy.
+function attachView(attach, ctx) {
+  if (!attach) return null;
+  if (attach.kind === 'server') {
+    const s = ctx.server(attach.id);
+    if (!s) return { kind: 'server', id: attach.id, unavailable: true };
+    const open = s.visibility !== 'private' && !s.listingHold;
+    return {
+      kind: 'server', id: s.id, name: s.name, description: s.description || '', iconImage: s.iconImage || null, bannerImage: s.bannerImage || null,
+      theme: s.theme || null, members: ctx.memberCount(s), ...(open ? { code: s.inviteCode } : { unavailable: true }),
+    };
+  }
+  const it = ctx.item(attach.id);
+  if (!it) return { kind: 'item', id: attach.id, unavailable: true };
+  return {
+    kind: 'item', id: it.id, itemKind: it.kind === 'frame' || it.kind === 'stickers' ? it.kind : 'badge', name: it.name, image: it.image || null,
+    emoji: it.emoji || '', color: it.color || '#8c6b4f', price: it.price, ...(ctx.forSale(it) ? {} : { unavailable: true }),
+  };
+}
+
+// What the app is told about a post. ctx adds: { user(id) -> public user, viewerId, attach(attach) -> card }.
+function view(post, ctx) {
+  return {
+    id: post.id,
+    author: ctx.user(post.authorId),
+    text: post.text,
+    image: post.image || null,
+    width: post.width || 0,
+    height: post.height || 0,
+    attach: ctx.attach(post.attach),
+    likes: post.likes.length,
+    liked: post.likes.includes(ctx.viewerId),
+    comments: post.comments.length,
+    mine: post.authorId === ctx.viewerId,
+    hidden: post.hidden === true,
+    createdAt: post.createdAt,
+  };
+}
+
+function commentView(c, ctx) {
+  return { id: c.id, user: ctx.user(c.by), text: c.text, at: c.at, mine: c.by === ctx.viewerId };
+}
+
+// Takes a person out of every post: their posts go, and their likes and comments on other posts. Returns the image ids of the posts that went,
+// so the caller can delete the pictures.
+function removeUser(posts, uid) {
+  const images = [];
+  for (const id of Object.keys(posts)) {
+    const p = posts[id];
+    if (p.authorId === uid) { if (p.image) images.push(p.image); delete posts[id]; continue; }
+    p.likes = p.likes.filter((x) => x !== uid);
+    p.comments = p.comments.filter((c) => c.by !== uid);
+    p.reports = p.reports.filter((r) => r.by !== uid);
+  }
+  return images;
+}
+
+// Every image id the posts point at (so the startup cleanup keeps them).
+const imageIds = (posts) => Object.values(posts || {}).map((p) => p.image).filter(Boolean);
+
+module.exports = {
+  LIMITS, REASONS, cleanText, urlsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, addComment, removeComment, report, visibleTo,
+  feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor,
+};

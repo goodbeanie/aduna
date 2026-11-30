@@ -41,6 +41,9 @@ const terms = require('./terms'); // the current Terms of Service version and wh
 const activityLib = require('./activity');
 const polls = require('./polls');
 const wheels = require('./wheels'); // spin the wheel: a poster's options and a spin time; the server picks the winner at that time (see wheels.js)
+const postsLib = require('./posts'); // posts: a picture (saved as AVIF) and text, likes, comments, a server or shop item attached (rules in posts.js, routes in postroutes.js)
+const postRoutes = require('./postroutes');
+const shopLib = require('./shop');
 const wordleLib = require('./wordle'); // Wordle: a daily word for Aduna (global) and one for each server (see the "wordle" block below)
 const contextoLib = require('./contexto'); // Contexto: a daily word guessed by meaning, same scopes as Wordle (see the "contexto" block below)
 const puzzleLib = require('./puzzle'); // Chess puzzle: a daily mate in 1, 2 or 3, same scopes as Wordle, and practice (see the "chess puzzle" block below)
@@ -110,6 +113,7 @@ const referencedImages = () => new Set([
   ...Object.values(store.db.badges || {}).flatMap((b) => stickersLib.stickersOf(b).map((s) => s.id)), // the pictures inside sticker packs (a sticker's id is its image id)
   ...Object.values(store.db.artists || {}).flatMap((a) => (Array.isArray(a.pieces) ? a.pieces : [])), // the pieces of art in an artist application
   ...Object.values(store.db.devthemes || {}).flatMap((t) => (t.images || []).map((p) => p.imageId)), // the pictures of developer themes
+  ...postsLib.imageIds(store.db.posts), // the pictures of posts
 ].filter(Boolean));
 const now = () => Date.now();
 const MAX_FILE = 20 * 1024 * 1024;          // largest file a person can attach
@@ -4888,6 +4892,7 @@ async function deleteAccount(u, { purge }) {
   recap.forget(RECAP_DIR, id);
   if (db().artists && db().artists[id]) delete db().artists[id];
   if (db().affiliates && db().affiliates[id]) delete db().affiliates[id]; // their videos and link name go with the account
+  const postImages = postsLib.removeUser(db().posts, id); // their posts go, and their likes and comments on other people's
   emitUserUpdate(u); // servers and friends see "Deleted user" straight away (before the memberships below are removed)
   for (const s of myServers(id)) {
     out.servers++;
@@ -4918,6 +4923,7 @@ async function deleteAccount(u, { purge }) {
   if (banner) store.deleteImage(banner).catch(() => {});
   if (avatarAnim) store.deleteImage(avatarAnim).catch(() => {});
   if (bannerAnim) store.deleteImage(bannerAnim).catch(() => {});
+  for (const img of postImages) store.deleteImage(img).catch(() => {});
   return out;
 }
 // ----- the appropriateness checker (server/appropriate.js) -----
@@ -6231,6 +6237,12 @@ const groups = groupsLib.create({
 });
 groups.register(app);
 
+// Posts (server/posts.js, server/postroutes.js): behind the 'social-posts' feature release. Must be registered before the /api 404 handler below.
+const postApi = postRoutes.create({
+  store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isOwner, appropriate, safetyHeader,
+  shop: shopLib, mediacheck, linkDomains: () => linkBlockDomains(),
+});
+postApi.register(app);
 // ----- yearly recap (what is counted, the counters and the files: recap.js) -----
 // In the first weeks of the year the one that just ended is built from the database and saved as small files on the VM, outside the database.
 // Everyone sees the global recap and their own; nobody sees anyone else's. A creator can build one from live data to try it in /admin > Recap, as themselves

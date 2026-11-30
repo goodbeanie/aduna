@@ -115,7 +115,15 @@ function gifInfo(b) {
   const width = b.readUInt16LE(6), height = b.readUInt16LE(8);
   return width && height ? { mime: 'image/gif', width, height } : null;
 }
-const sniffAny = (buf) => sniffImage(buf) || gifInfo(buf);
+// AVIF: only ever made by the server (post pictures, see avif.js), never accepted from an upload. The size is in the first "ispe" box.
+function avifInfo(b) {
+  if (!Buffer.isBuffer(b) || b.length < 32 || b.toString('latin1', 4, 8) !== 'ftyp' || !/^avi[fs]$/.test(b.toString('latin1', 8, 12))) return null;
+  const at = b.indexOf('ispe', 12, 'latin1');
+  if (at < 0 || at + 16 > b.length) return null;
+  const width = b.readUInt32BE(at + 8), height = b.readUInt32BE(at + 12);
+  return width && height ? { mime: 'image/avif', width, height } : null;
+}
+const sniffAny = (buf) => sniffImage(buf) || gifInfo(buf) || avifInfo(buf);
 
 // A still copy of a GIF: the header and palette, the first frame and the trailer. The pictures only play when hovered, so everything
 // that shows them at rest asks for this copy (?still=1), which is a fraction of the size. Nothing is decoded: the blocks are copied
@@ -200,4 +208,4 @@ function trimImage(b) {
   return b;
 }
 
-module.exports = { sniffImage, sniffAny, gifInfo, cleanGif, stillGif, trimImage };
+module.exports = { sniffImage, sniffAny, gifInfo, avifInfo, cleanGif, stillGif, trimImage };
