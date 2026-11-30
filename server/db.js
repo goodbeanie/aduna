@@ -1,12 +1,12 @@
-// Persistence: PostgreSQL (built for Neon), with every record encrypted at rest (AES-256-GCM).
+// Persistence: PostgreSQL (Neon or a server of your own), with every record encrypted at rest (AES-256-GCM).
 //
 // The rest of the server still talks to `store.db.users / servers / messages / dms / friendships`
 // and calls `store.save()` after changing something. This module keeps those collections in memory
 // and writes only the records that changed to Postgres, each one sealed with the master key.
-// Neon (or anyone with a copy of the database) only ever sees ciphertext.
+// Whoever hosts the database (or anyone with a copy of it) only ever sees ciphertext.
 //
 // Required environment:
-//   DATABASE_URL        Postgres connection string (Neon: copy it from the dashboard, "Connect").
+//   DATABASE_URL        Postgres connection string, e.g. postgres://aduna:password@localhost:5432/aduna (Neon: copy it from the dashboard, "Connect").
 //   DB_ENCRYPTION_KEY   64 hex chars (32 bytes). In production this is required. For local development
 //                       only, if it is not set a key is created once and kept in data/db.key.
 // Optional:
@@ -151,7 +151,7 @@ async function load() {
 async function init() {
   if (pool) return;
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error('DATABASE_URL is not set. Create a free Neon project (neon.tech), copy its connection string and set it as DATABASE_URL.');
+  if (!url) throw new Error('DATABASE_URL is not set. Set it to the connection string of a Postgres database (one on your own server, or a Neon project).');
   KEY = getMasterKey();
   r2Setup();
   diskSetup();

@@ -24,6 +24,8 @@
     "dev": "concurrently \"node --watch server/index.js\" \"npm --prefix client run dev\"",
     "build": "node server/contexto-build.js --if-missing && npm --prefix client install --include=dev && npm --prefix client run build",
     "puzzles:bank": "node server/make-puzzle-bank.js 150",
+    "db:migrate": "node server/migrate-db.js",
+    "db:backup": "node server/backup-db.js",
     "test:puzzle": "node server/puzzle-test.js",
     "test:recap": "node client/scripts/recap-test.mjs && node server/recap-test.js && node server/recap-flow-test.js",
     "test:recapcounters": "node server/groups-test.js && node server/shop-test.js && node server/events-test.js",
