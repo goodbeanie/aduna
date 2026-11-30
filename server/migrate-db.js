@@ -1,6 +1,8 @@
 // Copies everything from one Aduna database into another, for example from Neon to a Postgres on your own server.
 //
-//   FROM_DATABASE_URL=postgres://...old...  TO_DATABASE_URL=postgres://...new...  node server/migrate-db.js
+//   FROM_DATABASE_URL=postgres://...old...  TO_DATABASE_URL=postgres://...new...  npm run db:migrate
+//
+// Stop the server that uses the old database first. It keeps its data in memory and saves in batches, so anything it writes after the copy is lost.
 //
 // Before you run it: start Aduna once against the NEW database (DATABASE_URL = the new address) and stop it again. That only makes the empty tables.
 // The rows are copied exactly as they are. They are already sealed with DB_ENCRYPTION_KEY, so this tool never needs the key and never sees plain text,
