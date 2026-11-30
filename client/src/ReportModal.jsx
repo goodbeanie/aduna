@@ -26,7 +26,8 @@ export default function ReportModal({ info, path, kind = 'listing', onClose }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
-  const message = kind === 'message';
+  const post = kind === 'post';
+  const message = kind === 'message' || post;
   const send = async () => {
     setBusy(true); setErr('');
     try { await api(path, { method: 'POST', body: { reason, details } }); setDone(true); }
@@ -34,7 +35,7 @@ export default function ReportModal({ info, path, kind = 'listing', onClose }) {
     setBusy(false);
   };
   return (
-    <Modal title={message ? 'Report message' : `Report ${info.name}`} onClose={onClose}>
+    <Modal title={post ? 'Report post' : message ? 'Report message' : `Report ${info.name}`} onClose={onClose}>
       {done ? (
         <>
           <p>Thank you. Your report was sent to the moderators. {message ? 'The person who wrote it is' : 'The server owner is'} not told who reported.</p>
@@ -42,9 +43,9 @@ export default function ReportModal({ info, path, kind = 'listing', onClose }) {
         </>
       ) : (
         <>
-          <p className="muted small">{message ? `What is wrong with this message from ${info.name}?` : 'What is wrong with this listing?'}</p>
+          <p className="muted small">{post ? `What is wrong with this post from ${info.name}?` : message ? `What is wrong with this message from ${info.name}?` : 'What is wrong with this listing?'}</p>
           <div className="report-reasons">
-            {REASONS[kind].map(([id, label, hint]) => (
+            {REASONS[message ? 'message' : kind].map(([id, label, hint]) => (
               <label key={id} className={'report-reason keep-case' + (reason === id ? ' on' : '')}>
                 <input type="radio" name="report-reason" checked={reason === id} disabled={busy} onChange={() => setReason(id)} />
                 <span><b>{label}</b><span className="muted small"> {hint}</span></span>

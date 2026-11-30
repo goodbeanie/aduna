@@ -253,7 +253,7 @@ export function GameShelf({ games }) {
   );
 }
 
-export function UserCard({ user, presence, relation, canMessage = false, onClose, onMessage, onEdit, onShop, onAddFriend, onAccept }) {
+export function UserCard({ user, presence, relation, canMessage = false, onClose, onMessage, onEdit, onShop, onPosts, onAddFriend, onAccept }) {
   const th = useCardTheme(user);
   if (!user) return null;
   return (
@@ -279,6 +279,14 @@ export function UserCard({ user, presence, relation, canMessage = false, onClose
               <h4>MARKETPLACE</h4>
               <div className="plinks">
                 <button type="button" className="plink" onClick={onShop}><Icon name="bag" size={14} /><span>Marketplace</span></button>
+              </div>
+            </>
+          )}
+          {!user.bot && onPosts && (
+            <>
+              <h4>POSTS</h4>
+              <div className="plinks">
+                <button type="button" className="plink" onClick={onPosts}><Icon name="camera" size={14} /><span>See posts</span></button>
               </div>
             </>
           )}

@@ -1,0 +1,54 @@
+/* the Posts page (Posts.jsx) */
+.posts .pst-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+.pst-col { display: flex; flex-direction: column; gap: 12px; max-width: 640px; margin: 0 auto; }
+.pst-note { text-align: center; margin: 16px 0; }
+.pst-more { display: flex; justify-content: center; padding: 4px 0 16px; }
+
+.pst-composer { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.pst-composer textarea { resize: vertical; min-height: 72px; max-height: 280px; background: var(--bg); }
+.pst-composer-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pst-composer-foot .grow { flex: 1; }
+.pst-preview { position: relative; align-self: flex-start; max-width: 100%; }
+.pst-preview img { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; }
+.pst-preview .icon-btn { position: absolute; top: 6px; right: 6px; border-radius: 50%; background: var(--raised); color: var(--text); border: 1px solid var(--line); }
+.pst-chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; }
+.pst-chip .icon-btn { width: 24px; height: 24px; }
+.pst-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+.pst-picker-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-height: 220px; overflow-y: auto; }
+.pst-picker-col h5 { margin: 0 0 4px; font-size: 12px; letter-spacing: .08em; color: var(--muted); font-weight: 400; }
+.pst-picker-col button { padding: 7px 8px; border-radius: 8px; text-align: left; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pst-picker-col button:hover { background: var(--hover); }
+
+.pst-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.pst-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pst-who { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; color: var(--text); }
+.pst-who > span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.pst-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--head); }
+.pst-hidden { padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13px; color: var(--muted); }
+.pst-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.pst-pic { display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; border-radius: 10px; background: var(--bg); }
+.pst-foot { display: flex; gap: 4px; }
+.pst-act { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; color: var(--muted); font-size: 14px; }
+.pst-act:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.pst-act.on { color: var(--ink); font-weight: 600; }
+
+.pst-attach { border-radius: 12px; }
+.pst-item { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--line); background: var(--bg); }
+.pst-item-art { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; overflow: hidden; font-size: 24px; }
+.pst-item-art img { width: 100%; height: 100%; object-fit: cover; }
+.pst-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.pst-item-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--head); }
+.pst-dead { padding: 10px 12px; border: 1px dashed var(--line2); opacity: .75; }
+.pst-item.pst-dead { padding: 8px; }
+
+.pst-comments { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pst-comment { display: flex; align-items: flex-start; gap: 8px; }
+.pst-comment-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.pst-comment-main p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pst-comment-form { display: flex; gap: 8px; }
+.pst-comment-form input { flex: 1; min-width: 0; }
+
+@media (max-width: 700px) {
+  .posts .pst-body { padding: 10px 8px 24px; }
+  .pst-picker { grid-template-columns: 1fr; }
+}

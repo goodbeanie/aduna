@@ -39,6 +39,7 @@ import { mentionPreview, setChannelDirectory } from './Mentions.jsx';
 import { plainText } from './stickers.js';
 import Explorer from './Explorer.jsx';
 import Credits from './Credits.jsx';
+import Posts from './Posts.jsx';
 import { StorageDock } from './Storage.jsx';
 import { hasFeature } from './features.js';
 import { ZOOM_FEATURE } from './sharezoom.js';
@@ -1244,14 +1245,19 @@ function Main({ me, setMe, privKey, openServerId }) {
               <button data-item="shop" className={'chan' + (view.shop ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null, shop: true }); setShowList(false); }}>
                 <span className="hash"><Icon name="bag" size={18} /></span>{tr('shopTab')}{balance !== null && <span className="credit-count">{balance.toLocaleString()}</span>}
               </button>
+              {hasFeature(me, 'social-posts') && (
+                <button data-item="posts" className={'chan' + (view.posts ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null, posts: true }); setShowList(false); }}>
+                  <span className="hash"><Icon name="camera" size={18} /></span>Posts
+                </button>
+              )}
               <button data-item="quests" className={'chan' + (view.quests ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null, quests: true }); setShowList(false); }}>
                 <span className="hash"><Icon name="flag" size={18} /></span>{tr('questsTab')}
               </button>
-              <button data-item="friends" className={'chan' + (!view.userId && !view.groupId && !view.explore && !view.shop && !view.quests ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null }); setShowList(false); }}>
+              <button data-item="friends" className={'chan' + (!view.userId && !view.groupId && !view.explore && !view.shop && !view.quests && !view.posts ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null }); setShowList(false); }}>
                 <span className="hash"><Icon name="users" size={18} /></span>{tr('friends')}{fr.incoming.length > 0 && <span className="badge inline">{fr.incoming.length}</span>}
               </button>
               <div className="side-label">{tr('lblDMs')}</div>
-              {convos.length === 0 && groups.list.length === 0 && <div className="pad"><p className="muted">{tr('noConvos')}</p>{(view.userId || view.groupId || view.explore || view.shop || view.quests) && <button className="btn" onClick={() => { setView({ kind: 'dm', userId: null }); setShowList(false); }}>{tr('friends')}</button>}</div>}
+              {convos.length === 0 && groups.list.length === 0 && <div className="pad"><p className="muted">{tr('noConvos')}</p>{(view.userId || view.groupId || view.explore || view.shop || view.quests || view.posts) && <button className="btn" onClick={() => { setView({ kind: 'dm', userId: null }); setShowList(false); }}>{tr('friends')}</button>}</div>}
               {groups.list.map((g) => (
                 <button key={g.id} className={'chan dm group-row' + (g.id === view.groupId ? ' on' : '') + (unread['g:' + g.id] ? ' unread' : '')} onClick={() => openGroup(g.id)}>
                   <GroupIcon group={g} size={32} />
@@ -1377,7 +1383,8 @@ function Main({ me, setMe, privKey, openServerId }) {
       )}
       {view.kind === 'dm' && !dmUser && view.explore && <Explorer key={view.exploreTab || 'servers'} startTab={view.exploreTab} onBack={() => setShowList(true)} servers={servers} me={me} onServerUpdate={(sv) => { setServers((p) => p.map((x) => (x.id === sv.id ? sv : x))); addUsers(sv.members); }} />}
       {view.kind === 'dm' && !dmUser && (view.shop || view.quests) && <Credits page={view.shop ? 'shop' : 'quests'} storage={storage} onBack={() => setShowList(true)} rev={creditsRev} justPaid={justPaid} creator={!!me.creator} me={me} servers={servers} artistId={view.shop ? view.shopArtist || null : null} onAllItems={() => setView({ kind: 'dm', userId: null, shop: true })} />}
-      {view.kind === 'dm' && !dmUser && !group && !view.explore && !view.shop && !view.quests && (
+      {view.kind === 'dm' && !dmUser && view.posts && hasFeature(me, 'social-posts') && <Posts onBack={() => setShowList(true)} servers={servers} only={view.postsUser} onAll={() => setView({ kind: 'dm', userId: null, posts: true })} onUser={showUser} onShop={() => { setView({ kind: 'dm', userId: null, shop: true }); setShowList(false); }} />}
+      {view.kind === 'dm' && !dmUser && !group && !view.explore && !view.shop && !view.quests && !(view.posts && hasFeature(me, 'social-posts')) && (
         <Friends onBack={() => setShowList(true)} fr={fr} statusOf={statusOf} onMessage={openDm} onUser={showUser} onUserMenu={userMenu} onRequest={requestFriend} onAccept={acceptFriend} onRemove={removeFriend} blocked={social.blocked} onUnblock={unblockUser} servers={servers} me={me} users={users} voiceMembers={voice.members} onJoinVoice={(sid, cid) => { const sv = servers.find((x) => x.id === sid); const ch = sv?.channels.find((c) => c.id === cid); if (sv && ch) joinEventVoice(sv, ch); }} onSettings={() => setModal({ type: 'edit', tab: 'activity' })} onExplore={() => { setView({ kind: 'dm', userId: null, explore: true }); setShowList(false); }} />
       )}
       </div>
@@ -1498,6 +1505,7 @@ function Main({ me, setMe, privKey, openServerId }) {
         <UserCard user={users[modal.id]} relation={relationOf(modal.id)} canMessage={!!me.creator} presence={statusOf(modal.id)} onClose={() => setModal(null)}
           onMessage={() => openDm(users[modal.id])} onEdit={() => setModal({ type: 'edit' })}
           onShop={() => { setModal(null); setView({ kind: 'dm', userId: null, shop: true, shopArtist: modal.id }); setShowList(false); }}
+          onPosts={hasFeature(me, 'social-posts') ? () => { setModal(null); setView({ kind: 'dm', userId: null, posts: true, postsUser: { id: modal.id, name: users[modal.id].displayName } }); setShowList(false); } : undefined}
           onAddFriend={() => requestFriend(users[modal.id].username).catch((e) => showToast(e.message, 'error'))} onAccept={() => acceptFriend(modal.id)} />
       )}
       {modal?.type === 'edit' && <SettingsScreen initialTab={modal.tab} me={me} onClose={() => setModal(null)} onSaved={(u) => { setMe((m) => ({ ...m, ...u })); addUsers([u]); }} onPrefs={(p) => setMe((m) => ({ ...m, notifPrefs: p }))} onLogout={logout} getSocketId={() => socketRef.current?.id} />}
