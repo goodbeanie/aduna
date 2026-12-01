@@ -14,6 +14,8 @@ const MAX_TEXT = 2000;
 
 const POST_PATH = /^\/posts\/([A-Za-z0-9_-]{1,64})\/?$/;
 export const postIdFromPath = (path) => POST_PATH.exec(path)?.[1] || null;
+const PROFILE_PATH = /^\/posts\/u\/([^/]{1,64})\/?$/;
+export const profileIdFromPath = (path) => { const id = PROFILE_PATH.exec(path)?.[1]; return id ? decodeURIComponent(id) : null; };
 
 // The address bar follows the post that is open, without adding history entries (the phone Back stack in useBackStack.js counts them).
 function setAddress(url) {
@@ -187,7 +189,7 @@ function Profile({ id, me, servers, post, onFullProfile, onPerson }) {
           <div className="pf-avatar"><Avatar user={u} size={88} play /></div>
           <div className="pf-actions">
             {!self && <FollowButton userId={u.id} following={data.followedByMe} followsMe={data.followsMe} onChange={(f, n) => setData((d) => withFollow(d, f, n))} />}
-            <button type="button" className="btn" onClick={() => onFullProfile(u.id)}>Profile card</button>
+            {onFullProfile && <button type="button" className="btn" onClick={() => onFullProfile(u.id)}>Profile card</button>}
           </div>
         </div>
         <div className="pf-info">
@@ -205,17 +207,22 @@ function Profile({ id, me, servers, post, onFullProfile, onPerson }) {
 }
 
 // The Posts page. `start` opens it on one post ({ postId }) or one person ({ profileId }); otherwise it shows the feed.
-// onUser(id) opens the full profile card, onShop() the shop.
-export default function Posts({ onBack, servers, me, onUser, onShop, start }) {
+// onUser(id) opens the full profile card, onShop() the shop. home is the address of the feed: '/posts' when this is its own page, '/app' inside the app.
+export default function Posts({ onBack, servers, me, onUser, onShop, start, home = '/app' }) {
+  const own = home === '/posts';
   const [route, setRoute] = useState(() => (start?.postId ? { kind: 'post', id: start.postId } : start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed' }));
   const [tab, setTab] = useState('all');
   const [added, setAdded] = useState(null);
 
-  useEffect(() => () => { if (postIdFromPath(location.pathname)) setAddress('/app'); }, []);
+  useEffect(() => () => { if (!own && postIdFromPath(location.pathname)) setAddress('/app'); }, [own]);
 
-  const showFeed = () => { setRoute({ kind: 'feed' }); setAddress('/app'); };
+  const showFeed = () => { setRoute({ kind: 'feed' }); setAddress(home); };
   const showPost = (id) => { setRoute({ kind: 'post', id }); setAddress('/posts/' + id); };
-  const showProfile = (id) => { setRoute({ kind: 'profile', id }); if (postIdFromPath(location.pathname)) setAddress('/app'); };
+  const showProfile = (id) => {
+    setRoute({ kind: 'profile', id });
+    if (own) setAddress('/posts/u/' + encodeURIComponent(id));
+    else if (postIdFromPath(location.pathname)) setAddress('/app');
+  };
   const go = (href) => { const id = postIdFromPath(href); if (id) showPost(id); };
   const post = { onUser: showProfile, onShop, go };
 
@@ -224,7 +231,7 @@ export default function Posts({ onBack, servers, me, onUser, onShop, start }) {
   return (
     <section className="chat posts">
       <header className="chat-head">
-        {left && <button className="icon-btn back-btn" title="Back" aria-label={route.kind === 'feed' ? 'Back to list' : 'Back to posts'} onClick={left}><Icon name="back" size={22} /></button>}
+        {left && <button className="icon-btn back-btn" title="Back" aria-label={route.kind === 'feed' ? (own ? 'Back to Aduna' : 'Back to list') : 'Back to posts'} onClick={left}><Icon name="back" size={22} /></button>}
         <span className="hash"><Icon name="camera" size={20} /></span>
         <h3>{title}</h3>
         {route.kind === 'feed' && (

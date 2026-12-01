@@ -1252,7 +1252,7 @@ function Main({ me, setMe, privKey, openServerId }) {
                 <span className="hash"><Icon name="bag" size={18} /></span>{tr('shopTab')}{balance !== null && <span className="credit-count">{balance.toLocaleString()}</span>}
               </button>
               {hasFeature(me, 'social-posts') && (
-                <button data-item="posts" className={'chan' + (view.posts ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null, posts: true }); setShowList(false); }}>
+                <button data-item="posts" className={'chan' + (view.posts ? ' on' : '')} onClick={() => location.assign('/posts')}>
                   <span className="hash"><Icon name="camera" size={18} /></span>Posts
                 </button>
               )}
@@ -1511,7 +1511,7 @@ function Main({ me, setMe, privKey, openServerId }) {
         <UserCard user={users[modal.id]} relation={relationOf(modal.id)} canMessage={!!me.creator} presence={statusOf(modal.id)} onClose={() => setModal(null)}
           onMessage={() => openDm(users[modal.id])} onEdit={() => setModal({ type: 'edit' })}
           onShop={() => { setModal(null); setView({ kind: 'dm', userId: null, shop: true, shopArtist: modal.id }); setShowList(false); }}
-          onPosts={hasFeature(me, 'social-posts') ? () => { setModal(null); setView({ kind: 'dm', userId: null, posts: true, profileId: modal.id }); setShowList(false); } : undefined}
+          onPosts={hasFeature(me, 'social-posts') ? () => location.assign('/posts/u/' + encodeURIComponent(modal.id)) : undefined}
           onAddFriend={() => requestFriend(users[modal.id].username).catch((e) => showToast(e.message, 'error'))} onAccept={() => acceptFriend(modal.id)} />
       )}
       {modal?.type === 'edit' && <SettingsScreen initialTab={modal.tab} me={me} onClose={() => setModal(null)} onSaved={(u) => { setMe((m) => ({ ...m, ...u })); addUsers([u]); }} onPrefs={(p) => setMe((m) => ({ ...m, notifPrefs: p }))} onLogout={logout} getSocketId={() => socketRef.current?.id} />}
