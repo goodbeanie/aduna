@@ -25,6 +25,7 @@ exits. The first time the window is closed, a card explains that Aduna is still 
 ## Window and updates
 The window is frameless with its own top bar (`titlebar.html`): logo, a scan-for-updates button, and custom SVG minimize / maximize-restore /
 close buttons. The bar reads its colours from the page, so it follows the theme (including server themes) automatically.
+A posted status notice (server restart, back online and so on) shows in the middle of the bar, red, yellow or green like the bar on the website.
 
 Update status shows on the right of the server bar. The app scans 10 seconds after it opens, every 30 minutes (quietly), and when you press the
 refresh icon in the top bar or Ctrl+Shift+U:
