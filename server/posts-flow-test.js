@@ -5,6 +5,7 @@ const assert = require('assert');
 const zlib = require('zlib');
 const { cleanup } = require('./test-env');
 const { httpServer, ready, store, referencedImages } = require('./index');
+require('./features').REGISTRY.find((f) => f.id === 'social-posts').live = false; // the test checks the gate itself
 let base;
 const step = (m) => console.log('✓', m);
 const DAY = 86_400_000;
