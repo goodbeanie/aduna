@@ -3,9 +3,12 @@
 // no sharp (tested by posts-test.js; the routes are in postroutes.js).
 //
 // db().posts[id] = {
-//   id, authorId, text, image (an image id, AVIF, or null), width, height,
+//   id, authorId, text, images: [{ id (an image id, AVIF), width, height }] (up to LIMITS.images, in the order shown; posts made when a post had one picture
+//   have image / width / height instead, which imagesOf() reads the same way),
 //   attach: { kind: 'server' | 'item', id } or null,
-//   likes: [userId], shares: [userId] (each person counted once), comments: [{ id, by, text, at }], reports: [{ by, reason, at }],
+//   likes: [userId], shares: [userId] (each person counted once), reports: [{ by, reason, at }],
+//   comments: [{ id, by, text, at, parent?, likes?, edited? }]  (parent: the id of the comment a reply hangs under, one level only; likes: [userId] once someone
+//   likes it; edited: when the writer last changed the text),
 //   hidden: bool (enough reports from established accounts: only the author sees it until a moderator looks), createdAt
 // }
 // Nothing here trusts the request: every function builds a clean value from what it is given.
@@ -15,10 +18,12 @@ const linksafe = require('./linksafe');
 
 const LIMITS = {
   text: 2000, comment: 500, comments: 300, likes: 20000,
+  images: 10, // pictures in one post
   imageBytes: 8 * 1024 * 1024,
   page: 20, maxPage: 40,
   reportsToHide: 3, maxReports: 100, details: 300,
   perAuthorPerDay: 30,
+  tags: 10, mentions: 10,
 };
 const REASONS = listing.REASONS;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -44,6 +49,13 @@ function urlsIn(text) {
   return out;
 }
 
+// #hashtags and @names in a text. A tag starts a word, so "a#b" and an email address are not tags. Lowercase, each once.
+const TAG = /(^|[^\p{L}\p{N}_&#@])#([\p{L}\p{N}_]{1,40})/gu;
+const MENTION = /(^|[^\p{L}\p{N}_&#@])@([A-Za-z0-9_]{3,20})/gu;
+const allOf = (re, text) => Array.from(String(text || '').matchAll(re), (m) => m[2].toLowerCase());
+const hashtagsIn = (text) => [...new Set(allOf(TAG, text))];
+const mentionsIn = (text) => [...new Set(allOf(MENTION, text))];
+
 // null when fine, else a sentence for the person. `checks.flagged(text)` is the word checker (appropriate.flagged), `checks.domains` the set of blocked domains.
 function textProblem(text, checks = {}) {
   if (!text) return null;
@@ -59,6 +71,8 @@ function cleanInput(body, { hasImage = false } = {}) {
   if (text === null) return { error: 'Bad text' };
   if (text === undefined) return { error: `A post can be at most ${LIMITS.text} characters` };
   if (!text && !hasImage) return { error: 'Write something or add a picture' };
+  if (allOf(TAG, text).length > LIMITS.tags) return { error: `Use at most ${LIMITS.tags} hashtags` };
+  if (allOf(MENTION, text).length > LIMITS.mentions) return { error: `Tag at most ${LIMITS.mentions} people` };
   const a = b.attach;
   let attach = null;
   if (a !== undefined && a !== null) {
@@ -84,8 +98,34 @@ function attachProblem(attach, uid, ctx) {
   return null;
 }
 
-function makePost({ id, authorId, text, image = null, width = 0, height = 0, attach = null, now = Date.now() }) {
-  return { id, authorId, text, image, width, height, attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now };
+function makePost({ id, authorId, text, images = [], attach = null, now = Date.now() }) {
+  const pics = images.map((i) => ({ id: i.id, width: i.width || 0, height: i.height || 0 }));
+  return { id, authorId, text, images: pics, attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now };
+}
+
+// The pictures of a post, in order: [{ id, width, height }]. Posts made before a post could have several carry one `image` with `width` and `height`.
+function imagesOf(post) {
+  if (Array.isArray(post.images)) return post.images;
+  return post.image ? [{ id: post.image, width: post.width || 0, height: post.height || 0 }] : [];
+}
+
+// The picture ids a request names: `images` (a list of at most LIMITS.images, each once) or, from before there could be several, a single `image`.
+// { ids } or { error }. Whether the pictures were really uploaded by this person is for the caller to check.
+function imageIdsIn(body) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  let list = [];
+  if (b.images !== undefined && b.images !== null) {
+    if (!Array.isArray(b.images)) return { error: 'Bad pictures' };
+    list = b.images;
+  } else if (b.image !== undefined && b.image !== null) list = [b.image];
+  if (list.length > LIMITS.images) return { error: `A post can have at most ${LIMITS.images} pictures` };
+  const ids = [];
+  for (const x of list) {
+    if (typeof x !== 'string' || !ID.test(x)) return { error: 'That picture is not ready. Add it again' };
+    if (ids.includes(x)) return { error: 'The same picture is in the post twice' };
+    ids.push(x);
+  }
+  return { ids };
 }
 
 // Shares: a share is someone copying the post's link or sending it on. Each person counts once. true when it was newly counted.
@@ -116,24 +156,57 @@ function toggleLike(post, uid) {
   return true;
 }
 
-// { comment } or { error }. `text` is already cleaned and checked.
-function addComment(post, { id, by, text, now = Date.now() }) {
+// { comment } or { error }. `text` is already cleaned and checked. `parent` (optional) is the id of the comment this one answers. Replies are one level
+// deep: answering a reply answers the comment it hangs under, so a reply's `parent` is always a comment that has none of its own.
+function addComment(post, { id, by, text, parent = null, now = Date.now() }) {
   const t = cleanText(text, LIMITS.comment);
   if (t === undefined) return { error: `A comment can be at most ${LIMITS.comment} characters` };
   if (!t) return { error: 'Write a comment' };
+  let root = null;
+  if (parent !== null && parent !== undefined) {
+    const target = typeof parent === 'string' ? post.comments.find((c) => c.id === parent) : null;
+    if (!target) return { error: 'That comment is gone', status: 404 };
+    root = target.parent || target.id;
+  }
   if (post.comments.length >= LIMITS.comments) return { error: 'This post has too many comments' };
   const comment = { id, by, text: t, at: now };
+  if (root) comment.parent = root;
   post.comments.push(comment);
   return { comment };
 }
 
-// The author of the comment, the author of the post, or a moderator may remove it. `moderator` is a boolean.
+// Only the person who wrote a comment can change it (the post author and moderators can remove it, not rewrite it). `text` is cleaned here and must still
+// be checked by the caller (textProblem). The comment keeps its place and its likes and gets an `edited` time. { comment } or { error, status? }.
+function editComment(post, commentId, uid, text, now = Date.now()) {
+  const c = post.comments.find((x) => x.id === commentId);
+  if (!c) return { error: 'Not found', status: 404 };
+  if (c.by !== uid) return { error: 'You can only edit your own comments', status: 403 };
+  const t = cleanText(text, LIMITS.comment);
+  if (t === undefined) return { error: `A comment can be at most ${LIMITS.comment} characters` };
+  if (!t) return { error: 'Write a comment' };
+  if (t !== c.text) { c.text = t; c.edited = now; }
+  return { comment: c };
+}
+
+// Likes on a comment (a second tap takes it back). { liked, likes } or { error, status }. The list is only made once somebody likes the comment.
+function toggleCommentLike(post, commentId, uid) {
+  const c = post.comments.find((x) => x.id === commentId);
+  if (!c) return { error: 'Not found', status: 404 };
+  if (!Array.isArray(c.likes)) c.likes = [];
+  const i = c.likes.indexOf(uid);
+  if (i >= 0) c.likes.splice(i, 1);
+  else if (c.likes.length < LIMITS.likes) c.likes.push(uid);
+  return { liked: c.likes.includes(uid), likes: c.likes.length };
+}
+
+// The author of the comment, the author of the post, or a moderator may remove it. `moderator` is a boolean. The replies under a comment go with it.
 function removeComment(post, commentId, uid, moderator = false) {
   const i = post.comments.findIndex((c) => c.id === commentId);
   if (i < 0) return { error: 'Not found', status: 404 };
   const c = post.comments[i];
   if (c.by !== uid && post.authorId !== uid && !moderator) return { error: 'You cannot remove that comment', status: 403 };
   post.comments.splice(i, 1);
+  for (let k = post.comments.length - 1; k >= 0; k--) if (post.comments[k].parent === c.id) post.comments.splice(k, 1);
   return { ok: true };
 }
 
@@ -209,12 +282,14 @@ function attachView(attach, ctx) {
   };
 }
 
-// What the app is told about a post. ctx adds: { user(id) -> public user, viewerId, attach(attach) -> card }.
+// What the app is told about a post. ctx adds: { user(id) -> public user, viewerId, attach(attach) -> card, mentions(names) -> { name: userId } (optional) }.
 function view(post, ctx) {
+  const named = ctx.mentions ? ctx.mentions(mentionsIn(post.text)) : {};
   return {
     id: post.id,
     author: ctx.user(post.authorId),
     text: post.text,
+    ...(Object.keys(named).length ? { mentions: named } : {}),
     image: post.image || null,
     width: post.width || 0,
     height: post.height || 0,
@@ -230,12 +305,19 @@ function view(post, ctx) {
   };
 }
 
+// What the app is told about a comment. `parent` is only there for a reply, `edited` only once the writer changed the text.
 function commentView(c, ctx) {
-  return { id: c.id, user: ctx.user(c.by), text: c.text, at: c.at, mine: c.by === ctx.viewerId };
+  const likes = Array.isArray(c.likes) ? c.likes : [];
+  return {
+    id: c.id, user: ctx.user(c.by), text: c.text, at: c.at, mine: c.by === ctx.viewerId,
+    likes: likes.length, liked: likes.includes(ctx.viewerId),
+    ...(c.parent ? { parent: c.parent } : {}),
+    ...(c.edited ? { edited: c.edited } : {}),
+  };
 }
 
-// Takes a person out of every post: their posts go, and their likes and comments on other posts. Returns the image ids of the posts that went,
-// so the caller can delete the pictures.
+// Takes a person out of every post: their posts go, and their likes and comments on other posts (with the replies under those comments, and their
+// likes on other comments). Returns the image ids of the posts that went, so the caller can delete the pictures.
 function removeUser(posts, uid) {
   const images = [];
   for (const id of Object.keys(posts)) {
@@ -243,7 +325,9 @@ function removeUser(posts, uid) {
     if (p.authorId === uid) { if (p.image) images.push(p.image); delete posts[id]; continue; }
     p.likes = p.likes.filter((x) => x !== uid);
     if (Array.isArray(p.shares)) p.shares = p.shares.filter((x) => x !== uid);
-    p.comments = p.comments.filter((c) => c.by !== uid);
+    const gone = new Set(p.comments.filter((c) => c.by === uid).map((c) => c.id));
+    p.comments = p.comments.filter((c) => c.by !== uid && !gone.has(c.parent));
+    for (const c of p.comments) if (Array.isArray(c.likes)) c.likes = c.likes.filter((x) => x !== uid);
     p.reports = p.reports.filter((r) => r.by !== uid);
   }
   return images;
@@ -287,6 +371,6 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10, autho
 }
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, markShared, statsOf, addComment, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, markShared, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

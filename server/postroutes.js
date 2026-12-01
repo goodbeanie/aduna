@@ -49,7 +49,17 @@ function create(deps) {
     forSale: (b) => shop.forSale(b, now()),
     memberCount: (s) => s.members.length,
   };
-  const viewCtx = (uid) => ({ user, viewerId: uid, attach: (a) => posts.attachView(a, attachCtx), following: (id) => follows.isFollowing(db().follows, uid, id) });
+  const viewCtx = (uid) => {
+    let byName = null; // built the first time a post names somebody
+    const mentions = (names) => {
+      const out = {};
+      if (!names.length) return out;
+      if (!byName) { byName = new Map(); for (const u of Object.values(db().users)) if (u && typeof u.username === 'string') byName.set(u.username.toLowerCase(), u.id); }
+      for (const n of names) if (byName.has(n)) out[n] = byName.get(n);
+      return out;
+    };
+    return { user, viewerId: uid, attach: (a) => posts.attachView(a, attachCtx), following: (id) => follows.isFollowing(db().follows, uid, id), mentions };
+  };
   const visibleFor = (req) => (p) => posts.visibleTo(p, req.user.id, { blockedEither, moderator: isAdmin(req.user) });
   const checks = () => ({ flagged: (t) => appropriate.flagged(t, 'text'), domains: linkDomains() });
   const friendIds = (uid) => {
@@ -101,10 +111,15 @@ function create(deps) {
       res.json({ ok: true });
     }));
 
-    // ?q= searches the text of the posts and the name of whoever wrote them.
+    // ?q= searches the text of the posts and the name of whoever wrote them. "#tag" finds that hashtag exactly, "@name" the posts that tag or are by that person.
     const searchOf = (q) => {
       const s = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 60) : '';
       if (!s) return null;
+      if (/^#[^\s#]+$/u.test(s)) return (p) => posts.hashtagsIn(p.text).includes(s.slice(1));
+      if (/^@[^\s@]+$/u.test(s)) {
+        const name = s.slice(1);
+        return (p) => posts.mentionsIn(p.text).includes(name) || String(db().users[p.authorId]?.username || '').toLowerCase() === name;
+      }
       return (p) => {
         if (String(p.text || '').toLowerCase().includes(s)) return true;
         const a = db().users[p.authorId];
@@ -257,7 +272,10 @@ function create(deps) {
       const p = find(req, res);
       if (!p) return;
       const ctx = viewCtx(req.user.id);
-      res.json({ comments: p.comments.filter((c) => !blockedEither(c.by, req.user.id)).map((c) => posts.commentView(c, ctx)) });
+      const seen = p.comments.filter((c) => !blockedEither(c.by, req.user.id));
+      const shown = new Set(seen.map((c) => c.id));
+      // a reply under a comment this person cannot see is not shown either
+      res.json({ comments: seen.filter((c) => !c.parent || shown.has(c.parent)).map((c) => posts.commentView(c, ctx)) });
     });
 
     app.post('/api/posts/:id/comments', ...gate, (req, res) => {
@@ -269,10 +287,41 @@ function create(deps) {
       const text = posts.cleanText(req.body && req.body.text, posts.LIMITS.comment);
       const bad = typeof text === 'string' && posts.textProblem(text, checks());
       if (bad) return res.status(400).json({ error: bad });
-      const r = posts.addComment(p, { id: store.id(), by: me.id, text: req.body && req.body.text, now: now() });
-      if (r.error) return res.status(400).json({ error: r.error });
+      const parent = req.body && req.body.parent !== undefined ? req.body.parent : null;
+      const target = typeof parent === 'string' ? p.comments.find((c) => c.id === parent) : null;
+      if (target && blockedEither(target.by, me.id)) return res.status(404).json({ error: 'That comment is gone' });
+      const r = posts.addComment(p, { id: store.id(), by: me.id, text: req.body && req.body.text, parent, now: now() });
+      if (r.error) return res.status(r.status || 400).json({ error: r.error });
       store.save();
       res.json({ comment: posts.commentView(r.comment, viewCtx(me.id)), comments: p.comments.length });
+    });
+
+    // Only the writer edits a comment (the post author and moderators can remove one, not rewrite it).
+    app.patch('/api/posts/:id/comments/:cid', ...gate, (req, res) => {
+      const me = req.user;
+      if (muted(me)) return res.status(403).json({ error: 'You are muted right now' });
+      if (!commentHits.allow(me.id)) return res.status(429).json({ error: 'You are commenting too fast' });
+      const p = find(req, res);
+      if (!p) return;
+      const text = posts.cleanText(req.body && req.body.text, posts.LIMITS.comment);
+      const bad = typeof text === 'string' && posts.textProblem(text, checks());
+      if (bad) return res.status(400).json({ error: bad });
+      const r = posts.editComment(p, req.params.cid, me.id, req.body && req.body.text, now());
+      if (r.error) return res.status(r.status || 400).json({ error: r.error });
+      store.save();
+      res.json({ comment: posts.commentView(r.comment, viewCtx(me.id)) });
+    });
+
+    app.post('/api/posts/:id/comments/:cid/like', ...gate, (req, res) => {
+      if (!likeHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
+      const p = find(req, res);
+      if (!p) return;
+      const c = p.comments.find((x) => x.id === req.params.cid);
+      if (c && blockedEither(c.by, req.user.id)) return res.status(404).json({ error: 'Not found' });
+      const r = posts.toggleCommentLike(p, req.params.cid, req.user.id);
+      if (r.error) return res.status(r.status).json({ error: r.error });
+      store.save();
+      res.json({ liked: r.liked, likes: r.likes });
     });
 
     app.delete('/api/posts/:id/comments/:cid', ...gate, (req, res) => {

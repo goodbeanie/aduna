@@ -173,6 +173,55 @@ function makePng(w, h) {
   assert.strictEqual((await call(`/posts/${p1.id}/comments/${c1.id}`, { method: 'DELETE', token: T(ann) })).status, 404);
   step('likes toggle, comments are cleaned and removed by their writer or the post author');
 
+  // ---- replying to, editing and liking comments ----
+  const cm = (path, method, u, body) => call(`/posts/${p1.id}/comments${path}`, { method, token: T(u), body });
+  const listFor = (u) => call(`/posts/${p1.id}/comments`, { token: T(u) });
+  r = await cm('', 'POST', cat, { text: 'first thoughts' });
+  const t1 = r.comment;
+  r = await cm('', 'POST', bob, { text: 'agreed', parent: t1.id });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  const a1 = r.comment;
+  assert.deepStrictEqual([a1.parent, r.comments], [t1.id, 2]);
+  r = await cm('', 'POST', cat, { text: 'thanks', parent: a1.id });
+  const a2 = r.comment;
+  assert.strictEqual(a2.parent, t1.id, 'an answer to a reply hangs under the same comment');
+  assert.strictEqual((await cm('', 'POST', bob, { text: 'x', parent: 'f'.repeat(24) })).status, 404, 'no such comment to answer');
+  assert.strictEqual((await cm('', 'POST', bob, { text: 'x', parent: { $ne: 1 } })).status, 404, 'a parent that is not an id');
+  assert.strictEqual((await cm('', 'POST', bob, { text: '   ', parent: t1.id })).status, 400);
+  r = await listFor(ann);
+  assert.deepStrictEqual(r.comments.map((c) => [c.id, c.parent || null, c.likes, c.liked, c.edited]), [[t1.id, null, 0, false, undefined], [a1.id, t1.id, 0, false, undefined], [a2.id, t1.id, 0, false, undefined]]);
+
+  r = await cm(`/${t1.id}`, 'PATCH', cat, { text: '  first thoughts, edited  ' });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  assert.deepStrictEqual([r.comment.text, r.comment.mine, typeof r.comment.edited], ['first thoughts, edited', true, 'number']);
+  assert.strictEqual((await cm(`/${t1.id}`, 'PATCH', bob, { text: 'mine now' })).status, 403, 'only the writer edits');
+  assert.strictEqual((await cm(`/${t1.id}`, 'PATCH', ann, { text: 'mine now' })).status, 403, 'not even the post author');
+  assert.strictEqual((await cm(`/${t1.id}`, 'PATCH', mod, { text: 'mine now' })).status, 403, 'nor a moderator');
+  assert.strictEqual((await cm(`/${t1.id}`, 'PATCH', cat, { text: '   ' })).status, 400);
+  assert.strictEqual((await cm(`/${t1.id}`, 'PATCH', cat, { text: 'x'.repeat(501) })).status, 400);
+  assert.strictEqual((await cm('/' + 'f'.repeat(24), 'PATCH', cat, { text: 'hi' })).status, 404);
+  r = await listFor(bob);
+  assert.deepStrictEqual([r.comments[0].text, typeof r.comments[0].edited, r.comments.length], ['first thoughts, edited', 'number', 3], 'everyone sees the new text, in the same place');
+
+  const like = (u, c) => cm(`/${c.id}/like`, 'POST', u);
+  r = await like(bob, t1); assert.deepStrictEqual([r.liked, r.likes], [true, 1]);
+  r = await like(ann, t1); assert.deepStrictEqual([r.liked, r.likes], [true, 2]);
+  r = await like(bob, t1); assert.deepStrictEqual([r.liked, r.likes], [false, 1], 'a second tap takes it back');
+  r = await listFor(ann);
+  assert.deepStrictEqual([r.comments[0].likes, r.comments[0].liked], [1, true]);
+  r = await listFor(bob);
+  assert.deepStrictEqual([r.comments[0].likes, r.comments[0].liked], [1, false], 'each person sees whether they liked it');
+  assert.strictEqual((await like(bob, { id: 'f'.repeat(24) })).status, 404);
+  assert.strictEqual((await call(`/posts/${p1.id}/comments/${t1.id}/like`, { method: 'POST' })).status, 401, 'it needs a login');
+
+  assert.strictEqual((await cm(`/${a1.id}`, 'DELETE', cat)).status, 403, 'a stranger cannot remove a reply');
+  r = await cm(`/${a1.id}`, 'DELETE', bob);
+  assert.deepStrictEqual([r.status, r.comments], [200, 2], 'the writer removes their reply');
+  r = await cm(`/${t1.id}`, 'DELETE', ann);
+  assert.deepStrictEqual([r.status, r.comments], [200, 0], 'the post author removes a comment and the replies under it go too');
+  assert.deepStrictEqual(store.db.posts[p1.id].comments, []);
+  step('comments can be answered, edited by their writer, liked, and go with their replies');
+
   // ---- reports ----
   for (const u of [bob, cat, mod]) U(u).createdAt -= 2 * DAY; // only established accounts count toward hiding
   const rep = (u, reason = 'spam') => call(`/posts/${p3.id}/report`, { method: 'POST', token: T(u), body: { reason, details: 'looks like an advert' } });
