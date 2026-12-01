@@ -9,6 +9,7 @@
 .conn-sub { font-size: 12px; opacity: .7; }
 .conn-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
 .conn-bar.notice-warn .conn-dot { background: var(--gold, #d9a21b); }
+.conn-bar.notice-good .conn-dot { background: var(--ok-fg, #2e7d32); }
 .conn-bar.reconnecting .conn-dot { background: var(--gold, #d9a21b); animation: conn-pulse 1.2s ease-in-out infinite; }
 .conn-bar.back .conn-dot { background: var(--ok-fg); }
 .conn-bar .conn-retry { flex: none; white-space: nowrap; margin: 0; min-height: 0; height: auto; padding: 6px 14px; font-size: 13px; }

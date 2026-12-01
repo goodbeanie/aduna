@@ -140,6 +140,34 @@ assert.deepStrictEqual(cleanPrefs({ calls: false }, { ...DEFAULT_PREFS, dm: fals
     assert.strictEqual(cu.b.pushSubs.find((s) => s.fcm === 'F'.repeat(40)).cardUi, undefined, 'older registrations keep the system notification');
   }
 
+  // status notices: every account's devices (switches and Do Not Disturb do not apply) plus signed-out devices, each endpoint once
+  {
+    const sent = [];
+    const su = { a: { status: 'dnd', notifPrefs: { dm: false, mentions: false, announcements: false, calls: false, friends: false }, pushSubs: [] }, b: { pushSubs: [] } };
+    const loose = [];
+    let gone = null;
+    const sp = createPush({ users: () => su, loose: () => loose, save() {}, enabled: true, sender: async (sub, body) => { if (gone && sub.endpoint === gone) throw Object.assign(new Error('gone'), { statusCode: 410 }); sent.push({ sub: sub.endpoint, body: JSON.parse(body) }); } });
+    sp.add(su.a, goodSub(61), 'UA'); sp.addFcm(su.b, 'J'.repeat(40), 'app', { cardUi: true }); sp.add(su.b, goodSub(62), 'UA');
+    sp.remove(su.b, goodSub(62).endpoint, true);
+    assert.strictEqual(su.b.pushSubs.length, 1, 'logging out takes the device off the account');
+    assert.deepStrictEqual(loose.map((x) => x.endpoint), [goodSub(62).endpoint], 'and keeps it for status notices');
+    sp.remove(su.b, 'fcm:' + 'J'.repeat(40));
+    assert.strictEqual(loose.length, 1, 'turning notifications off keeps nothing');
+    sp.addFcm(su.b, 'K'.repeat(40), 'app'); sp.remove(su.b, 'fcm:' + 'K'.repeat(40), true);
+    const r = await sp.broadcast({ level: 'good', title: 'Aduna status', body: 'Aduna is back online.' });
+    assert.deepStrictEqual([r.devices, r.sent], [3, 3], 'account devices and signed-out devices all get it');
+    assert.ok(sent.every((s) => s.body.kind === 'status' && s.body.level === 'good' && s.body.color === '#2e7d32' && s.body.tag === 'aduna-status'), 'green for good');
+    assert.strictEqual((await sp.broadcast({ level: 'bogus', title: 'x', body: 'y' })).devices, 3);
+    assert.strictEqual(sent[sent.length - 1].body.color, '#d9a21b', 'an unknown level is a warning');
+    sp.add(su.a, goodSub(62), 'UA');
+    assert.strictEqual(loose.length, 1, 'signing in again takes it off the signed-out list');
+    assert.ok(!loose.some((x) => x.endpoint === goodSub(62).endpoint));
+    gone = goodSub(61).endpoint;
+    await sp.broadcast({ level: 'down', title: 'x', body: 'y' });
+    assert.ok(!su.a.pushSubs.some((x) => x.endpoint === gone), 'a dead device is dropped');
+    assert.strictEqual((await createPush({ users: () => su, loose: () => loose, save() {}, enabled: false, sender: async () => { throw new Error('should not send'); } }).broadcast({ level: 'down', title: 'x', body: 'y' })).devices, 0);
+  }
+
   // remove
   push.remove(users.a, goodSub(1).endpoint);
   assert.ok(!users.a.pushSubs.some((x) => x.endpoint === goodSub(1).endpoint));

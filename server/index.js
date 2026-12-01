@@ -5281,8 +5281,12 @@ app.post('/api/admin/shop/:id/remove', auth, adminOnly, (req, res) => {
 
 // ----- status notice: the red/yellow bar on the home page and connect page (/admin > Status) -----
 // Public to read (the status pages on another address fetch it, so it allows any origin), admins only to change. Stored in the database's "notices"
-// collection as db().notices.status = { down, message, backAt (ISO or null), template, updatedAt }, so it survives restarts; none means nothing is shown.
-const STATUS_EMPTY = { down: false, message: '', backAt: null, template: '', updatedAt: null };
+// collection as db().notices.status = { down, kind, message, backAt (ISO or null), template, updatedAt }, so it survives restarts; none means nothing is shown.
+// Posting also pushes it to every device (push.broadcast), including signed-out ones kept in db().notices.devices.list.
+// kind is the bar colour: down is red, warn is yellow, good is green. Notices saved before kind existed have only `down`.
+const STATUS_KINDS = ['down', 'warn', 'good'];
+const STATUS_TITLES = { down: 'Aduna is down', warn: 'Aduna status', good: 'Aduna status' };
+const STATUS_EMPTY = { down: false, kind: '', message: '', backAt: null, template: '', updatedAt: null };
 // A copy of the notice is also saved on the status site (the adunastatus repo's status.json), so the home page and the connecting page can still show
 // it while this server is off. Set STATUS_GITHUB_TOKEN (a fine-grained GitHub token with Contents: read and write on that one repo) to turn it on;
 // STATUS_GITHUB_REPO overrides the repo ("goodbeanie/adunastatus"). Returns true when saved, false when it failed, null when it is not set up.
@@ -5314,10 +5318,14 @@ app.post('/api/admin/status-notice', auth, adminOnly, ah(async (req, res) => {
     if (isNaN(t)) return res.status(400).json({ error: 'That back-up time is not a valid date.' });
     backAt = new Date(t).toISOString();
   }
-  db().notices.status = { down: !!b.down, message, backAt, template: String(b.template || '').slice(0, 30), updatedAt: new Date().toISOString() };
+  const kind = STATUS_KINDS.includes(b.kind) ? b.kind : b.down ? 'down' : 'warn';
+  db().notices.status = { down: kind === 'down', kind, message, backAt, template: String(b.template || '').slice(0, 30), updatedAt: new Date().toISOString() };
   store.save();
   adminLogAdd(req.user, 'status notice posted', db().notices.status.template || 'custom', message.slice(0, 80));
-  res.json({ ...db().notices.status, saved: await saveStatusCopy(db().notices.status) });
+  // Tell every device: all accounts, and the ones that signed out. Sending can take a while, so the answer waits a few seconds at most.
+  const sending = push.broadcast({ level: kind, title: STATUS_TITLES[kind], body: message }).catch((e) => { console.error('status push failed:', e.message); return null; });
+  const pushed = await Promise.race([sending, new Promise((r) => setTimeout(() => r(null), 6000))]);
+  res.json({ ...db().notices.status, saved: await saveStatusCopy(db().notices.status), pushed });
 }));
 app.delete('/api/admin/status-notice', auth, adminOnly, ah(async (req, res) => {
   if (db().notices.status) {
@@ -6150,6 +6158,8 @@ const push = createPush({
   users: () => db().users,
   onError: (e) => console.error('push send failed:', e && e.statusCode, String((e && (e.body || e.message)) || e).slice(0, 200)),
   save: () => store.save(),
+  // devices that signed out but still get status notices, kept in the notices collection next to the posted notice
+  loose: () => { const n = db().notices; if (!n.devices || !Array.isArray(n.devices.list)) n.devices = { list: [] }; return n.devices.list; },
   get enabled() { return !!store.vapid && process.env.PUSH !== 'off'; },
   get publicKey() { return store.vapid?.publicKey; },
   sender: (sub, body, opts) => {
@@ -6199,7 +6209,7 @@ app.post('/api/push/test', auth, async (req, res) => {
   try { res.json(await push.test(req.user.id)); } catch (e) { res.status(500).json({ error: 'Test failed' }); }
 });
 app.post('/api/push/unsubscribe', auth, (req, res) => {
-  if (typeof req.body?.endpoint === 'string') push.remove(req.user, req.body.endpoint);
+  if (typeof req.body?.endpoint === 'string') push.remove(req.user, req.body.endpoint, req.body.keepStatus === true); // keepStatus: logging out, the device still gets status notices
   res.json({ ok: true });
 });
 // Which kinds of notification this account gets (on every device).

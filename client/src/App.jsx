@@ -436,7 +436,7 @@ function Main({ me, setMe, privKey, openServerId }) {
 
   const logout = useCallback(async () => {
     socketRef.current?.disconnect();
-    await Promise.race([notify.unsubscribe(), new Promise((r) => setTimeout(r, 2500))]); // stop pushes to this device before the token goes
+    await Promise.race([notify.unsubscribe(true), new Promise((r) => setTimeout(r, 2500))]); // stop messages to this device before the token goes; it keeps status notices
     await clearKeys();
     clearDrafts(); clearSeen(); // unsent messages and read positions never outlive the session
     await endSession();
