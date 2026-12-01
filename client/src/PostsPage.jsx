@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { DialogHost } from './Dialogs.jsx';
 import { hasFeature } from './features.js';
 import Posts, { postIdFromPath, profileIdFromPath } from './Posts.jsx';
+import Analytics from './Analytics.jsx';
 import './posts.css';
 
 // /posts, /posts/<id> and /posts/u/<id>: the Posts feed on its own page, outside the app shell.
@@ -13,6 +14,11 @@ function Note({ children }) {
 }
 
 export default function PostsPage() {
+  if (/^\/posts\/analytics\/?$/.test(location.pathname)) return <div className="posts-page"><Analytics /></div>;
+  return <FeedPage />;
+}
+
+function FeedPage() {
   const [me, setMe] = useState(null);
   const [servers, setServers] = useState([]);
   const [state, setState] = useState('loading'); // loading | ready | signedout | off | error
@@ -45,7 +51,7 @@ export default function PostsPage() {
   if (state === 'error') return <Note><p>Could not load Posts. Try again in a moment.</p></Note>;
   return (
     <div className="posts-page">
-      <Posts home="/posts" me={me} servers={servers} start={start} onBack={toApp} onShop={toApp} />
+      <Posts home="/posts" me={me} servers={servers} start={start} onBack={toApp} onShop={toApp} onAnalytics={me.creator ? () => location.assign('/posts/analytics') : undefined} />
       <DialogHost />
     </div>
   );

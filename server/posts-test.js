@@ -231,4 +231,23 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.deepStrictEqual(P.imageIds(posts), ['imgB']);
   step('deleting a person removes their posts and what they left on others');
 }
+{
+  const a = post({ id: 'a1', authorId: 'ann', text: 'x'.repeat(100), now: NOW - 2 * DAY });
+  a.likes.push('bob', 'cat'); a.shares.push('bob'); a.comments.push({ id: 'c1', by: 'bob', text: 'hi', at: NOW - 2 * DAY }, { id: 'c2', by: 'cat', text: 'yo', at: NOW });
+  const b = post({ id: 'b1', authorId: 'bob', image: 'img', attach: { kind: 'server', id: 's' }, now: NOW });
+  b.hidden = true; b.reports.push({ by: 'cat', reason: 'spam', at: NOW });
+  const old = post({ id: 'o1', authorId: 'ann', now: NOW - 90 * DAY });
+  const follows = { bob: { id: 'bob', to: ['ann', 'cat'] }, cat: { id: 'cat', to: ['ann'] } };
+  const o = P.overview({ a1: a, b1: b, o1: old }, follows, { now: NOW, days: 7, top: 2 });
+  assert.deepStrictEqual(o.totals, { posts: 3, authors: 2, likes: 2, comments: 2, shares: 1, pictures: 1, attached: 1, hidden: 1, reports: 1, follows: 3 });
+  assert.strictEqual(o.daily.length, 7);
+  assert.strictEqual(o.daily[6].day, new Date(NOW).toISOString().slice(0, 10), 'the last day is today');
+  assert.strictEqual(o.daily.reduce((n, d) => n + d.posts, 0), 2, 'a post from 90 days ago is not in the last 7');
+  assert.strictEqual(o.daily.reduce((n, d) => n + d.comments, 0), 2);
+  assert.deepStrictEqual(o.topPosts.map((p) => p.id), ['a1', 'b1']);
+  assert.strictEqual(o.topPosts[0].text.length, 80, 'the text is cut to a line');
+  assert.deepStrictEqual(o.topAuthors.map((x) => x.authorId), ['ann', 'bob']);
+  assert.deepStrictEqual(P.overview({}, {}, { now: NOW }).totals.posts, 0, 'nothing posted yet');
+  step('the analytics add up posts, engagement, follows and the last days');
+}
 console.log('posts: all good');

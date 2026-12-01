@@ -19,7 +19,7 @@ const MAX_PENDING = 5;
 const MAX_SIDE_IN = 16000; // the longest side of a picture we will even try to decode
 
 function create(deps) {
-  const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isOwner, shop, appropriate, linkDomains, safetyHeader } = deps;
+  const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, shop, appropriate, linkDomains, safetyHeader } = deps;
   const mediacheck = deps.mediacheck || require('./mediacheck');
   const gate = [auth, needFeature('social-posts')];
 
@@ -111,6 +111,19 @@ function create(deps) {
       });
       const ctx = viewCtx(req.user.id);
       res.json({ posts: page.posts.map((p) => posts.view(p, ctx)), next: page.next });
+    });
+
+    // Creators only (a plain 404 for everyone else). Registered before /api/posts/:id so "analytics" is not read as a post id.
+    app.get('/api/posts/analytics', ...gate, (req, res) => {
+      if (!isCreator(req.user)) return res.status(404).json({ error: 'Not found' });
+      const o = posts.overview(db().posts, db().follows, { now: now() });
+      const name = (id) => { const u = user(id); return u ? { id: u.id, username: u.username, displayName: u.displayName || null } : null; };
+      res.json({
+        totals: o.totals,
+        daily: o.daily,
+        topPosts: o.topPosts.map((p) => ({ ...p, author: name(p.authorId) })),
+        topAuthors: o.topAuthors.map((a) => ({ ...a, user: name(a.authorId) })),
+      });
     });
 
     app.get('/api/posts/:id', ...gate, (req, res) => {
