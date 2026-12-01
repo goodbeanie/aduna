@@ -387,6 +387,11 @@ final class AdunaCards {
 
     // force: draw even while the app is on screen (the Send test button in Settings)
     static void show(Context ctx, String kind, String title, String body, String tag, String url, boolean force) {
+        show(ctx, kind, title, body, tag, url, force, null);
+    }
+
+    // color: status notices come in red, yellow or green ("#rrggbb"); everything else wears the person's theme
+    static void show(Context ctx, String kind, String title, String body, String tag, String url, boolean force, String color) {
         try {
             if (foreground && !force) return;
             NotificationManagerCompat nm = NotificationManagerCompat.from(ctx);
@@ -407,6 +412,10 @@ final class AdunaCards {
             int green = col(sp, "green", "#3F8F5B");
             int dot = call ? green : ink;
             int dotFg = call ? Color.WHITE : onInk;
+            int accent = ink;
+            if (color != null && !color.isEmpty()) {
+                try { accent = Color.parseColor(color); dot = accent; dotFg = Color.WHITE; } catch (Throwable ignored) { }
+            }
             int g = glyph(kind);
 
             RemoteViews small = view(ctx, R.layout.aduna_notif, title, body, g, raised, head, muted, dot, dotFg);
@@ -423,7 +432,7 @@ final class AdunaCards {
 
             NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, call ? "calls" : "messages")
                 .setSmallIcon(R.drawable.ic_stat_icon)
-                .setColor(ink)
+                .setColor(accent)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setCustomContentView(small)
@@ -453,7 +462,7 @@ public class AdunaMessagingService extends MessagingService {
         try {
             Map<String, String> d = message.getData();
             if (message.getNotification() == null && "1".equals(d.get("card"))) {
-                AdunaCards.show(getApplicationContext(), d.get("kind"), d.get("title"), d.get("body"), d.get("tag"), d.get("url"), false);
+                AdunaCards.show(getApplicationContext(), d.get("kind"), d.get("title"), d.get("body"), d.get("tag"), d.get("url"), false, d.get("color"));
             }
         } catch (Throwable ignored) { /* never lose the message because a card failed */ }
         super.onMessageReceived(message);

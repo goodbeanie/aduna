@@ -9,6 +9,8 @@
 const KINDS = { dm: 'dm', mention: 'mentions', announcement: 'announcements', call: 'calls', friend: 'friends' };
 const DEFAULT_PREFS = { dm: true, mentions: true, announcements: true, calls: true, friends: true };
 const MAX_SUBS = 10;
+const MAX_LOOSE = 20000;
+const STATUS_COLORS = { down: '#b3261e', warn: '#d9a21b', good: '#2e7d32' }; // red, yellow, green
 
 // Per-account switches. Unknown keys are dropped, missing ones keep their current value.
 function cleanPrefs(input, current = DEFAULT_PREFS) {
@@ -71,10 +73,15 @@ function createPush(d) {
   const users = () => d.users();
   const prefsOf = (u) => cleanPrefs(u.notifPrefs);
 
+  // Devices that signed out but still get status notices (d.loose() is the stored array). They never get anything else.
+  const loose = () => (d.loose ? d.loose() : []);
+  const dropLoose = (endpoint) => { const l = loose(); const i = l.findIndex((x) => x.endpoint === endpoint); if (i >= 0) l.splice(i, 1); };
+
   // A phone or computer belongs to one account at a time: if it signs in as someone else, it leaves the old account.
   function add(u, sub, ua) {
     const clean = cleanSub(sub);
     if (!clean) return false;
+    dropLoose(clean.endpoint);
     for (const other of Object.values(users())) {
       if (other.pushSubs?.some((x) => x.endpoint === clean.endpoint)) other.pushSubs = other.pushSubs.filter((x) => x.endpoint !== clean.endpoint);
     }
@@ -88,6 +95,7 @@ function createPush(d) {
     const t = cleanFcm(token);
     if (!t) return false;
     const endpoint = 'fcm:' + t;
+    dropLoose(endpoint);
     for (const other of Object.values(users())) {
       if (other.pushSubs?.some((x) => x.endpoint === endpoint)) other.pushSubs = other.pushSubs.filter((x) => x.endpoint !== endpoint);
     }
@@ -95,10 +103,52 @@ function createPush(d) {
     d.save();
     return true;
   }
-  function remove(u, endpoint) {
-    if (!u.pushSubs?.length) return;
+  // keepStatus (logging out): the device leaves the account but stays on the list that only gets status notices.
+  function remove(u, endpoint, keepStatus) {
+    const sub = u.pushSubs?.find((x) => x.endpoint === endpoint);
+    if (!sub) return;
     u.pushSubs = u.pushSubs.filter((x) => x.endpoint !== endpoint);
+    if (keepStatus) {
+      const l = loose();
+      if (!l.some((x) => x.endpoint === endpoint) && l.length < MAX_LOOSE) {
+        const { endpoint: e, keys, fcm, callUi, cardUi } = sub;
+        l.push({ endpoint: e, ...(keys ? { keys } : {}), ...(fcm ? { fcm } : {}), ...(callUi ? { callUi } : {}), ...(cardUi ? { cardUi } : {}), createdAt: nowFn() });
+      }
+    }
     d.save();
+  }
+
+  // A posted status notice: every device of every account (the per-kind switches and Do Not Disturb do not apply) plus the signed-out ones.
+  // n: { level: 'down' | 'warn' | 'good', title, body }. Resolves to { devices, sent }. Never throws.
+  async function broadcast(n) {
+    const out = { devices: 0, sent: 0 };
+    if (!d.enabled) return out;
+    const level = STATUS_COLORS[n.level] ? n.level : 'warn';
+    const color = STATUS_COLORS[level];
+    const body = JSON.stringify({
+      kind: 'status', level, color,
+      title: clip(n.title, 80), body: clip(n.body, 240), url: '/app', tag: 'aduna-status',
+      sender: 'Aduna', theme: { dark: false, bg: '#fbf8f1', accent: color },
+      ts: nowFn(),
+    });
+    const seen = new Set(), targets = [];
+    for (const u of Object.values(users())) for (const s of u.pushSubs || []) if (!seen.has(s.endpoint)) { seen.add(s.endpoint); targets.push({ s, list: u.pushSubs, owner: u }); }
+    for (const s of loose()) if (!seen.has(s.endpoint)) { seen.add(s.endpoint); targets.push({ s, list: loose(), owner: null }); }
+    out.devices = targets.length;
+    const dead = [];
+    for (let i = 0; i < targets.length; i += 25) {
+      await Promise.all(targets.slice(i, i + 25).map(async ({ s, owner }) => {
+        try { await d.sender(s, body, { TTL: 4 * 3600, urgency: 'high' }); out.sent++; }
+        catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) dead.push({ endpoint: s.endpoint, owner }); else if (d.onError) d.onError(e); }
+      }));
+    }
+    if (dead.length) {
+      for (const { endpoint, owner } of dead) {
+        if (owner) owner.pushSubs = owner.pushSubs.filter((x) => x.endpoint !== endpoint); else dropLoose(endpoint);
+      }
+      d.save();
+    }
+    return out;
   }
 
   // kind: dm | mention | announcement | call | friend. payload: { title, body, url, tag }
@@ -168,7 +218,7 @@ function createPush(d) {
     return res;
   }
 
-  return { add, addFcm, remove, send, cancelCall, test, prefsOf, get enabled() { return !!d.enabled; }, get publicKey() { return d.publicKey || null; } };
+  return { add, addFcm, remove, broadcast, send, cancelCall, test, prefsOf, get enabled() { return !!d.enabled; }, get publicKey() { return d.publicKey || null; } };
 }
 
 module.exports = { createPush, cleanLook, cleanPrefs, cleanSub, cleanFcm, DEFAULT_PREFS };

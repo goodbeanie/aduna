@@ -67,6 +67,7 @@ function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
     const ttl = Math.max(0, Math.floor(opts.TTL || 3600)) + 's';
     const ring = kind === 'call' && opts.callUi === true && /^[A-Za-z0-9_-]{1,64}$/.test(String(p.callId || ''));
     const card = !ring && opts.cardUi === true;
+    const hex = /^#[0-9a-fA-F]{6}$/.test(String(p.color || '')) ? String(p.color) : ''; // status notices: red, yellow or green
     const message = ring
       ? {
         token,
@@ -81,7 +82,7 @@ function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
       : card
         ? {
           token,
-          data: { card: '1', kind, url: String(p.url || '/app'), tag: String(p.tag || ''), title: String(p.title || 'Aduna'), body: String(p.body || '') },
+          data: { card: '1', kind, url: String(p.url || '/app'), tag: String(p.tag || ''), title: String(p.title || 'Aduna'), body: String(p.body || ''), ...(hex ? { color: hex } : {}) },
           android: { priority: 'HIGH', ttl },
         }
         : {
@@ -91,7 +92,7 @@ function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
           android: {
             priority: 'HIGH',
             ttl,
-            notification: { channel_id: kind === 'call' ? 'calls' : 'messages', icon: 'ic_stat_icon', ...(p.tag ? { tag: String(p.tag) } : {}) },
+            notification: { channel_id: kind === 'call' ? 'calls' : 'messages', icon: 'ic_stat_icon', ...(hex ? { color: hex } : {}), ...(p.tag ? { tag: String(p.tag) } : {}) },
           },
         };
     const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(acct.projectId)}/messages:send`;

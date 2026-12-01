@@ -1,4 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import * as notify from './notify.js';
+const { isDesktopApp } = notify;
 
 // The notice posted in /admin > Status. The server answers it live; the server also saves a copy on the status site (Cloudflare), which still
 // loads while this server is down. Keep the copy's address in step with STATUS_NOTICE_URL in server/security.js, which lets the page reach it.
@@ -7,15 +9,29 @@ const COPY_URL = 'https://adunafront.nathankennethvc2.workers.dev/status.json';
 const POLL_MS = 30000;
 const TIMEOUT_MS = 5000;
 
-let notice = null; // { down, message, backAt } or null
+let notice = null; // { down, kind ('down' | 'warn' | 'good'), message, backAt, updatedAt } or null
+let seen = false;  // a notice has been read once: only later changes are announced
 const subs = new Set();
 let timer = 0;
 
+const KINDS = ['down', 'warn', 'good'];
+const TITLES = { down: 'Aduna is down', warn: 'Aduna status', good: 'Aduna status' };
+
+// The desktop app has no Web Push, so it announces a newly posted notice itself, signed in or not. Browsers and the Android app get it from the server's push.
+function announce(n) {
+  if (!isDesktopApp() || !n.message) return;
+  notify.show({ title: TITLES[n.kind], body: n.message, tag: 'aduna-status', kind: 'status-' + n.kind });
+}
+
 function setNotice(next) {
   const empty = !next || (!next.down && !next.message);
-  const value = empty ? null : { down: !!next.down, message: String(next.message || ''), backAt: next.backAt || null };
+  const kind = next && KINDS.includes(next.kind) ? next.kind : next && next.down ? 'down' : 'warn';
+  const value = empty ? null : { down: kind === 'down', kind, message: String(next.message || ''), backAt: next.backAt || null, updatedAt: next.updatedAt || null };
   if (JSON.stringify(value) === JSON.stringify(notice)) return;
+  const fresh = value && seen && (!notice || notice.updatedAt !== value.updatedAt || notice.message !== value.message);
   notice = value;
+  seen = true;
+  if (fresh) announce(value);
   subs.forEach((f) => f());
 }
 
