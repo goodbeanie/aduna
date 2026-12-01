@@ -39,7 +39,7 @@ import { mentionPreview, setChannelDirectory } from './Mentions.jsx';
 import { plainText } from './stickers.js';
 import Explorer from './Explorer.jsx';
 import Credits from './Credits.jsx';
-import Posts from './Posts.jsx';
+import Posts, { postIdFromPath } from './Posts.jsx';
 import { StorageDock } from './Storage.jsx';
 import { hasFeature } from './features.js';
 import { ZOOM_FEATURE } from './sharezoom.js';
@@ -282,6 +282,7 @@ function Main({ me, setMe, privKey, openServerId }) {
   const [loaded, setLoaded] = useState(false); // servers, presence and DMs have been fetched
   const payReturn = useRef(new URLSearchParams(location.search).get('credits')); // 'paid' | 'cancelled' | null
   const sponsorReturn = useRef((() => { const p = new URLSearchParams(location.search); return p.get('sponsored') ? { result: p.get('sponsored'), serverId: p.get('server') } : null; })()); // back from a sponsored server's Checkout
+  const postLink = useRef(postIdFromPath(location.pathname)); // a shared post link (/posts/<id>) opened the app
   useEffect(() => { api('/credits').then((r) => setBalance(r.balance)).catch(() => {}); }, []);
   useEffect(() => { if (!gain) return undefined; const t = setTimeout(() => setGain(null), 2400); return () => clearTimeout(t); }, [gain]);
   useEffect(() => { api('/gifs/config').then((r) => setGifEnabled(r.enabled)).catch(() => {}); }, []);
@@ -467,6 +468,11 @@ function Main({ me, setMe, privKey, openServerId }) {
         showToast(result === 'paid' ? 'Payment received. Your server will show as sponsored in a moment.' : 'Checkout cancelled. You were not charged.');
         history.replaceState(null, '', '/app');
         sponsorReturn.current = null;
+      }
+      if (postLink.current) { // opened from a shared post link (/posts/<id>)
+        if (hasFeature(meRef.current, 'social-posts')) { setView({ kind: 'dm', userId: null, posts: true, postId: postLink.current }); setShowList(false); }
+        else history.replaceState(null, '', '/app');
+        postLink.current = null;
       }
       setLoaded(true);
     })().catch((e) => { if (e.status === 401) logout(); });
@@ -1383,7 +1389,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       )}
       {view.kind === 'dm' && !dmUser && view.explore && <Explorer key={view.exploreTab || 'servers'} startTab={view.exploreTab} onBack={() => setShowList(true)} servers={servers} me={me} onServerUpdate={(sv) => { setServers((p) => p.map((x) => (x.id === sv.id ? sv : x))); addUsers(sv.members); }} />}
       {view.kind === 'dm' && !dmUser && (view.shop || view.quests) && <Credits page={view.shop ? 'shop' : 'quests'} storage={storage} onBack={() => setShowList(true)} rev={creditsRev} justPaid={justPaid} creator={!!me.creator} me={me} servers={servers} artistId={view.shop ? view.shopArtist || null : null} onAllItems={() => setView({ kind: 'dm', userId: null, shop: true })} />}
-      {view.kind === 'dm' && !dmUser && view.posts && hasFeature(me, 'social-posts') && <Posts onBack={() => setShowList(true)} servers={servers} only={view.postsUser} onAll={() => setView({ kind: 'dm', userId: null, posts: true })} onUser={showUser} onShop={() => { setView({ kind: 'dm', userId: null, shop: true }); setShowList(false); }} />}
+      {view.kind === 'dm' && !dmUser && view.posts && hasFeature(me, 'social-posts') && <Posts key={view.postId || view.profileId || 'feed'} onBack={() => setShowList(true)} servers={servers} me={me} start={view.postId ? { postId: view.postId } : view.profileId ? { profileId: view.profileId } : null} onUser={showUser} onShop={() => { setView({ kind: 'dm', userId: null, shop: true }); setShowList(false); }} />}
       {view.kind === 'dm' && !dmUser && !group && !view.explore && !view.shop && !view.quests && !(view.posts && hasFeature(me, 'social-posts')) && (
         <Friends onBack={() => setShowList(true)} fr={fr} statusOf={statusOf} onMessage={openDm} onUser={showUser} onUserMenu={userMenu} onRequest={requestFriend} onAccept={acceptFriend} onRemove={removeFriend} blocked={social.blocked} onUnblock={unblockUser} servers={servers} me={me} users={users} voiceMembers={voice.members} onJoinVoice={(sid, cid) => { const sv = servers.find((x) => x.id === sid); const ch = sv?.channels.find((c) => c.id === cid); if (sv && ch) joinEventVoice(sv, ch); }} onSettings={() => setModal({ type: 'edit', tab: 'activity' })} onExplore={() => { setView({ kind: 'dm', userId: null, explore: true }); setShowList(false); }} />
       )}
@@ -1505,7 +1511,7 @@ function Main({ me, setMe, privKey, openServerId }) {
         <UserCard user={users[modal.id]} relation={relationOf(modal.id)} canMessage={!!me.creator} presence={statusOf(modal.id)} onClose={() => setModal(null)}
           onMessage={() => openDm(users[modal.id])} onEdit={() => setModal({ type: 'edit' })}
           onShop={() => { setModal(null); setView({ kind: 'dm', userId: null, shop: true, shopArtist: modal.id }); setShowList(false); }}
-          onPosts={hasFeature(me, 'social-posts') ? () => { setModal(null); setView({ kind: 'dm', userId: null, posts: true, postsUser: { id: modal.id, name: users[modal.id].displayName } }); setShowList(false); } : undefined}
+          onPosts={hasFeature(me, 'social-posts') ? () => { setModal(null); setView({ kind: 'dm', userId: null, posts: true, profileId: modal.id }); setShowList(false); } : undefined}
           onAddFriend={() => requestFriend(users[modal.id].username).catch((e) => showToast(e.message, 'error'))} onAccept={() => acceptFriend(modal.id)} />
       )}
       {modal?.type === 'edit' && <SettingsScreen initialTab={modal.tab} me={me} onClose={() => setModal(null)} onSaved={(u) => { setMe((m) => ({ ...m, ...u })); addUsers([u]); }} onPrefs={(p) => setMe((m) => ({ ...m, notifPrefs: p }))} onLogout={logout} getSocketId={() => socketRef.current?.id} />}

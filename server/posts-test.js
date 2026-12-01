@@ -210,7 +210,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   P.addComment(p, { id: 'c1', by: 'bob', text: 'hi' });
   const ctx = { user: (id) => ({ id }), viewerId: 'bob', attach: (a) => (a ? { card: a.id } : null) };
   const v = P.view(p, ctx);
-  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', image: 'img1', width: 800, height: 600, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, mine: false, hidden: false, createdAt: NOW });
+  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', image: 'img1', width: 800, height: 600, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
   assert.deepStrictEqual([P.view(p, { ...ctx, viewerId: 'ann' }).mine, P.view(p, { ...ctx, viewerId: 'ann' }).liked], [true, false]);
   assert.ok(!('reports' in v) && !JSON.stringify(v).includes('"by"'), 'who liked, who reported and the comments themselves are not in a post view');
   assert.deepStrictEqual(P.commentView(p.comments[0], ctx), { id: 'c1', user: { id: 'bob' }, text: 'hi', at: p.comments[0].at, mine: true });
