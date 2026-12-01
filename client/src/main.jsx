@@ -31,6 +31,7 @@ import './recap.css';
 import AdminPage from './AdminPage.jsx';
 import Payments from './Payments.jsx';
 import Affiliate from './Affiliate.jsx';
+import PostsPage from './PostsPage.jsx';
 import './even.css'; // last on purpose: small evenness fixes that must win over every older layer
 import './sidebar.css'; // after even.css: the one sidebar pass (spacing, labels, icon weight, states)
 import './friends.css'; // after sidebar.css: the Friends page rows (one column, hover, quiet actions)
@@ -69,13 +70,15 @@ const path = location.pathname;
 const onAdmin = /^\/admin\/?$/.test(path);
 const onPayments = /^\/payments\/?$/.test(path);
 const onAffiliate = /^\/affiliate\/?$/.test(path);
+const onPosts = /^\/posts(\/.*)?$/.test(path);
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
     <React.Suspense fallback={null}>
       {onAdmin ? <AdminPage />
         : onPayments ? <Payments />
           : onAffiliate ? <Affiliate />
-            : <App />}
+            : onPosts ? <PostsPage />
+              : <App />}
     </React.Suspense>
   </ErrorBoundary>
 );

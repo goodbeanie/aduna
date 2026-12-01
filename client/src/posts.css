@@ -1,5 +1,8 @@
 /* the Posts page (Posts.jsx) */
 .posts .pst-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+.posts-page { height: 100%; display: flex; background: var(--bg); color: var(--text); }
+.posts-page .posts { margin: 0; border: 0; border-radius: 0; }
+.posts-page-note { margin: auto; max-width: 360px; padding: 24px 16px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .pst-col { display: flex; flex-direction: column; gap: 12px; max-width: 640px; margin: 0 auto; }
 .pst-note { text-align: center; margin: 16px 0; }
 .pst-more { display: flex; justify-content: center; padding: 4px 0 16px; }
