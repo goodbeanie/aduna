@@ -962,5 +962,14 @@
       { "title": "Coloured notification cards", "text": "In the desktop and Android apps, a status notification has a red, yellow or green card to match its notice. This only shows after you install the new desktop or Android version." },
       { "title": "Halloween and Christmas last the whole month", "text": "The Halloween themes and ringtone now run from 1 to 31 October, and the Christmas ones from 1 to 31 December. Before, each started two weeks ahead and ended a week after." }
     ]
+  },
+  {
+    "id": "2026.12.1.2",
+    "date": "2026-12-01",
+    "title": "Status notices in the desktop title bar",
+    "desktop": "1.4.120",
+    "items": [
+      { "title": "Notice in the title bar", "text": "In the desktop app, a posted status notice now shows in the middle of the top bar, between the logo and the window buttons. It is red, yellow or green to match the notice, and the pill under the server bar no longer shows it." }
+    ]
   }
 ]
