@@ -114,6 +114,75 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   step('a comment goes when its writer, the post author or a moderator removes it');
 }
 {
+  // replies: one level deep, always under a comment that has none of its own
+  const p = post();
+  P.addComment(p, { id: 'c1', by: 'bob', text: 'top', now: NOW + 1 });
+  let r = P.addComment(p, { id: 'r1', by: 'cat', text: '  answer  ', parent: 'c1', now: NOW + 2 });
+  assert.deepStrictEqual(r.comment, { id: 'r1', by: 'cat', text: 'answer', at: NOW + 2, parent: 'c1' });
+  r = P.addComment(p, { id: 'r2', by: 'bob', text: 'to the reply', parent: 'r1', now: NOW + 3 });
+  assert.strictEqual(r.comment.parent, 'c1', 'answering a reply hangs under the same comment');
+  assert.strictEqual(P.addComment(p, { id: 'x', by: 'bob', text: 'hi', parent: 'nope' }).status, 404, 'no such comment');
+  assert.strictEqual(P.addComment(p, { id: 'x', by: 'bob', text: 'hi', parent: 5 }).status, 404, 'a parent that is not an id');
+  assert.match(P.addComment(p, { id: 'x', by: 'bob', text: '   ', parent: 'c1' }).error, /Write a comment/);
+  assert.strictEqual(p.comments.length, 3, 'refused replies are not kept');
+  assert.ok(!('parent' in p.comments[0]), 'a comment that is not a reply has no parent');
+  // removing a comment takes its replies along, removing a reply leaves the rest
+  assert.deepStrictEqual(P.removeComment(p, 'r1', 'cat'), { ok: true });
+  assert.deepStrictEqual(p.comments.map((c) => c.id), ['c1', 'r2']);
+  assert.deepStrictEqual(P.removeComment(p, 'c1', 'bob'), { ok: true });
+  assert.strictEqual(p.comments.length, 0, 'the replies went with their comment');
+  step('replies hang one level deep and go with the comment they answer');
+}
+{
+  const p = post();
+  P.addComment(p, { id: 'c1', by: 'bob', text: 'first', now: NOW + 1 });
+  P.addComment(p, { id: 'c2', by: 'cat', text: 'second', now: NOW + 2 });
+  assert.strictEqual(P.editComment(p, 'c1', 'cat', 'hijack').status, 403, 'not your comment');
+  assert.strictEqual(P.editComment(p, 'c1', 'ann', 'hijack').status, 403, 'not even the post author');
+  assert.strictEqual(P.editComment(p, 'zz', 'bob', 'x').status, 404);
+  assert.match(P.editComment(p, 'c1', 'bob', '   ').error, /Write a comment/);
+  assert.match(P.editComment(p, 'c1', 'bob', 12).error, /Write a comment/);
+  assert.match(P.editComment(p, 'c1', 'bob', 'x'.repeat(501)).error, /500/);
+  assert.strictEqual(p.comments[0].text, 'first', 'a refused edit changes nothing');
+  assert.strictEqual(P.editComment(p, 'c1', 'bob', ' first ', NOW + 9).comment.edited, undefined, 'the same text is not an edit');
+  const r = P.editComment(p, 'c1', 'bob', '  better  ', NOW + 10);
+  assert.deepStrictEqual([r.comment.text, r.comment.edited, r.comment.at, r.comment.id], ['better', NOW + 10, NOW + 1, 'c1'], 'new text and an edited time, same place');
+  assert.deepStrictEqual(p.comments.map((c) => c.id), ['c1', 'c2'], 'it keeps its place');
+  step('only the writer edits a comment, and an edit is marked');
+}
+{
+  const p = post();
+  P.addComment(p, { id: 'c1', by: 'bob', text: 'hi' });
+  assert.deepStrictEqual(P.toggleCommentLike(p, 'c1', 'ann'), { liked: true, likes: 1 });
+  assert.deepStrictEqual(P.toggleCommentLike(p, 'c1', 'cat'), { liked: true, likes: 2 });
+  assert.deepStrictEqual(P.toggleCommentLike(p, 'c1', 'ann'), { liked: false, likes: 1 }, 'a second tap takes it back');
+  assert.deepStrictEqual(P.toggleCommentLike(p, 'c1', 'bob'), { liked: true, likes: 2 }, 'you can like your own');
+  assert.strictEqual(P.toggleCommentLike(p, 'zz', 'ann').status, 404);
+  p.comments[0].likes = Array.from({ length: P.LIMITS.likes }, (_, i) => 'u' + i);
+  assert.deepStrictEqual(P.toggleCommentLike(p, 'c1', 'late'), { liked: false, likes: P.LIMITS.likes }, 'the list has a ceiling');
+  const ctx = { user: (id) => ({ id }), viewerId: 'u1' };
+  assert.deepStrictEqual([P.commentView(p.comments[0], ctx).likes, P.commentView(p.comments[0], ctx).liked, P.commentView(p.comments[0], { ...ctx, viewerId: 'zed' }).liked], [P.LIMITS.likes, true, false]);
+  const q = post();
+  P.addComment(q, { id: 'a', by: 'bob', text: 'old' });
+  P.addComment(q, { id: 'b', by: 'cat', text: 'reply', parent: 'a' });
+  P.editComment(q, 'a', 'bob', 'new', NOW + 3);
+  assert.deepStrictEqual(P.commentView(q.comments[1], ctx), { id: 'b', user: { id: 'cat' }, text: 'reply', at: q.comments[1].at, mine: false, likes: 0, liked: false, parent: 'a' });
+  assert.strictEqual(P.commentView(q.comments[0], ctx).edited, NOW + 3);
+  step('a comment can be liked, and the app is told about replies and edits');
+}
+{
+  const p = post({ authorId: 'ann' });
+  P.addComment(p, { id: 'c1', by: 'bob', text: 'bob top' });
+  P.addComment(p, { id: 'c2', by: 'cat', text: 'cat top' });
+  P.addComment(p, { id: 'r1', by: 'cat', text: 'cat answers bob', parent: 'c1' });
+  P.addComment(p, { id: 'r2', by: 'dan', text: 'dan answers cat', parent: 'c2' });
+  P.toggleCommentLike(p, 'c2', 'bob'); P.toggleCommentLike(p, 'c2', 'dan');
+  P.removeUser({ p }, 'bob');
+  assert.deepStrictEqual(p.comments.map((c) => c.id), ['c2', 'r2'], 'their comments go, and the replies under them');
+  assert.deepStrictEqual(p.comments[0].likes, ['dan'], 'their likes on other comments go');
+  step('deleting a person removes their comments with the replies under them, and their comment likes');
+}
+{
   const old = NOW - 3 * DAY, young = NOW - 1000;
   const users = { a: { createdAt: old }, b: { createdAt: old }, c: { createdAt: old }, d: { createdAt: old }, n1: { createdAt: young }, n2: { createdAt: young }, n3: { createdAt: young } };
   const p = post();
@@ -213,7 +282,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', image: 'img1', width: 800, height: 600, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
   assert.deepStrictEqual([P.view(p, { ...ctx, viewerId: 'ann' }).mine, P.view(p, { ...ctx, viewerId: 'ann' }).liked], [true, false]);
   assert.ok(!('reports' in v) && !JSON.stringify(v).includes('"by"'), 'who liked, who reported and the comments themselves are not in a post view');
-  assert.deepStrictEqual(P.commentView(p.comments[0], ctx), { id: 'c1', user: { id: 'bob' }, text: 'hi', at: p.comments[0].at, mine: true });
+  assert.deepStrictEqual(P.commentView(p.comments[0], ctx), { id: 'c1', user: { id: 'bob' }, text: 'hi', at: p.comments[0].at, mine: true, likes: 0, liked: false });
   assert.deepStrictEqual(P.view(post(), ctx).image, null);
   step('what the app is told about a post and a comment');
 }
@@ -254,5 +323,19 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   const found = P.feed({ a1: a, b1: b }, { viewerId: 'cat', match: (p) => p.text.startsWith('xx') });
   assert.deepStrictEqual(found.posts.map((p) => p.id), ['a1'], 'a search keeps only the posts it matches');
   step('the analytics add up posts, engagement, follows and the last days');
+}
+{
+  assert.deepStrictEqual(P.hashtagsIn('Fishing #Fishing #fish_2 and #fishing again, a#b, mail@x.com, &#39; #'), ['fishing', 'fish_2']);
+  assert.deepStrictEqual(P.hashtagsIn('(#start) line\n#next'), ['start', 'next'], 'after a bracket or a newline still counts');
+  assert.deepStrictEqual(P.mentionsIn('hi @Ann_1, @ann_1 and @bo, mail me@x.com'), ['ann_1'], 'names are 3 to 20 characters, once each, and an address is not a tag');
+  assert.deepStrictEqual(P.hashtagsIn(null), []);
+  const many = (c, n) => Array.from({ length: n }, (_, i) => c + 'tag' + i).join(' ');
+  assert.strictEqual(P.cleanInput({ text: many('#', 10) }).error, undefined);
+  assert.match(P.cleanInput({ text: many('#', 11) }).error, /at most 10 hashtags/);
+  assert.match(P.cleanInput({ text: many('@', 11) }).error, /at most 10 people/);
+  const p = post({ text: 'cc @ann_1 @ghost' });
+  assert.deepStrictEqual(P.view(p, { user: (id) => ({ id }), viewerId: 'bob', attach: () => null, mentions: (names) => Object.fromEntries(names.filter((n) => n === 'ann_1').map((n) => [n, 'u1'])) }).mentions, { ann_1: 'u1' });
+  assert.ok(!('mentions' in P.view(post(), { user: (id) => ({ id }), viewerId: 'bob', attach: () => null, mentions: () => ({}) })), 'no names, no key');
+  step('hashtags and tagged people are found in the text, and capped');
 }
 console.log('posts: all good');
