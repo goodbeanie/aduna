@@ -11,6 +11,28 @@ import { ago, nameOf, compact, postLink } from './postfmt.js';
 // (like, comment, share and a "…" menu, each with its count).
 const MAX_COMMENT = 500; // LIMITS.comment in server/posts.js
 
+// The text of a post with its #hashtags and @names as buttons. Same word rules as TAG and MENTION in server/posts.js; an @name only
+// becomes a button when the server says it is a real person (post.mentions).
+const TAGS = /(^|[^\p{L}\p{N}_&#@])(?:#([\p{L}\p{N}_]{1,40})|@([A-Za-z0-9_]{3,20}))/gu;
+function PostText({ text, mentions, onTag, onUser }) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(TAGS)) {
+    const start = m.index + m[1].length, end = m.index + m[0].length;
+    const word = m[2] || m[3];
+    const person = m[3] && mentions ? mentions[word.toLowerCase()] : null;
+    if (m[2] ? !onTag : !(person && onUser)) continue;
+    if (start > last) out.push(text.slice(last, start));
+    out.push(m[2]
+      ? <button key={start} type="button" className="pst-tag" onClick={() => onTag('#' + word.toLowerCase())}>#{word}</button>
+      : <button key={start} type="button" className="pst-tag pst-mention" onClick={() => onUser(person)}>@{word}</button>);
+    last = end;
+  }
+  if (!out.length) return text;
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* no clipboard permission: try the old way below */ }
   try {
@@ -104,7 +126,7 @@ function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
   const href = '/posts/' + post.id;
   return (
     <div className="pst-more-wrap" ref={box}>
-      <button className={'pst-act pst-act-icon' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="More" aria-label="More"><Icon name="more" size={20} /></button>
+      <button className={'pst-act pst-act-icon' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="More" aria-label="More"><Icon name="more" size={24} /></button>
       {open && (
         <div className="pst-menu" role="menu">
           <a role="menuitem" href={href} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setOpen(false); go(href); } }}><Icon name="expand" size={15} /> Open post</a>
@@ -120,8 +142,8 @@ function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
 }
 
 // post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
-// unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, go(href) moves around inside the page.
-export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, go, startOpen = false }) {
+// unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, go(href) moves around inside the page.
+export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, go, startOpen = false }) {
   const [open, setOpen] = useState(startOpen);
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -174,18 +196,18 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
         <a className="pst-when muted small" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
       </header>
       {post.hidden && <div className="pst-hidden"><Icon name="alert" size={14} className="inline-icon" /> Other people reported this post, so only you can see it until a moderator looks at it.</div>}
-      {post.text && <p className="pst-text">{post.text}</p>}
+      {post.text && <p className="pst-text"><PostText text={post.text} mentions={post.mentions} onTag={onTag} onUser={onUser} /></p>}
       {post.image && <img className="pst-pic" src={imageUrl(post.image)} width={post.width || undefined} height={post.height || undefined} style={post.width && post.height ? { aspectRatio: `${post.width} / ${post.height}` } : undefined} alt="" loading="lazy" />}
       {post.attach && <Attachment a={post.attach} onShop={onShop} />}
       <footer className="pst-foot">
         <button className={'pst-act' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>
-          <Icon name="heart" size={20} style={post.liked ? { fill: 'currentColor' } : undefined} /> <span className="pst-n">{compact(post.likes)}</span>
+          <Icon name="heart" size={24} style={post.liked ? { fill: 'currentColor' } : undefined} /> <span className="pst-n">{compact(post.likes)}</span>
         </button>
         <button className={'pst-act' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-expanded={open} title="Comments" aria-label={`Comments, ${post.comments}`}>
-          <Icon name="message" size={20} /> <span className="pst-n">{compact(post.comments)}</span>
+          <Icon name="message" size={24} /> <span className="pst-n">{compact(post.comments)}</span>
         </button>
         <button className="pst-act" onClick={share} title="Share" aria-label={`Share, ${post.shares || 0} shares`}>
-          <Icon name="send" size={20} /> <span className="pst-n">{compact(post.shares || 0)}</span>
+          <Icon name="send" size={24} /> <span className="pst-n">{compact(post.shares || 0)}</span>
         </button>
         <span className="pst-grow" />
         <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
