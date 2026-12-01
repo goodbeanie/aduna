@@ -60,47 +60,128 @@ function Attachment({ a, onShop }) {
   );
 }
 
+// The comments under a post: each one can be liked and answered, its writer can edit it, and its writer, the post's author or a moderator can delete it.
+// Replies are one level deep: they hang under the comment they answer (answering a reply puts yours under the same comment, starting with @theirname).
 function Comments({ post, onCount, onUser }) {
   const [list, setList] = useState(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [replying, setReplying] = useState(null); // id of the comment being answered
+  const [replyText, setReplyText] = useState('');
+  const [editing, setEditing] = useState(null); // id of the comment being edited
+  const [editText, setEditText] = useState('');
   useEffect(() => {
     let live = true;
     api(`/posts/${post.id}/comments`).then((r) => { if (live) setList(r.comments); }).catch((e) => { if (live) { setList([]); setErr(e.message); } });
     return () => { live = false; };
   }, [post.id]);
-  async function send(e) {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
+
+  async function add(body, done) {
+    if (busy) return;
     setBusy(true); setErr('');
     try {
-      const r = await api(`/posts/${post.id}/comments`, { method: 'POST', body: { text } });
-      setList((l) => [...(l || []), r.comment]); setText(''); onCount(r.comments);
+      const r = await api(`/posts/${post.id}/comments`, { method: 'POST', body });
+      setList((l) => [...(l || []), r.comment]); onCount(r.comments); done();
     } catch (x) { setErr(x.message); }
     setBusy(false);
   }
-  async function remove(c) {
-    try { const r = await api(`/posts/${post.id}/comments/${c.id}`, { method: 'DELETE' }); setList((l) => l.filter((x) => x.id !== c.id)); onCount(r.comments); }
-    catch (x) { setErr(x.message); }
+  function send(e) {
+    e.preventDefault();
+    if (text.trim()) add({ text }, () => setText(''));
   }
+  function sendReply(e, c) {
+    e.preventDefault();
+    if (replyText.trim()) add({ text: replyText, parent: c.id }, () => { setReplying(null); setReplyText(''); });
+  }
+  function startReply(c) {
+    if (replying === c.id) { setReplying(null); return; }
+    setEditing(null); setReplying(c.id);
+    setReplyText(c.parent && c.user && c.user.username ? `@${c.user.username} ` : ''); // a reply to a reply says who it is for
+  }
+  function startEdit(c) { setReplying(null); setEditing(c.id); setEditText(c.text); }
+  async function saveEdit(e, c) {
+    e.preventDefault();
+    if (!editText.trim() || busy) return;
+    if (editText.trim() === c.text) { setEditing(null); return; }
+    setBusy(true); setErr('');
+    try {
+      const r = await api(`/posts/${post.id}/comments/${c.id}`, { method: 'PATCH', body: { text: editText } });
+      setList((l) => l.map((x) => (x.id === c.id ? r.comment : x))); setEditing(null);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  }
+  async function like(c) {
+    setErr('');
+    try {
+      const r = await api(`/posts/${post.id}/comments/${c.id}/like`, { method: 'POST' });
+      setList((l) => l.map((x) => (x.id === c.id ? { ...x, liked: r.liked, likes: r.likes } : x)));
+    } catch (x) { setErr(x.message); }
+  }
+  async function remove(c) {
+    const replies = (list || []).filter((x) => x.parent === c.id).length;
+    if (replies && !(await askConfirm({ title: 'Delete comment', body: `This comment has ${replies === 1 ? 'a reply' : replies + ' replies'}, which will be deleted too.`, confirmLabel: 'Delete', danger: true }))) return;
+    try {
+      const r = await api(`/posts/${post.id}/comments/${c.id}`, { method: 'DELETE' });
+      setList((l) => l.filter((x) => x.id !== c.id && x.parent !== c.id)); onCount(r.comments);
+    } catch (x) { setErr(x.message); }
+  }
+
+  function item(c) {
+    const isEditing = editing === c.id;
+    return (
+      <div className={'pst-comment' + (c.parent ? ' pst-reply' : '')}>
+        <Avatar user={c.user} size={c.parent ? 22 : 26} />
+        <div className="pst-comment-main">
+          <span>
+            {c.user && onUser ? <button type="button" className="pst-name-btn" onClick={() => onUser(c.user.id)}><b>{nameOf(c.user)}</b></button> : <b>{nameOf(c.user)}</b>}
+            {' '}<span className="muted small">{ago(c.at)}</span>
+            {c.edited && <span className="muted small" title={'Edited ' + new Date(c.edited).toLocaleString()}> (edited)</span>}
+          </span>
+          {isEditing ? (
+            <form className="pst-comment-form" onSubmit={(e) => saveEdit(e, c)}>
+              <input autoFocus value={editText} maxLength={MAX_COMMENT} onChange={(e) => setEditText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); } }} aria-label="Edit your comment" disabled={busy} />
+              <button className="btn primary small-btn" disabled={busy || !editText.trim()}>Save</button>
+              <button type="button" className="btn small-btn" onClick={() => setEditing(null)}>Cancel</button>
+            </form>
+          ) : (
+            <>
+              <p>{c.text}</p>
+              <div className="pst-comment-acts">
+                <button type="button" className={'pst-cact' + (c.liked ? ' on' : '')} onClick={() => like(c)} aria-pressed={c.liked} title={c.liked ? 'Unlike' : 'Like'} aria-label={`${c.liked ? 'Unlike' : 'Like'} this comment, ${c.likes} likes`}>
+                  <Icon name="heart" size={15} style={c.liked ? { fill: 'currentColor' } : undefined} />{c.likes > 0 && <span className="pst-n">{compact(c.likes)}</span>}
+                </button>
+                <button type="button" className={'pst-cact' + (replying === c.id ? ' on' : '')} onClick={() => startReply(c)} aria-expanded={replying === c.id}><Icon name="reply" size={15} /> Reply</button>
+                {c.mine && <button type="button" className="pst-cact" onClick={() => startEdit(c)}><Icon name="edit" size={15} /> Edit</button>}
+                {(c.mine || post.mine) && <button type="button" className="pst-cact" onClick={() => remove(c)} title="Delete comment" aria-label="Delete comment"><Icon name="trash" size={15} /> Delete</button>}
+              </div>
+            </>
+          )}
+          {replying === c.id && (
+            <form className="pst-comment-form" onSubmit={(e) => sendReply(e, c)}>
+              <input autoFocus value={replyText} maxLength={MAX_COMMENT} onChange={(e) => setReplyText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReplying(null); } }} placeholder={`Reply to ${nameOf(c.user)}`} aria-label={`Reply to ${nameOf(c.user)}`} disabled={busy} />
+              <button className="btn primary small-btn" disabled={busy || !replyText.trim()}>Reply</button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const tops = list ? list.filter((c) => !c.parent) : [];
   return (
     <div className="pst-comments">
       {list === null && <p className="muted small">Loading…</p>}
       {list && list.length === 0 && !err && <p className="muted small">No comments yet.</p>}
-      {list && list.map((c) => (
-        <div key={c.id} className="pst-comment">
-          <Avatar user={c.user} size={26} />
-          <div className="pst-comment-main">
-            <span>
-              {c.user && onUser ? <button type="button" className="pst-name-btn" onClick={() => onUser(c.user.id)}><b>{nameOf(c.user)}</b></button> : <b>{nameOf(c.user)}</b>}
-              {' '}<span className="muted small">{ago(c.at)}</span>
-            </span>
-            <p>{c.text}</p>
+      {tops.map((c) => {
+        const replies = list.filter((x) => x.parent === c.id);
+        return (
+          <div key={c.id} className="pst-thread">
+            {item(c)}
+            {replies.length > 0 && <div className="pst-replies">{replies.map((r) => <React.Fragment key={r.id}>{item(r)}</React.Fragment>)}</div>}
           </div>
-          {(c.mine || post.mine) && <button className="icon-btn" title="Remove comment" aria-label="Remove comment" onClick={() => remove(c)}><Icon name="trash" size={15} /></button>}
-        </div>
-      ))}
+        );
+      })}
       <form className="pst-comment-form" onSubmit={send}>
         <input value={text} maxLength={MAX_COMMENT} onChange={(e) => setText(e.target.value)} placeholder="Write a comment" aria-label="Write a comment" disabled={busy} />
         <button className="btn primary" disabled={busy || !text.trim()}>Send</button>
