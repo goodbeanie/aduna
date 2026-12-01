@@ -74,7 +74,7 @@ function Composer({ servers, onPosted }) {
   const ready = (text.trim() || file) && !busy;
   return (
     <div className="pst-composer">
-      <textarea rows={3} maxLength={MAX_TEXT} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder="Share something" aria-label="Write a post" />
+      <textarea rows={3} maxLength={MAX_TEXT} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder="Share something. Add #hashtags or tag people with @username" aria-label="Write a post" />
       {preview && (
         <div className="pst-preview">
           <img src={preview} alt="" />
@@ -227,7 +227,8 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
     else if (postIdFromPath(location.pathname)) setAddress('/app');
   };
   const go = (href) => { const id = postIdFromPath(href); if (id) showPost(id); };
-  const post = { onUser: showProfile, onShop, go };
+  const searchTag = (tag) => { setTab('all'); setTyped(tag); setQ(tag); showFeed(); };
+  const post = { onUser: showProfile, onShop, go, onTag: searchTag };
 
   const title = route.kind === 'profile' ? 'Profile' : route.kind === 'post' ? 'Post' : 'Posts';
   const left = route.kind === 'feed' ? onBack : showFeed;
@@ -241,11 +242,12 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
               {[['following', 'Following'], ['all', 'Everyone']].map(([id, label]) => (
                 <button key={id} role="tab" aria-selected={tab === id} className={'explore-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>{label}</button>
               ))}
-              <input type="search" className="pst-search" value={typed} maxLength={60} placeholder="Search" aria-label="Search posts" onChange={(e) => setTyped(e.target.value)} />
+              <div className="pst-searchbox">
+                <Icon name="search" size={16} className="pst-search-ic" />
+                <input type="search" className="pst-search" value={typed} maxLength={60} placeholder="Search" aria-label="Search posts" onChange={(e) => setTyped(e.target.value)} />
+              </div>
               <button role="tab" aria-selected={tab === 'friends'} className={'explore-tab' + (tab === 'friends' ? ' on' : '')} onClick={() => setTab('friends')}>Friends</button>
-            </div>
-            <div className="pst-right">
-              <button type="button" className="btn small-btn" title="My profile" aria-label="My profile" onClick={() => showProfile(me.id)}><Icon name="user" size={15} className="inline-icon" /><span className="hide-sm"> Profile</span></button>
+              <button type="button" className="explore-tab" title="My profile" aria-label="My profile" onClick={() => showProfile(me.id)}>Profile</button>
             </div>
           </>
         ) : (
@@ -264,7 +266,7 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
         </div>
       </div>
       <nav className="pst-dock" aria-label="Posts">
-        {onAnalytics && <button type="button" className="icon-btn pst-dock-btn" title="Analytics" aria-label="Analytics" onClick={onAnalytics}><Icon name="poll" size={22} /></button>}
+        {onAnalytics && <button type="button" className="icon-btn pst-dock-btn" title="Analytics" aria-label="Analytics" onClick={onAnalytics}><Icon name="trend" size={22} /></button>}
         <button type="button" className="btn primary pst-dock-btn" title="Create post" aria-label="Create post" onClick={() => setComposing(true)}><Icon name="plus" size={24} /></button>
         {onBack && <button type="button" className="icon-btn pst-dock-btn" title="Return to Aduna" aria-label="Return to Aduna" onClick={onBack}><Icon name="back" size={22} /></button>}
       </nav>
