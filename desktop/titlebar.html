@@ -10,7 +10,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg3); user-select: none; -webkit-user-select: none; }
-  .bar { height: 100%; display: flex; align-items: stretch; justify-content: space-between; background: var(--bg3); color: var(--head); font: 14px/1 var(--font); -webkit-app-region: drag; }
+  .bar { position: relative; height: 100%; display: flex; align-items: stretch; justify-content: space-between; background: var(--bg3); color: var(--head); font: 14px/1 var(--font); -webkit-app-region: drag; }
   .brand { display: flex; align-items: center; gap: 9px; padding-left: 14px; min-width: 0; opacity: 1; transition: opacity .15s; }
   .brand img { width: 18px; height: 18px; object-fit: contain; display: block; }
   .brand span { font-size: 14px; letter-spacing: .2px; }
@@ -25,8 +25,14 @@
   .ctl button.scan:hover { color: var(--head); }
   .ctl button.scan svg { width: 15px; height: 15px; }
   .sep { width: 1px; margin: 9px 6px; background: var(--line); -webkit-app-region: no-drag; }
+  /* the posted status notice, centred in the bar; same colours as the bar on the website. The room on each side keeps it clear of the logo and the buttons. */
+  .status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 440px); height: 24px; padding: 0 14px; border-radius: 999px; font-size: 13px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  .status[hidden] { display: none; }
+  .status.down { background: #b3261e; color: #fff; }
+  .status.warn { background: #f1d98a; color: #3b2f00; }
+  .status.good { background: #2e7d32; color: #fff; }
   /* window not focused: dim everything a little, like native title bars */
-  body.blur .brand, body.blur .ctl button { opacity: .55; }
+  body.blur .brand, body.blur .ctl button, body.blur .status { opacity: .55; }
   /* maximize / restore swap */
   .ctl svg.ico-restore { display: none; }
   body.max .ctl svg.ico-max { display: none; }
@@ -34,6 +40,7 @@
 </style>
 <div class="bar">
   <div class="brand"><img src="build/icon.png" alt=""><span>Aduna</span></div>
+  <div class="status" id="status" role="status" hidden></div>
   <div class="ctl">
     <button class="scan" id="scan" title="Check for updates" aria-label="Check for updates">
       <svg viewBox="0 0 16 16"><path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3"/><path d="M12.4 1.6v3h-3"/></svg>
@@ -63,6 +70,13 @@
     // the logo is black; flip it on dark themes (same trick the app's home button uses)
     var m = /^#([0-9a-f]{6})$/i.exec((vars['--bg3'] || '').trim());
     if (m) { var n = parseInt(m[1], 16), l = 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); document.querySelector('.brand img').style.filter = l < 110 ? 'invert(1)' : ''; }
+  });
+  adunaBar.onStatus(function (s) {
+    var el = document.getElementById('status');
+    if (!s || !s.text) { el.hidden = true; el.textContent = ''; return; }
+    el.className = 'status ' + (s.kind === 'down' || s.kind === 'good' ? s.kind : 'warn');
+    el.textContent = s.text;
+    el.hidden = false;
   });
   adunaBar.onState(function (s) {
     document.body.classList.toggle('max', !!s.maximized);
