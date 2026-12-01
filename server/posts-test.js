@@ -248,6 +248,11 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.strictEqual(o.topPosts[0].text.length, 80, 'the text is cut to a line');
   assert.deepStrictEqual(o.topAuthors.map((x) => x.authorId), ['ann', 'bob']);
   assert.deepStrictEqual(P.overview({}, {}, { now: NOW }).totals.posts, 0, 'nothing posted yet');
+  const mine = P.overview({ a1: a, b1: b, o1: old }, follows, { now: NOW, days: 7, authorId: 'ann' });
+  assert.deepStrictEqual([mine.totals.posts, mine.totals.likes, mine.totals.comments, mine.totals.follows], [2, 2, 2, 2], 'one person: their posts, and the people who follow them');
+  assert.deepStrictEqual(mine.topAuthors.map((x) => x.authorId), ['ann']);
+  const found = P.feed({ a1: a, b1: b }, { viewerId: 'cat', match: (p) => p.text.startsWith('xx') });
+  assert.deepStrictEqual(found.posts.map((p) => p.id), ['a1'], 'a search keeps only the posts it matches');
   step('the analytics add up posts, engagement, follows and the last days');
 }
 console.log('posts: all good');

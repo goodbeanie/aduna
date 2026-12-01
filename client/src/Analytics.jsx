@@ -4,7 +4,7 @@ import { Icon } from './ui.jsx';
 import { compact, nameOf } from './postfmt.js';
 import './posts.css';
 
-// /posts/analytics: site-wide numbers for creator accounts, from GET /api/posts/analytics (the server answers 404 to anyone else).
+// /posts/analytics: the numbers for your own posts, from GET /api/posts/analytics. Creator accounts get the whole site and can switch to their own.
 const CARDS = [
   ['posts', 'Posts'], ['authors', 'People posting'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'],
   ['follows', 'Follows'], ['pictures', 'With a picture'], ['attached', 'With a server or item'], ['hidden', 'Hidden'], ['reports', 'Reports'],
@@ -35,11 +35,16 @@ function Chart({ daily }) {
 export default function Analytics() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
+  const [mine, setMine] = useState(false);
+  useEffect(() => { document.title = 'Post analytics - Aduna'; }, []);
   useEffect(() => {
-    document.title = 'Post analytics - Aduna';
-    api('/posts/analytics').then(setData).catch((e) => setErr(e.status === 404 ? 'Analytics is only for creator accounts.' : e.message));
-  }, []);
+    let live = true;
+    setErr('');
+    api('/posts/analytics' + (mine ? '?scope=mine' : '')).then((r) => { if (live) setData(r); }).catch((e) => { if (live) setErr(e.message); });
+    return () => { live = false; };
+  }, [mine]);
 
+  const own = data?.scope === 'mine';
   const last = data ? data.daily.reduce((n, d) => ({ posts: n.posts + d.posts, comments: n.comments + d.comments }), { posts: 0, comments: 0 }) : null;
   return (
     <section className="chat posts">
@@ -47,6 +52,7 @@ export default function Analytics() {
         <a className="icon-btn back-btn" title="Back to posts" aria-label="Back to posts" href="/posts"><Icon name="back" size={22} /></a>
         <span className="hash"><Icon name="camera" size={20} /></span>
         <h3>Analytics</h3>
+        {data?.canSeeAll && <button type="button" className="btn small-btn pst-mine" onClick={() => setMine(!mine)}>{mine ? 'Whole site' : 'Just my posts'}</button>}
       </header>
       <div className="pst-body">
         <div className="an-wrap">
@@ -55,7 +61,7 @@ export default function Analytics() {
           {data && (
             <>
               <div className="an-cards">
-                {CARDS.map(([key, label]) => <div key={key} className="an-card"><b>{compact(data.totals[key])}</b><span>{label}</span></div>)}
+                {CARDS.filter(([key]) => !(own && key === 'authors')).map(([key, label]) => <div key={key} className="an-card"><b>{compact(data.totals[key])}</b><span>{own && key === 'follows' ? 'Followers' : label}</span></div>)}
               </div>
               <h4 className="an-h">Last {data.daily.length} days</h4>
               <p className="muted small">{last.posts} posts and {last.comments} comments. Likes and shares are not dated, so they are only in the totals.</p>
@@ -71,17 +77,21 @@ export default function Analytics() {
                   </li>
                 ))}
               </ul>
-              <h4 className="an-h">Top people</h4>
-              {data.topAuthors.length === 0 && <p className="muted pst-note">Nobody has posted yet.</p>}
-              <ul className="an-list">
-                {data.topAuthors.map((a) => (
-                  <li key={a.authorId}>
-                    {a.user ? <a href={'/posts/u/' + encodeURIComponent(a.user.id)}>{nameOf(a.user)}</a> : <span>Deleted user</span>}
-                    <span className="muted small">{a.posts} posts</span>
-                    <span className="an-nums">{compact(a.likes)} likes · {compact(a.comments)} comments · {compact(a.shares)} shares</span>
-                  </li>
-                ))}
-              </ul>
+              {!own && (
+                <>
+                  <h4 className="an-h">Top people</h4>
+                  {data.topAuthors.length === 0 && <p className="muted pst-note">Nobody has posted yet.</p>}
+                  <ul className="an-list">
+                    {data.topAuthors.map((a) => (
+                      <li key={a.authorId}>
+                        {a.user ? <a href={'/posts/u/' + encodeURIComponent(a.user.id)}>{nameOf(a.user)}</a> : <span>Deleted user</span>}
+                        <span className="muted small">{a.posts} posts</span>
+                        <span className="an-nums">{compact(a.likes)} likes · {compact(a.comments)} comments · {compact(a.shares)} shares</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </>
           )}
         </div>
