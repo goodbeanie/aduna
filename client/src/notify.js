@@ -224,19 +224,20 @@ export async function subscribe() {
   return true;
 }
 // Stop pushes to this device (turning off, or logging out so the next person on it doesn't get your messages).
-export async function unsubscribe() {
+// keepStatus (logging out): the device leaves the account but still gets status notices (server down, back up), so the browser keeps its subscription.
+export async function unsubscribe(keepStatus = false) {
   try {
     if (!pushSupported()) return;
     if (isNativeApp()) {
-      if (fcmToken) await api('/push/unsubscribe', { method: 'POST', body: { endpoint: 'fcm:' + fcmToken } }).catch(() => {});
+      if (fcmToken) await api('/push/unsubscribe', { method: 'POST', body: { endpoint: 'fcm:' + fcmToken, keepStatus } }).catch(() => {});
       fcmToken = ''; store.set('aduna_fcm_token', '');
       return;
     }
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
-    await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
-    await sub.unsubscribe();
+    await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint, keepStatus } }).catch(() => {});
+    if (!keepStatus) await sub.unsubscribe();
   } catch { /* nothing to undo */ }
 }
 export async function isSubscribed() {
