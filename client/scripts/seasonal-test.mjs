@@ -5,21 +5,21 @@ import { forceSeason, forcedSeason, ringtoneFor } from '../src/ringtones.js';
 const ok = (m) => console.log('✓', m);
 const at = (y, m, d) => new Date(y, m - 1, d, 12);
 
-assert.strictEqual(seasonalNow(at(2026, 10, 16)), null);
-assert.strictEqual(seasonalNow(at(2026, 10, 17)).season, 'halloween');
-assert.strictEqual(seasonalNow(at(2026, 11, 7)).season, 'halloween');
-assert.strictEqual(seasonalNow(at(2026, 11, 8)), null);
-ok('Halloween themes: 17 Oct - 7 Nov (14 days before, 7 after)');
+assert.strictEqual(seasonalNow(at(2026, 9, 30)), null);
+assert.strictEqual(seasonalNow(at(2026, 10, 1)).season, 'halloween');
+assert.strictEqual(seasonalNow(at(2026, 10, 31)).season, 'halloween');
+assert.strictEqual(seasonalNow(at(2026, 11, 1)), null);
+ok('Halloween themes: 1 Oct - 31 Oct');
 
-assert.strictEqual(seasonalNow(at(2026, 12, 10)), null);
-assert.strictEqual(seasonalNow(at(2026, 12, 11)).season, 'christmas');
-assert.strictEqual(seasonalNow(at(2027, 1, 1)).season, 'christmas');
-assert.strictEqual(seasonalNow(at(2027, 1, 2)), null);
-ok('Christmas themes: 11 Dec - 1 Jan, across New Year');
+assert.strictEqual(seasonalNow(at(2026, 11, 30)), null);
+assert.strictEqual(seasonalNow(at(2026, 12, 1)).season, 'christmas');
+assert.strictEqual(seasonalNow(at(2026, 12, 31)).season, 'christmas');
+assert.strictEqual(seasonalNow(at(2027, 1, 1)), null);
+ok('Christmas themes: 1 Dec - 31 Dec');
 
 const h = seasonalNow(at(2026, 10, 22));
 assert.deepStrictEqual(h.themes.map((t) => t.id), ['haunted', 'candycorn']);
-assert.strictEqual(h.until.getMonth(), 10); assert.strictEqual(h.until.getDate(), 7);
+assert.strictEqual(h.until.getMonth(), 9); assert.strictEqual(h.until.getDate(), 31);
 assert.deepStrictEqual(seasonalNow(at(2026, 12, 25)).themes.map((t) => t.id), ['winter', 'candycane']);
 ok('each event offers its own two themes, and says when it ends');
 
