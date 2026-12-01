@@ -40,7 +40,7 @@ export function ConnectionBar() {
 
   const state = shown === 'offline' ? t('connOffline') : shown === 'back' ? t('connBack') : shown ? t('connReconnecting') : '';
   const cls = ['conn-bar'];
-  if (notice) cls.push('has-notice', notice.down ? 'notice-down' : 'notice-warn');
+  if (notice) cls.push('has-notice', 'notice-' + (notice.kind || (notice.down ? 'down' : 'warn')));
   if (shown) cls.push(shown);
   return (
     <div className="conn-wrap" role="status" aria-live="polite">

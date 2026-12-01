@@ -24,6 +24,9 @@
   @keyframes in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
   .ico { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--on-ink); }
   .card.call .ico { background: var(--green); color: #fff; animation: ring 1s ease-in-out infinite; }
+  .card.status-down .ico { background: #b3261e; color: #fff; }
+  .card.status-warn .ico { background: #d9a21b; color: #fff; }
+  .card.status-good .ico { background: #2e7d32; color: #fff; }
   .ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   @keyframes ring { 0%,100% { transform: rotate(0); } 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } 80% { transform: rotate(5deg); } }
   .txt { min-width: 0; flex: 1; padding-right: 14px; }

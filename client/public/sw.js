@@ -90,7 +90,7 @@ async function present(d) {
     ...(actions.length ? { actions } : {}),
     data: { url: d.url || '/app', kind: d.kind || '', serverId: d.serverId || '', channelId: d.channelId || '', peerId: d.peerId || '', msgId: d.msgId || '', reply: d.reply || '', read: !!d.read },
     requireInteraction: d.kind === 'call',
-    renotify: !!d.force,
+    renotify: !!d.force || d.kind === 'status', // a newer status notice replaces the old one and alerts again
     vibrate: d.kind === 'call' ? [300, 150, 300, 150, 300] : [120],
   });
 }
@@ -105,7 +105,7 @@ self.addEventListener('push', (e) => {
       if (wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
     }
     // The open page may already have shown this one, with the decrypted text of a DM: keep that version.
-    if (d.tag) { const have = await self.registration.getNotifications({ tag: d.tag }); if (have.length) return; }
+    if (d.tag && d.kind !== 'status') { const have = await self.registration.getNotifications({ tag: d.tag }); if (have.length) return; }
     await present(d);
   })());
 });
