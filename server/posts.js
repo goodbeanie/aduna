@@ -251,7 +251,37 @@ function removeUser(posts, uid) {
 // Every image id the posts point at (so the startup cleanup keeps them).
 const imageIds = (posts) => Object.values(posts || {}).map((p) => p.image).filter(Boolean);
 
+// The numbers for the creator analytics page. Likes and shares carry no time, so only posts and comments are counted per day (UTC, last `days` days).
+function overview(posts, follows, { now = Date.now(), days = 30, top = 10 } = {}) {
+  const DAY = 86_400_000;
+  const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
+  const daily = [], slot = {};
+  for (let i = days - 1; i >= 0; i--) { const d = dayOf(now - i * DAY); slot[d] = { day: d, posts: 0, comments: 0 }; daily.push(slot[d]); }
+  const totals = { posts: 0, authors: 0, likes: 0, comments: 0, shares: 0, pictures: 0, attached: 0, hidden: 0, reports: 0, follows: 0 };
+  const byAuthor = {}, list = [];
+  for (const id in posts) {
+    const p = posts[id];
+    if (!p) continue;
+    const likes = p.likes.length, comments = p.comments.length, shares = Array.isArray(p.shares) ? p.shares.length : 0;
+    totals.posts++; totals.likes += likes; totals.comments += comments; totals.shares += shares; totals.reports += p.reports.length;
+    if (p.image) totals.pictures++;
+    if (p.attach) totals.attached++;
+    if (p.hidden) totals.hidden++;
+    const a = byAuthor[p.authorId] || (byAuthor[p.authorId] = { authorId: p.authorId, posts: 0, likes: 0, comments: 0, shares: 0 });
+    a.posts++; a.likes += likes; a.comments += comments; a.shares += shares;
+    if (slot[dayOf(p.createdAt)]) slot[dayOf(p.createdAt)].posts++;
+    for (const c of p.comments) if (slot[dayOf(c.at)]) slot[dayOf(c.at)].comments++;
+    list.push({ id: p.id, authorId: p.authorId, text: Array.from(p.text || '').slice(0, 80).join(''), likes, comments, shares, hidden: p.hidden === true, createdAt: p.createdAt });
+  }
+  totals.authors = Object.keys(byAuthor).length;
+  for (const id in follows) totals.follows += Array.isArray(follows[id] && follows[id].to) ? follows[id].to.length : 0;
+  const score = (x) => x.likes + x.comments + x.shares;
+  const topPosts = list.sort((x, y) => score(y) - score(x) || y.createdAt - x.createdAt).slice(0, top);
+  const topAuthors = Object.values(byAuthor).sort((x, y) => score(y) - score(x) || y.posts - x.posts).slice(0, top);
+  return { totals, daily, topPosts, topAuthors };
+}
+
 module.exports = {
   LIMITS, REASONS, cleanText, urlsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, markShared, statsOf, addComment, removeComment, report, visibleTo,
-  feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor,
+  feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

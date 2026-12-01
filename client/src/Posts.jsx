@@ -208,7 +208,7 @@ function Profile({ id, me, servers, post, onFullProfile, onPerson }) {
 
 // The Posts page. `start` opens it on one post ({ postId }) or one person ({ profileId }); otherwise it shows the feed.
 // onUser(id) opens the full profile card, onShop() the shop. home is the address of the feed: '/posts' when this is its own page, '/app' inside the app.
-export default function Posts({ onBack, servers, me, onUser, onShop, start, home = '/app' }) {
+export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics, start, home = '/app' }) {
   const own = home === '/posts';
   const [route, setRoute] = useState(() => (start?.postId ? { kind: 'post', id: start.postId } : start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed' }));
   const [tab, setTab] = useState('all');
@@ -242,6 +242,7 @@ export default function Posts({ onBack, servers, me, onUser, onShop, start, home
           </div>
         )}
         {route.kind === 'feed' && <button className="btn small-btn pst-mine" onClick={() => showProfile(me.id)}>My posts</button>}
+        {route.kind === 'feed' && onAnalytics && <button className="btn small-btn" onClick={onAnalytics}>Analytics</button>}
       </header>
       <div className="pst-body">
         <div className="pst-col">
