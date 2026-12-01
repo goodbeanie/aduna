@@ -161,17 +161,18 @@ function visibleTo(post, viewerId, { blockedEither = () => false, moderator = fa
 }
 
 // The pages of a feed. `posts` is db().posts. opts: { viewerId, scope: 'all' | 'friends' | 'user', userId, friends: Set, before: cursor, limit, visible: (post) => bool }.
-// Newest first. Returns { posts, next: cursor | null }.
+// Newest first. `match` (optional) is a search: (post) => bool. Returns { posts, next: cursor | null }.
 const cursorOf = (p) => p.createdAt + '.' + p.id;
 function parseCursor(c) {
   const m = /^(\d{1,16})\.([A-Za-z0-9_-]{1,64})$/.exec(typeof c === 'string' ? c : '');
   return m ? { at: Number(m[1]), id: m[2] } : null;
 }
-function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set(), before = null, limit = LIMITS.page, visible = () => true } = {}) {
+function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set(), before = null, limit = LIMITS.page, visible = () => true, match = null } = {}) {
   const lim = Math.max(1, Math.min(LIMITS.maxPage, Number.isInteger(limit) ? limit : LIMITS.page));
   const cur = parseCursor(before);
   const keep = (p) => {
     if (!p || !visible(p)) return false;
+    if (match && !match(p)) return false;
     if (scope === 'friends' || scope === 'following') return p.authorId === viewerId || friends.has(p.authorId); // `friends` holds the friends, or the people followed
     if (scope === 'user') return p.authorId === userId;
     return true;
@@ -251,8 +252,9 @@ function removeUser(posts, uid) {
 // Every image id the posts point at (so the startup cleanup keeps them).
 const imageIds = (posts) => Object.values(posts || {}).map((p) => p.image).filter(Boolean);
 
-// The numbers for the creator analytics page. Likes and shares carry no time, so only posts and comments are counted per day (UTC, last `days` days).
-function overview(posts, follows, { now = Date.now(), days = 30, top = 10 } = {}) {
+// The numbers for the analytics page. Likes and shares carry no time, so only posts and comments are counted per day (UTC, last `days` days).
+// With `authorId` only that person's posts count, and `follows` is how many people follow them (otherwise: every follow on the site).
+function overview(posts, follows, { now = Date.now(), days = 30, top = 10, authorId = null } = {}) {
   const DAY = 86_400_000;
   const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
   const daily = [], slot = {};
@@ -261,7 +263,7 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10 } = {}
   const byAuthor = {}, list = [];
   for (const id in posts) {
     const p = posts[id];
-    if (!p) continue;
+    if (!p || (authorId && p.authorId !== authorId)) continue;
     const likes = p.likes.length, comments = p.comments.length, shares = Array.isArray(p.shares) ? p.shares.length : 0;
     totals.posts++; totals.likes += likes; totals.comments += comments; totals.shares += shares; totals.reports += p.reports.length;
     if (p.image) totals.pictures++;
@@ -274,7 +276,10 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10 } = {}
     list.push({ id: p.id, authorId: p.authorId, text: Array.from(p.text || '').slice(0, 80).join(''), likes, comments, shares, hidden: p.hidden === true, createdAt: p.createdAt });
   }
   totals.authors = Object.keys(byAuthor).length;
-  for (const id in follows) totals.follows += Array.isArray(follows[id] && follows[id].to) ? follows[id].to.length : 0;
+  for (const id in follows) {
+    const to = follows[id] && Array.isArray(follows[id].to) ? follows[id].to : [];
+    totals.follows += authorId ? (to.includes(authorId) ? 1 : 0) : to.length;
+  }
   const score = (x) => x.likes + x.comments + x.shares;
   const topPosts = list.sort((x, y) => score(y) - score(x) || y.createdAt - x.createdAt).slice(0, top);
   const topAuthors = Object.values(byAuthor).sort((x, y) => score(y) - score(x) || y.posts - x.posts).slice(0, top);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Avatar, Banner, Icon } from './ui.jsx';
+import { Avatar, Banner, Icon, Modal } from './ui.jsx';
 import { requireClean } from './nsfw.js';
 import { toast } from './Dialogs.jsx';
 import PostCard from './PostCard.jsx';
@@ -213,7 +213,10 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   const [route, setRoute] = useState(() => (start?.postId ? { kind: 'post', id: start.postId } : start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed' }));
   const [tab, setTab] = useState('all');
   const [added, setAdded] = useState(null);
-
+  const [composing, setComposing] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
   useEffect(() => () => { if (!own && postIdFromPath(location.pathname)) setAddress('/app'); }, [own]);
 
   const showFeed = () => { setRoute({ kind: 'feed' }); setAddress(home); };
@@ -230,32 +233,46 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   const left = route.kind === 'feed' ? onBack : showFeed;
   return (
     <section className="chat posts">
-      <header className="chat-head">
-        {left && <button className="icon-btn back-btn" title="Back" aria-label={route.kind === 'feed' ? (own ? 'Back to Aduna' : 'Back to list') : 'Back to posts'} onClick={left}><Icon name="back" size={22} /></button>}
-        <span className="hash"><Icon name="camera" size={20} /></span>
-        <h3>{title}</h3>
-        {route.kind === 'feed' && (
-          <div className="explore-tabs" role="tablist">
-            {[['all', 'Everyone'], ['following', 'Following'], ['friends', 'Friends']].map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={tab === id} className={'explore-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>{label}</button>
-            ))}
-          </div>
+      <header className={'chat-head' + (route.kind === 'feed' ? ' pst-bar' : '')}>
+        {route.kind === 'feed' ? (
+          <>
+            <span />
+            <div className="pst-nav" role="tablist">
+              {[['following', 'Following'], ['all', 'Everyone']].map(([id, label]) => (
+                <button key={id} role="tab" aria-selected={tab === id} className={'explore-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>{label}</button>
+              ))}
+              <input type="search" className="pst-search" value={typed} maxLength={60} placeholder="Search" aria-label="Search posts" onChange={(e) => setTyped(e.target.value)} />
+              <button role="tab" aria-selected={tab === 'friends'} className={'explore-tab' + (tab === 'friends' ? ' on' : '')} onClick={() => setTab('friends')}>Friends</button>
+            </div>
+            <div className="pst-right">
+              <button type="button" className="btn small-btn" title="My profile" aria-label="My profile" onClick={() => showProfile(me.id)}><Icon name="user" size={15} className="inline-icon" /><span className="hide-sm"> Profile</span></button>
+            </div>
+          </>
+        ) : (
+          <>
+            {left && <button className="icon-btn back-btn" title="Back" aria-label="Back to posts" onClick={left}><Icon name="back" size={22} /></button>}
+            <span className="hash"><Icon name="camera" size={20} /></span>
+            <h3>{title}</h3>
+          </>
         )}
-        {route.kind === 'feed' && <button className="btn small-btn pst-mine" onClick={() => showProfile(me.id)}>My posts</button>}
-        {route.kind === 'feed' && onAnalytics && <button className="btn small-btn" onClick={onAnalytics}>Analytics</button>}
       </header>
       <div className="pst-body">
         <div className="pst-col">
-          {route.kind === 'feed' && (
-            <>
-              <Composer servers={servers} onPosted={setAdded} />
-              <Feed query={'scope=' + tab} empty={EMPTY[tab]} added={added} post={post} />
-            </>
-          )}
+          {route.kind === 'feed' && <Feed query={'scope=' + tab + (q ? '&q=' + encodeURIComponent(q) : '')} empty={q ? 'No posts match your search.' : EMPTY[tab]} added={added} post={post} />}
           {route.kind === 'post' && <PostPage key={route.id} id={route.id} post={post} onGone={showFeed} />}
           {route.kind === 'profile' && <Profile key={route.id} id={route.id} me={me} servers={servers} post={post} onFullProfile={onUser} onPerson={showProfile} />}
         </div>
       </div>
+      <nav className="pst-dock" aria-label="Posts">
+        {onAnalytics && <button type="button" className="icon-btn pst-dock-btn" title="Analytics" aria-label="Analytics" onClick={onAnalytics}><Icon name="poll" size={22} /></button>}
+        <button type="button" className="btn primary pst-dock-btn" title="Create post" aria-label="Create post" onClick={() => setComposing(true)}><Icon name="plus" size={24} /></button>
+        {onBack && <button type="button" className="icon-btn pst-dock-btn" title="Return to Aduna" aria-label="Return to Aduna" onClick={onBack}><Icon name="back" size={22} /></button>}
+      </nav>
+      {composing && (
+        <Modal title="Create post" onClose={() => setComposing(false)}>
+          <Composer servers={servers} onPosted={(p) => { setComposing(false); setAdded(p); if (route.kind !== 'feed') showFeed(); }} />
+        </Modal>
+      )}
     </section>
   );
 }

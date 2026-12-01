@@ -101,28 +101,43 @@ function create(deps) {
       res.json({ ok: true });
     }));
 
+    // ?q= searches the text of the posts and the name of whoever wrote them.
+    const searchOf = (q) => {
+      const s = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 60) : '';
+      if (!s) return null;
+      return (p) => {
+        if (String(p.text || '').toLowerCase().includes(s)) return true;
+        const a = db().users[p.authorId];
+        return !!a && [a.username, a.displayName].some((n) => typeof n === 'string' && n.toLowerCase().includes(s));
+      };
+    };
+
     app.get('/api/posts', ...gate, (req, res) => {
       const scope = ['all', 'friends', 'following', 'user'].includes(req.query.scope) ? req.query.scope : 'all';
       const userId = typeof req.query.user === 'string' ? req.query.user : null;
       if (scope === 'user' && !(userId && db().users[userId])) return res.status(404).json({ error: 'Not found' });
       const page = posts.feed(db().posts, {
-        viewerId: req.user.id, scope, userId, before: req.query.before, limit: Number(req.query.limit) || posts.LIMITS.page,
+        viewerId: req.user.id, scope, userId, before: req.query.before, limit: Number(req.query.limit) || posts.LIMITS.page, match: searchOf(req.query.q),
         friends: scope === 'friends' ? friendIds(req.user.id) : scope === 'following' ? new Set(follows.followingOf(db().follows, req.user.id)) : undefined, visible: visibleFor(req),
       });
       const ctx = viewCtx(req.user.id);
       res.json({ posts: page.posts.map((p) => posts.view(p, ctx)), next: page.next });
     });
 
-    // Creators only (a plain 404 for everyone else). Registered before /api/posts/:id so "analytics" is not read as a post id.
+    // Everyone gets the numbers for their own posts (scope=mine). Creators also get the whole site, which is what they see unless they ask for scope=mine.
+    // Registered before /api/posts/:id so "analytics" is not read as a post id.
     app.get('/api/posts/analytics', ...gate, (req, res) => {
-      if (!isCreator(req.user)) return res.status(404).json({ error: 'Not found' });
-      const o = posts.overview(db().posts, db().follows, { now: now() });
+      const canSeeAll = isCreator(req.user);
+      const mine = !canSeeAll || req.query.scope === 'mine';
+      const o = posts.overview(db().posts, db().follows, { now: now(), authorId: mine ? req.user.id : null });
       const name = (id) => { const u = user(id); return u ? { id: u.id, username: u.username, displayName: u.displayName || null } : null; };
       res.json({
+        scope: mine ? 'mine' : 'all',
+        canSeeAll,
         totals: o.totals,
         daily: o.daily,
         topPosts: o.topPosts.map((p) => ({ ...p, author: name(p.authorId) })),
-        topAuthors: o.topAuthors.map((a) => ({ ...a, user: name(a.authorId) })),
+        topAuthors: mine ? [] : o.topAuthors.map((a) => ({ ...a, user: name(a.authorId) })),
       });
     });
 

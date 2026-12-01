@@ -51,7 +51,7 @@ function FeedPage() {
   if (state === 'error') return <Note><p>Could not load Posts. Try again in a moment.</p></Note>;
   return (
     <div className="posts-page">
-      <Posts home="/posts" me={me} servers={servers} start={start} onBack={toApp} onShop={toApp} onAnalytics={me.creator ? () => location.assign('/posts/analytics') : undefined} />
+      <Posts home="/posts" me={me} servers={servers} start={start} onBack={toApp} onShop={toApp} onAnalytics={() => location.assign('/posts/analytics')} />
       <DialogHost />
     </div>
   );

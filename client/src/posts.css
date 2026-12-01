@@ -80,6 +80,16 @@
 .pst-menu a:hover, .pst-menu button:hover { background: var(--hover); }
 .pst-menu .danger { color: var(--danger); }
 .pst-mine { margin-left: auto; }
+
+.posts .pst-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; }
+.posts .pst-nav { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+.posts .pst-nav .explore-tab { flex: none; }
+.posts .pst-search { width: 180px; min-width: 0; margin: 0 4px; padding: 6px 12px; border-radius: 999px; }
+.posts .pst-right { display: flex; justify-content: flex-end; min-width: 0; }
+.posts .pst-dock { flex: none; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg); }
+.posts .pst-dock .pst-dock-btn { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; }
+.posts .pst-dock .icon-btn.pst-dock-btn { color: var(--text); background: var(--field); border: 1px solid var(--line); }
+.posts .pst-dock .icon-btn.pst-dock-btn:hover { background: var(--hover); }
 .pst-gone { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 0; text-align: center; }
 
 .pf-head { border: 1px solid var(--line); border-radius: 14px; background: var(--field); overflow: hidden; }
@@ -109,4 +119,9 @@ button.pf-stat:hover span { color: var(--text); text-decoration: underline; }
   .pst-picker { grid-template-columns: 1fr; }
   .pf-head .banner { height: 96px; }
   .pst-menu { min-width: 190px; }
+  .posts .pst-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .posts .pst-bar > span:first-child { display: none; }
+  .posts .pst-nav { justify-content: flex-start; }
+  .posts .pst-nav .explore-tab { padding: 6px 8px; font-size: 13px; }
+  .posts .pst-search { flex: 1 1 60px; width: auto; max-width: 140px; margin: 0; padding: 6px 10px; }
 }
