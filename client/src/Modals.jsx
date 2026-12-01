@@ -21,6 +21,7 @@ import { useLang } from './i18n.js';
 import { PlayingLine } from './Activity.jsx';
 import { TEMPLATES, DEFAULT_TEMPLATE } from './templates.js';
 import { BadgeArt } from './Shop.jsx';
+import { CardStats } from './ProfileStats.jsx';
 
 export function ServerModal({ onClose, onDone }) {
   const [tab, setTab] = useState('create');
@@ -266,6 +267,7 @@ export function UserCard({ user, presence, relation, canMessage = false, onClose
         <div className="card-body">
           <h3><span {...nameProps(user)}>{user.displayName}</span>{user.bot && <> <BotTag /></>}<ServerTagChip tag={user.serverTag} card /> <BadgeIcons user={user} size={20} /></h3>
           <div className="muted">{user.bot ? 'A bot. It only reads and answers in the channels it was added to.' : `@${user.username}${user.pronouns ? ` · ${user.pronouns}` : ''} · ${STATUS_LABEL[presence || 'offline']}`}</div>
+          {!user.bot && onPosts && <CardStats user={user} self={relation === 'self'} />}
           {user.bio && (<><h4>ABOUT ME</h4><p className="bio">{user.bio}</p></>)}
           {/* the game they are playing right now; the server only sends it when they are online and have it switched on */}
           {!user.bot && <PlayingLine activity={user.activity} />}

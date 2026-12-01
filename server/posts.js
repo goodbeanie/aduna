@@ -5,7 +5,7 @@
 // db().posts[id] = {
 //   id, authorId, text, image (an image id, AVIF, or null), width, height,
 //   attach: { kind: 'server' | 'item', id } or null,
-//   likes: [userId], comments: [{ id, by, text, at }], reports: [{ by, reason, at }],
+//   likes: [userId], shares: [userId] (each person counted once), comments: [{ id, by, text, at }], reports: [{ by, reason, at }],
 //   hidden: bool (enough reports from established accounts: only the author sees it until a moderator looks), createdAt
 // }
 // Nothing here trusts the request: every function builds a clean value from what it is given.
@@ -85,7 +85,26 @@ function attachProblem(attach, uid, ctx) {
 }
 
 function makePost({ id, authorId, text, image = null, width = 0, height = 0, attach = null, now = Date.now() }) {
-  return { id, authorId, text, image, width, height, attach, likes: [], comments: [], reports: [], hidden: false, createdAt: now };
+  return { id, authorId, text, image, width, height, attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now };
+}
+
+// Shares: a share is someone copying the post's link or sending it on. Each person counts once. true when it was newly counted.
+function markShared(post, uid) {
+  if (!Array.isArray(post.shares)) post.shares = []; // posts made before shares existed
+  if (post.shares.includes(uid) || post.shares.length >= LIMITS.likes) return false;
+  post.shares.push(uid);
+  return true;
+}
+
+// What a profile shows: how many posts the person has that `visible` lets this viewer see, and the likes on them.
+function statsOf(posts, authorId, visible = () => true) {
+  let n = 0, likes = 0;
+  for (const id in posts) {
+    const p = posts[id];
+    if (!p || p.authorId !== authorId || !visible(p)) continue;
+    n++; likes += p.likes.length;
+  }
+  return { posts: n, likes };
 }
 
 // Likes: true when the post is liked afterwards.
@@ -153,7 +172,7 @@ function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set
   const cur = parseCursor(before);
   const keep = (p) => {
     if (!p || !visible(p)) return false;
-    if (scope === 'friends') return p.authorId === viewerId || friends.has(p.authorId);
+    if (scope === 'friends' || scope === 'following') return p.authorId === viewerId || friends.has(p.authorId); // `friends` holds the friends, or the people followed
     if (scope === 'user') return p.authorId === userId;
     return true;
   };
@@ -202,6 +221,8 @@ function view(post, ctx) {
     likes: post.likes.length,
     liked: post.likes.includes(ctx.viewerId),
     comments: post.comments.length,
+    shares: Array.isArray(post.shares) ? post.shares.length : 0,
+    following: ctx.following ? ctx.following(post.authorId) : false,
     mine: post.authorId === ctx.viewerId,
     hidden: post.hidden === true,
     createdAt: post.createdAt,
@@ -220,6 +241,7 @@ function removeUser(posts, uid) {
     const p = posts[id];
     if (p.authorId === uid) { if (p.image) images.push(p.image); delete posts[id]; continue; }
     p.likes = p.likes.filter((x) => x !== uid);
+    if (Array.isArray(p.shares)) p.shares = p.shares.filter((x) => x !== uid);
     p.comments = p.comments.filter((c) => c.by !== uid);
     p.reports = p.reports.filter((r) => r.by !== uid);
   }
@@ -230,6 +252,6 @@ function removeUser(posts, uid) {
 const imageIds = (posts) => Object.values(posts || {}).map((p) => p.image).filter(Boolean);
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, addComment, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, markShared, statsOf, addComment, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor,
 };

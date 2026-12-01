@@ -1,0 +1,197 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { api } from './api.js';
+import { Avatar, Icon } from './ui.jsx';
+import { imageUrl } from './image.js';
+import { InviteBox } from './Invite.jsx';
+import ReportModal from './ReportModal.jsx';
+import { askConfirm, toast } from './Dialogs.jsx';
+import { ago, nameOf, compact, postLink } from './postfmt.js';
+
+// One post, as drawn on the Posts page (Posts.jsx): the author, the text, the picture, an attached server or shop item, and the action bar
+// (like, comment, share and a "…" menu, each with its count).
+const MAX_COMMENT = 500; // LIMITS.comment in server/posts.js
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* no clipboard permission: try the old way below */ }
+  try {
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    const ok = document.execCommand('copy');
+    t.remove();
+    return ok;
+  } catch { return false; }
+}
+
+function Attachment({ a, onShop }) {
+  if (a.kind === 'server') {
+    if (a.unavailable || !a.code) return <div className="pst-attach pst-dead"><b>{a.name || 'A server'}</b> <span className="muted small">is not open to join right now</span></div>;
+    return <InviteBox compact label="Server" info={{ serverId: a.id, name: a.name, iconImage: a.iconImage, bannerImage: a.bannerImage, theme: a.theme, memberCount: a.members, code: a.code, tags: [] }} />;
+  }
+  if (a.unavailable && !a.name) return <div className="pst-attach pst-dead"><span className="muted small">That item is not in the shop anymore</span></div>;
+  return (
+    <div className={'pst-attach pst-item' + (a.unavailable ? ' pst-dead' : '')}>
+      <span className="pst-item-art" style={{ background: a.color }}>{a.image ? <img src={imageUrl(a.image)} alt="" /> : a.emoji}</span>
+      <span className="pst-item-main"><b>{a.name}</b><span className="muted small">{a.unavailable ? 'Not in the shop right now' : `${a.price.toLocaleString()} credits`}</span></span>
+      {!a.unavailable && <button className="btn small-btn" onClick={onShop}>See in shop</button>}
+    </div>
+  );
+}
+
+function Comments({ post, onCount, onUser }) {
+  const [list, setList] = useState(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    api(`/posts/${post.id}/comments`).then((r) => { if (live) setList(r.comments); }).catch((e) => { if (live) { setList([]); setErr(e.message); } });
+    return () => { live = false; };
+  }, [post.id]);
+  async function send(e) {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await api(`/posts/${post.id}/comments`, { method: 'POST', body: { text } });
+      setList((l) => [...(l || []), r.comment]); setText(''); onCount(r.comments);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  }
+  async function remove(c) {
+    try { const r = await api(`/posts/${post.id}/comments/${c.id}`, { method: 'DELETE' }); setList((l) => l.filter((x) => x.id !== c.id)); onCount(r.comments); }
+    catch (x) { setErr(x.message); }
+  }
+  return (
+    <div className="pst-comments">
+      {list === null && <p className="muted small">Loading…</p>}
+      {list && list.length === 0 && !err && <p className="muted small">No comments yet.</p>}
+      {list && list.map((c) => (
+        <div key={c.id} className="pst-comment">
+          <Avatar user={c.user} size={26} />
+          <div className="pst-comment-main">
+            <span>
+              {c.user && onUser ? <button type="button" className="pst-name-btn" onClick={() => onUser(c.user.id)}><b>{nameOf(c.user)}</b></button> : <b>{nameOf(c.user)}</b>}
+              {' '}<span className="muted small">{ago(c.at)}</span>
+            </span>
+            <p>{c.text}</p>
+          </div>
+          {(c.mine || post.mine) && <button className="icon-btn" title="Remove comment" aria-label="Remove comment" onClick={() => remove(c)}><Icon name="trash" size={15} /></button>}
+        </div>
+      ))}
+      <form className="pst-comment-form" onSubmit={send}>
+        <input value={text} maxLength={MAX_COMMENT} onChange={(e) => setText(e.target.value)} placeholder="Write a comment" aria-label="Write a comment" disabled={busy} />
+        <button className="btn primary" disabled={busy || !text.trim()}>Send</button>
+      </form>
+      {err && <div className="error">{err}</div>}
+    </div>
+  );
+}
+
+// The "…" menu: closes on a click outside it and on Escape.
+function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); };
+  }, [open]);
+  const run = (fn) => () => { setOpen(false); fn(); };
+  const href = '/posts/' + post.id;
+  return (
+    <div className="pst-more-wrap" ref={box}>
+      <button className={'pst-act pst-act-icon' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="More" aria-label="More"><Icon name="more" size={20} /></button>
+      {open && (
+        <div className="pst-menu" role="menu">
+          <a role="menuitem" href={href} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setOpen(false); go(href); } }}><Icon name="expand" size={15} /> Open post</a>
+          <button role="menuitem" onClick={run(onCopy)}><Icon name="link" size={15} /> Copy link</button>
+          {!post.mine && post.author && <button role="menuitem" onClick={run(onFollow)}><Icon name="user" size={15} /> {post.following ? 'Unfollow' : 'Follow'} {nameOf(post.author)}</button>}
+          {post.mine
+            ? <button role="menuitem" className="danger" onClick={run(onDelete)}><Icon name="trash" size={15} /> Delete post</button>
+            : <button role="menuitem" className="danger" onClick={run(onReport)}><Icon name="flag" size={15} /> Report post</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
+// unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, go(href) moves around inside the page.
+export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, go, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen);
+  const [reporting, setReporting] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function like() {
+    if (busy) return;
+    setBusy(true);
+    try { const r = await api(`/posts/${post.id}/like`, { method: 'POST' }); onChange({ ...post, liked: r.liked, likes: r.likes }); }
+    catch (e) { toast(e.message, 'error'); }
+    setBusy(false);
+  }
+  async function countShare() { // the link is out; the server only counts it (once per person)
+    try { const r = await api(`/posts/${post.id}/share`, { method: 'POST' }); onChange({ ...post, shares: r.shares }); } catch { /* the count is a nicety */ }
+  }
+  async function share() {
+    const url = postLink(post.id);
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title: `${nameOf(post.author)} on Aduna`, url }); countShare(); }
+      catch (e) { if (!e || e.name !== 'AbortError') copy(true); } // closing the share sheet is not an error
+      return;
+    }
+    copy(true);
+  }
+  async function copy(counts) {
+    if (await copyText(postLink(post.id))) { toast('Link copied'); if (counts) countShare(); }
+    else toast('Could not copy the link', 'error');
+  }
+  async function follow() {
+    if (!post.author) return;
+    try {
+      await api('/follow/' + post.author.id, { method: post.following ? 'DELETE' : 'PUT' });
+      onFollow(post.author.id, !post.following);
+      toast(post.following ? `Unfollowed ${nameOf(post.author)}` : `Following ${nameOf(post.author)}`);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+  async function remove() {
+    if (!(await askConfirm({ title: 'Delete post', body: 'Delete this post' + (post.image ? ' and its picture' : '') + '? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
+    try { await api(`/posts/${post.id}`, { method: 'DELETE' }); onRemoved(post.id); }
+    catch (e) { toast(e.message, 'error'); }
+  }
+
+  const href = '/posts/' + post.id;
+  return (
+    <article className="pst-card">
+      <header className="pst-head">
+        <button className="pst-who" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
+          <Avatar user={post.author || { id: 'gone', username: 'deleted', displayName: 'Deleted user', avatarColor: '#8c6b4f' }} size={38} />
+          <span><b>{nameOf(post.author)}</b></span>
+        </button>
+        <a className="pst-when muted small" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
+      </header>
+      {post.hidden && <div className="pst-hidden"><Icon name="alert" size={14} className="inline-icon" /> Other people reported this post, so only you can see it until a moderator looks at it.</div>}
+      {post.text && <p className="pst-text">{post.text}</p>}
+      {post.image && <img className="pst-pic" src={imageUrl(post.image)} width={post.width || undefined} height={post.height || undefined} style={post.width && post.height ? { aspectRatio: `${post.width} / ${post.height}` } : undefined} alt="" loading="lazy" />}
+      {post.attach && <Attachment a={post.attach} onShop={onShop} />}
+      <footer className="pst-foot">
+        <button className={'pst-act' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>
+          <Icon name="heart" size={20} style={post.liked ? { fill: 'currentColor' } : undefined} /> <span className="pst-n">{compact(post.likes)}</span>
+        </button>
+        <button className={'pst-act' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-expanded={open} title="Comments" aria-label={`Comments, ${post.comments}`}>
+          <Icon name="message" size={20} /> <span className="pst-n">{compact(post.comments)}</span>
+        </button>
+        <button className="pst-act" onClick={share} title="Share" aria-label={`Share, ${post.shares || 0} shares`}>
+          <Icon name="send" size={20} /> <span className="pst-n">{compact(post.shares || 0)}</span>
+        </button>
+        <span className="pst-grow" />
+        <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
+      </footer>
+      {open && <Comments post={post} onCount={(n) => onChange({ ...post, comments: n })} onUser={onUser} />}
+      {reporting && <ReportModal kind="post" info={{ name: nameOf(post.author) }} path={`/posts/${post.id}/report`} onClose={() => setReporting(false)} />}
+    </article>
+  );
+}

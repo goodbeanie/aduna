@@ -43,6 +43,7 @@ const polls = require('./polls');
 const wheels = require('./wheels'); // spin the wheel: a poster's options and a spin time; the server picks the winner at that time (see wheels.js)
 const postsLib = require('./posts'); // posts: a picture (saved as AVIF) and text, likes, comments, a server or shop item attached (rules in posts.js, routes in postroutes.js)
 const postRoutes = require('./postroutes');
+const followsLib = require('./follows'); // follows: one-way, no approval; the people you follow feed the Following tab of /posts (rules in follows.js)
 const shopLib = require('./shop');
 const wordleLib = require('./wordle'); // Wordle: a daily word for Aduna (global) and one for each server (see the "wordle" block below)
 const contextoLib = require('./contexto'); // Contexto: a daily word guessed by meaning, same scopes as Wordle (see the "contexto" block below)
@@ -4893,6 +4894,7 @@ async function deleteAccount(u, { purge }) {
   if (db().artists && db().artists[id]) delete db().artists[id];
   if (db().affiliates && db().affiliates[id]) delete db().affiliates[id]; // their videos and link name go with the account
   const postImages = postsLib.removeUser(db().posts, id); // their posts go, and their likes and comments on other people's
+  followsLib.removeUser(db().follows, id); // and who they follow and who follows them
   emitUserUpdate(u); // servers and friends see "Deleted user" straight away (before the memberships below are removed)
   for (const s of myServers(id)) {
     out.servers++;
@@ -6306,8 +6308,8 @@ if (fs.existsSync(dist)) {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  // /payments and /affiliate need a signed-in person; anyone else goes to the app's sign-in first.
-  app.get(/^\/(?:payments|affiliate)\/?$/, (req, res, next) => {
+  // /payments, /affiliate and /posts (a feed, one post: /posts/<id>, or one person's profile: /posts?user=<id>) need a signed-in person; anyone else goes to the app's sign-in first.
+  app.get(/^\/(?:payments|affiliate|posts(?:\/[A-Za-z0-9_-]{1,64})?)\/?$/, (req, res, next) => {
     const me = userFromToken(security.readSessionCookie(req.headers, secureReq(req)));
     if (!me || needsVerify(me)) return res.redirect(302, '/app');
     res.set('Cache-Control', 'no-store');

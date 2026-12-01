@@ -1,26 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Avatar, Icon } from './ui.jsx';
-import { imageUrl } from './image.js';
+import { Avatar, Banner, Icon } from './ui.jsx';
 import { requireClean } from './nsfw.js';
-import { InviteBox } from './Invite.jsx';
-import ReportModal from './ReportModal.jsx';
-import { askConfirm, toast } from './Dialogs.jsx';
+import { toast } from './Dialogs.jsx';
+import PostCard from './PostCard.jsx';
+import { FollowButton, PeopleModal, StatsRow, useProfile, withFollow } from './ProfileStats.jsx';
+import { nameOf } from './postfmt.js';
 import './posts.css';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_BYTES = 8 * 1024 * 1024; // LIMITS.imageBytes in server/posts.js
-const MAX_TEXT = 2000, MAX_COMMENT = 500;
+const MAX_TEXT = 2000;
 
-function ago(ms) {
-  const s = Math.max(0, (Date.now() - ms) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return Math.floor(s / 60) + ' min ago';
-  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-  if (s < 7 * 86400) return Math.floor(s / 86400) + ' d ago';
-  return new Date(ms).toLocaleDateString();
+const POST_PATH = /^\/posts\/([A-Za-z0-9_-]{1,64})\/?$/;
+export const postIdFromPath = (path) => POST_PATH.exec(path)?.[1] || null;
+
+// The address bar follows the post that is open, without adding history entries (the phone Back stack in useBackStack.js counts them).
+function setAddress(url) {
+  if (location.pathname === url) return;
+  try { history.replaceState(history.state, '', url); } catch { /* the page still switches */ }
 }
-const nameOf = (u) => (u ? u.displayName || u.username : 'Deleted user');
 
 async function uploadPicture(file) {
   await requireClean(file);
@@ -28,109 +27,6 @@ async function uploadPicture(file) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Upload failed');
   return data.image;
-}
-
-function Attachment({ a, onShop }) {
-  if (a.kind === 'server') {
-    if (a.unavailable || !a.code) return <div className="pst-attach pst-dead"><b>{a.name || 'A server'}</b> <span className="muted small">is not open to join right now</span></div>;
-    return <InviteBox compact label="Server" info={{ serverId: a.id, name: a.name, iconImage: a.iconImage, bannerImage: a.bannerImage, theme: a.theme, memberCount: a.members, code: a.code, tags: [] }} />;
-  }
-  if (a.unavailable && !a.name) return <div className="pst-attach pst-dead"><span className="muted small">That item is not in the shop anymore</span></div>;
-  return (
-    <div className={'pst-attach pst-item' + (a.unavailable ? ' pst-dead' : '')}>
-      <span className="pst-item-art" style={{ background: a.color }}>{a.image ? <img src={imageUrl(a.image)} alt="" /> : a.emoji}</span>
-      <span className="pst-item-main"><b>{a.name}</b><span className="muted small">{a.unavailable ? 'Not in the shop right now' : `${a.price.toLocaleString()} credits`}</span></span>
-      {!a.unavailable && <button className="btn small-btn" onClick={onShop}>See in shop</button>}
-    </div>
-  );
-}
-
-function Comments({ post, onCount }) {
-  const [list, setList] = useState(null);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    let live = true;
-    api(`/posts/${post.id}/comments`).then((r) => { if (live) setList(r.comments); }).catch((e) => { if (live) { setList([]); setErr(e.message); } });
-    return () => { live = false; };
-  }, [post.id]);
-  async function send(e) {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true); setErr('');
-    try {
-      const r = await api(`/posts/${post.id}/comments`, { method: 'POST', body: { text } });
-      setList((l) => [...(l || []), r.comment]); setText(''); onCount(r.comments);
-    } catch (x) { setErr(x.message); }
-    setBusy(false);
-  }
-  async function remove(c) {
-    try { const r = await api(`/posts/${post.id}/comments/${c.id}`, { method: 'DELETE' }); setList((l) => l.filter((x) => x.id !== c.id)); onCount(r.comments); }
-    catch (x) { setErr(x.message); }
-  }
-  return (
-    <div className="pst-comments">
-      {list === null && <p className="muted small">Loading…</p>}
-      {list && list.length === 0 && !err && <p className="muted small">No comments yet.</p>}
-      {list && list.map((c) => (
-        <div key={c.id} className="pst-comment">
-          <Avatar user={c.user} size={26} />
-          <div className="pst-comment-main">
-            <span><b>{nameOf(c.user)}</b> <span className="muted small">{ago(c.at)}</span></span>
-            <p>{c.text}</p>
-          </div>
-          {(c.mine || post.mine) && <button className="icon-btn" title="Remove comment" aria-label="Remove comment" onClick={() => remove(c)}><Icon name="trash" size={15} /></button>}
-        </div>
-      ))}
-      <form className="pst-comment-form" onSubmit={send}>
-        <input value={text} maxLength={MAX_COMMENT} onChange={(e) => setText(e.target.value)} placeholder="Write a comment" aria-label="Write a comment" disabled={busy} />
-        <button className="btn primary" disabled={busy || !text.trim()}>Send</button>
-      </form>
-      {err && <div className="error">{err}</div>}
-    </div>
-  );
-}
-
-function PostCard({ post, onChange, onRemoved, onUser, onShop }) {
-  const [open, setOpen] = useState(false);
-  const [reporting, setReporting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  async function like() {
-    if (busy) return;
-    setBusy(true);
-    try { const r = await api(`/posts/${post.id}/like`, { method: 'POST' }); onChange({ ...post, liked: r.liked, likes: r.likes }); }
-    catch (e) { toast(e.message, 'error'); }
-    setBusy(false);
-  }
-  async function remove() {
-    if (!(await askConfirm({ title: 'Delete post', body: 'Delete this post' + (post.image ? ' and its picture' : '') + '? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
-    try { await api(`/posts/${post.id}`, { method: 'DELETE' }); onRemoved(post.id); }
-    catch (e) { toast(e.message, 'error'); }
-  }
-  return (
-    <article className="pst-card">
-      <header className="pst-head">
-        <button className="pst-who" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
-          <Avatar user={post.author || { id: 'gone', username: 'deleted', displayName: 'Deleted user', avatarColor: '#8c6b4f' }} size={38} />
-          <span><b>{nameOf(post.author)}</b><span className="muted small">{ago(post.createdAt)}</span></span>
-        </button>
-        {post.mine
-          ? <button className="icon-btn" title="Delete post" aria-label="Delete post" onClick={remove}><Icon name="trash" size={16} /></button>
-          : <button className="icon-btn" title="Report post" aria-label="Report post" onClick={() => setReporting(true)}><Icon name="flag" size={16} /></button>}
-      </header>
-      {post.hidden && <div className="pst-hidden"><Icon name="alert" size={14} className="inline-icon" /> Other people reported this post, so only you can see it until a moderator looks at it.</div>}
-      {post.text && <p className="pst-text">{post.text}</p>}
-      {post.image && <img className="pst-pic" src={imageUrl(post.image)} width={post.width || undefined} height={post.height || undefined} style={post.width && post.height ? { aspectRatio: `${post.width} / ${post.height}` } : undefined} alt="" loading="lazy" />}
-      {post.attach && <Attachment a={post.attach} onShop={onShop} />}
-      <footer className="pst-foot">
-        <button className={'pst-act' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'}><Icon name="heart" size={18} style={post.liked ? { fill: 'currentColor' } : undefined} /> {post.likes}</button>
-        <button className={'pst-act' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-expanded={open}><Icon name="message" size={18} /> {post.comments}</button>
-      </footer>
-      {open && <Comments post={post} onCount={(n) => onChange({ ...post, comments: n })} />}
-      {reporting && <ReportModal kind="post" info={{ name: nameOf(post.author) }} path={`/posts/${post.id}/report`} onClose={() => setReporting(false)} />}
-    </article>
-  );
 }
 
 function Composer({ servers, onPosted }) {
@@ -212,17 +108,14 @@ function Composer({ servers, onPosted }) {
   );
 }
 
-// The Posts page: everybody's posts, or only your friends'. `servers` are the ones you are in (to attach one), onShop opens the shop.
-// `only` ({ id, name }) shows one person's posts instead (from their profile), and onAll goes back to the full feed.
-export default function Posts({ onBack, servers, onUser, onShop, only, onAll }) {
-  const [tab, setTab] = useState('all');
+// A list of posts, newest first, fetched `query` at a time. `added` is a post the composer just made (it goes on top without a reload).
+function Feed({ query, empty, added, post }) {
   const [posts, setPosts] = useState([]);
   const [next, setNext] = useState(null);
   const [state, setState] = useState('loading'); // loading | ready | error
   const [more, setMore] = useState(false);
   const [err, setErr] = useState('');
   const seq = useRef(0);
-  const query = only ? 'scope=user&user=' + encodeURIComponent(only.id) : 'scope=' + tab;
 
   useEffect(() => {
     const my = ++seq.current;
@@ -232,6 +125,8 @@ export default function Posts({ onBack, servers, onUser, onShop, only, onAll }) 
       .catch((e) => { if (my !== seq.current) return; setErr(e.message); setState('error'); });
   }, [query]);
 
+  useEffect(() => { if (added) setPosts((l) => (l.some((x) => x.id === added.id) ? l : [added, ...l])); }, [added]);
+
   async function loadMore() {
     const my = seq.current;
     setMore(true);
@@ -240,27 +135,117 @@ export default function Posts({ onBack, servers, onUser, onShop, only, onAll }) 
     setMore(false);
   }
   const replace = (p) => setPosts((l) => l.map((x) => (x.id === p.id ? p : x)));
+  const setFollowing = (id, following) => setPosts((l) => l.map((x) => (x.author && x.author.id === id ? { ...x, following } : x)));
 
+  return (
+    <>
+      {state === 'loading' && <p className="muted pst-note">Loading…</p>}
+      {state === 'error' && <div className="error">{err}</div>}
+      {state === 'ready' && posts.length === 0 && <p className="muted pst-note">{empty}</p>}
+      {posts.map((p) => <PostCard key={p.id} post={p} onChange={replace} onRemoved={(id) => setPosts((l) => l.filter((x) => x.id !== id))} onFollow={setFollowing} {...post} />)}
+      {state === 'ready' && next && <div className="pst-more"><button className="btn" disabled={more} onClick={loadMore}>{more ? 'Loading…' : 'Show more'}</button></div>}
+    </>
+  );
+}
+
+const EMPTY = {
+  all: 'No posts yet. Be the first.',
+  following: 'Follow people from their profile or the menu on a post and their posts show up here.',
+  friends: 'Nothing from your friends yet.',
+};
+
+// One post on its own page (what a shared link opens), with its comments open.
+function PostPage({ id, post: handlers, onGone }) {
+  const [post, setPost] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    setPost(null); setErr('');
+    api('/posts/' + encodeURIComponent(id)).then((r) => { if (live) setPost(r.post); }).catch((e) => { if (live) setErr(e.message); });
+    return () => { live = false; };
+  }, [id]);
+  if (err) return <div className="pst-gone"><p className="muted">{err}</p><button className="btn" onClick={onGone}>Back to posts</button></div>;
+  if (!post) return <p className="muted pst-note">Loading…</p>;
+  return <PostCard post={post} startOpen onChange={setPost} onRemoved={onGone} onFollow={(_, following) => setPost((p) => ({ ...p, following }))} {...handlers} />;
+}
+
+// A person's page: banner, picture, the numbers, Follow, and their posts.
+function Profile({ id, me, servers, post, onFullProfile, onPerson }) {
+  const { data, setData, error } = useProfile(id);
+  const [people, setPeople] = useState(null); // 'followers' | 'following'
+  const [added, setAdded] = useState(null);
+  if (error) return <div className="pst-gone"><p className="muted">{error}</p></div>;
+  if (!data) return <p className="muted pst-note">Loading…</p>;
+  const u = data.user;
+  const self = u.id === me.id;
+  const afterPost = (p) => { setAdded(p); setData((d) => (d ? { ...d, stats: { ...d.stats, posts: d.stats.posts + 1 } } : d)); };
+  return (
+    <>
+      <section className="pf-head">
+        <Banner user={u} />
+        <div className="pf-top">
+          <div className="pf-avatar"><Avatar user={u} size={88} play /></div>
+          <div className="pf-actions">
+            {!self && <FollowButton userId={u.id} following={data.followedByMe} followsMe={data.followsMe} onChange={(f, n) => setData((d) => withFollow(d, f, n))} />}
+            <button type="button" className="btn" onClick={() => onFullProfile(u.id)}>Profile card</button>
+          </div>
+        </div>
+        <div className="pf-info">
+          <h2>{nameOf(u)}</h2>
+          <div className="muted">@{u.username}{u.pronouns ? ` · ${u.pronouns}` : ''}</div>
+          {u.bio && <p className="pf-bio">{u.bio}</p>}
+          <StatsRow stats={data.stats} onFollowers={() => setPeople('followers')} onFollowing={() => setPeople('following')} />
+        </div>
+      </section>
+      {self && <Composer servers={servers} onPosted={afterPost} />}
+      <Feed query={'scope=user&user=' + encodeURIComponent(u.id)} empty={self ? 'You have not posted yet.' : 'Nothing posted yet.'} added={added} post={post} />
+      {people && <PeopleModal userId={u.id} kind={people} meId={me.id} onClose={() => setPeople(null)} onUser={onPerson} />}
+    </>
+  );
+}
+
+// The Posts page. `start` opens it on one post ({ postId }) or one person ({ profileId }); otherwise it shows the feed.
+// onUser(id) opens the full profile card, onShop() the shop.
+export default function Posts({ onBack, servers, me, onUser, onShop, start }) {
+  const [route, setRoute] = useState(() => (start?.postId ? { kind: 'post', id: start.postId } : start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed' }));
+  const [tab, setTab] = useState('all');
+  const [added, setAdded] = useState(null);
+
+  useEffect(() => () => { if (postIdFromPath(location.pathname)) setAddress('/app'); }, []);
+
+  const showFeed = () => { setRoute({ kind: 'feed' }); setAddress('/app'); };
+  const showPost = (id) => { setRoute({ kind: 'post', id }); setAddress('/posts/' + id); };
+  const showProfile = (id) => { setRoute({ kind: 'profile', id }); if (postIdFromPath(location.pathname)) setAddress('/app'); };
+  const go = (href) => { const id = postIdFromPath(href); if (id) showPost(id); };
+  const post = { onUser: showProfile, onShop, go };
+
+  const title = route.kind === 'profile' ? 'Profile' : route.kind === 'post' ? 'Post' : 'Posts';
+  const left = route.kind === 'feed' ? onBack : showFeed;
   return (
     <section className="chat posts">
       <header className="chat-head">
-        {onBack && <button className="icon-btn back-btn" title="Back" aria-label="Back to list" onClick={onBack}><Icon name="back" size={22} /></button>}
+        {left && <button className="icon-btn back-btn" title="Back" aria-label={route.kind === 'feed' ? 'Back to list' : 'Back to posts'} onClick={left}><Icon name="back" size={22} /></button>}
         <span className="hash"><Icon name="camera" size={20} /></span>
-        <h3>{only ? `Posts by ${only.name}` : 'Posts'}</h3>
-        <div className="explore-tabs" role="tablist">
-          {only
-            ? <button className="explore-tab" onClick={onAll}>All posts</button>
-            : [['all', 'Everyone'], ['friends', 'Friends']].map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={'explore-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>{label}</button>)}
-        </div>
+        <h3>{title}</h3>
+        {route.kind === 'feed' && (
+          <div className="explore-tabs" role="tablist">
+            {[['all', 'Everyone'], ['following', 'Following'], ['friends', 'Friends']].map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} className={'explore-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>{label}</button>
+            ))}
+          </div>
+        )}
+        {route.kind === 'feed' && <button className="btn small-btn pst-mine" onClick={() => showProfile(me.id)}>My posts</button>}
       </header>
       <div className="pst-body">
         <div className="pst-col">
-          {!only && <Composer servers={servers} onPosted={(p) => setPosts((l) => [p, ...l])} />}
-          {state === 'loading' && <p className="muted pst-note">Loading…</p>}
-          {state === 'error' && <div className="error">{err}</div>}
-          {state === 'ready' && posts.length === 0 && <p className="muted pst-note">{only ? 'Nothing posted yet.' : tab === 'friends' ? 'Nothing from your friends yet.' : 'No posts yet. Be the first.'}</p>}
-          {posts.map((p) => <PostCard key={p.id} post={p} onChange={replace} onRemoved={(id) => setPosts((l) => l.filter((x) => x.id !== id))} onUser={onUser} onShop={onShop} />)}
-          {state === 'ready' && next && <div className="pst-more"><button className="btn" disabled={more} onClick={loadMore}>{more ? 'Loading…' : 'Show more'}</button></div>}
+          {route.kind === 'feed' && (
+            <>
+              <Composer servers={servers} onPosted={setAdded} />
+              <Feed query={'scope=' + tab} empty={EMPTY[tab]} added={added} post={post} />
+            </>
+          )}
+          {route.kind === 'post' && <PostPage key={route.id} id={route.id} post={post} onGone={showFeed} />}
+          {route.kind === 'profile' && <Profile key={route.id} id={route.id} me={me} servers={servers} post={post} onFullProfile={onUser} onPerson={showProfile} />}
         </div>
       </div>
     </section>

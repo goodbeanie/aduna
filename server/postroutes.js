@@ -10,6 +10,7 @@
 const express = require('express');
 const security = require('./security');
 const posts = require('./posts');
+const follows = require('./follows');
 const avif = require('./avif');
 const { sniffImage, trimImage } = require('./images');
 
@@ -25,6 +26,8 @@ function create(deps) {
   const postHits = new security.RateWindow(10, 3600_000);
   const commentHits = new security.RateWindow(20, 60_000);
   const likeHits = new security.RateWindow(120, 60_000);
+  const shareHits = new security.RateWindow(60, 60_000);
+  const followHits = new security.RateWindow(60, 3600_000);
   const reportHits = new security.RateWindow(20, 3600_000);
   const uploadHits = new security.RateWindow(10, 60_000);
 
@@ -46,7 +49,7 @@ function create(deps) {
     forSale: (b) => shop.forSale(b, now()),
     memberCount: (s) => s.members.length,
   };
-  const viewCtx = (uid) => ({ user, viewerId: uid, attach: (a) => posts.attachView(a, attachCtx) });
+  const viewCtx = (uid) => ({ user, viewerId: uid, attach: (a) => posts.attachView(a, attachCtx), following: (id) => follows.isFollowing(db().follows, uid, id) });
   const visibleFor = (req) => (p) => posts.visibleTo(p, req.user.id, { blockedEither, moderator: isAdmin(req.user) });
   const checks = () => ({ flagged: (t) => appropriate.flagged(t, 'text'), domains: linkDomains() });
   const friendIds = (uid) => {
@@ -99,12 +102,12 @@ function create(deps) {
     }));
 
     app.get('/api/posts', ...gate, (req, res) => {
-      const scope = ['all', 'friends', 'user'].includes(req.query.scope) ? req.query.scope : 'all';
+      const scope = ['all', 'friends', 'following', 'user'].includes(req.query.scope) ? req.query.scope : 'all';
       const userId = typeof req.query.user === 'string' ? req.query.user : null;
       if (scope === 'user' && !(userId && db().users[userId])) return res.status(404).json({ error: 'Not found' });
       const page = posts.feed(db().posts, {
         viewerId: req.user.id, scope, userId, before: req.query.before, limit: Number(req.query.limit) || posts.LIMITS.page,
-        friends: scope === 'friends' ? friendIds(req.user.id) : undefined, visible: visibleFor(req),
+        friends: scope === 'friends' ? friendIds(req.user.id) : scope === 'following' ? new Set(follows.followingOf(db().follows, req.user.id)) : undefined, visible: visibleFor(req),
       });
       const ctx = viewCtx(req.user.id);
       res.json({ posts: page.posts.map((p) => posts.view(p, ctx)), next: page.next });
@@ -152,6 +155,75 @@ function create(deps) {
       store.save();
       res.json({ liked, likes: p.likes.length });
     });
+
+    // Sharing is copying the link (or sending it on): the app does that itself, and this only counts it, once per person.
+    app.post('/api/posts/:id/share', ...gate, (req, res) => {
+      if (!shareHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
+      const p = find(req, res);
+      if (!p) return;
+      if (posts.markShared(p, req.user.id)) store.save();
+      res.json({ shares: Array.isArray(p.shares) ? p.shares.length : 0 });
+    });
+
+    // ----- follows and profiles -----
+    // PUT /api/follow/:id and DELETE /api/follow/:id   follow / unfollow (the answer: { following, followers })
+    // GET /api/profiles/:id                              { user, stats: { posts, likes, followers, following }, followedByMe, followsMe }
+    // GET /api/profiles/:id/followers | /following       up to 200 people, each with `following` (do I follow them)
+    const canFollowFor = (me) => (id) => {
+      const u = db().users[id];
+      return !!u && !u.bot && !u.deleted && !blockedEither(me, id);
+    };
+    const profileTarget = (req, res) => {
+      const id = typeof req.params.id === 'string' ? req.params.id : '';
+      const u = db().users[id];
+      if (!u || u.deleted || (id !== req.user.id && blockedEither(id, req.user.id))) { res.status(404).json({ error: 'Not found' }); return null; }
+      return u;
+    };
+
+    app.put('/api/follow/:id', ...gate, (req, res) => {
+      if (!followHits.allow(req.user.id)) return res.status(429).json({ error: 'You are following people too fast. Try again later' });
+      const r = follows.follow(db().follows, req.user.id, req.params.id, { canFollow: canFollowFor(req.user.id) });
+      if (r.error) return res.status(r.status || 400).json({ error: r.error });
+      store.save();
+      res.json({ following: true, followers: follows.followerCount(db().follows, req.params.id) });
+    });
+
+    app.delete('/api/follow/:id', ...gate, (req, res) => {
+      if (!followHits.allow(req.user.id)) return res.status(429).json({ error: 'You are following people too fast. Try again later' });
+      follows.unfollow(db().follows, req.user.id, req.params.id);
+      store.save();
+      res.json({ following: false, followers: follows.followerCount(db().follows, req.params.id) });
+    });
+
+    app.get('/api/profiles/:id', ...gate, (req, res) => {
+      const u = profileTarget(req, res);
+      if (!u) return;
+      const f = db().follows;
+      const s = posts.statsOf(db().posts, u.id, visibleFor(req));
+      res.json({
+        user: publicUser(u),
+        stats: { posts: s.posts, likes: s.likes, followers: follows.followerCount(f, u.id), following: follows.followingCount(f, u.id) },
+        followedByMe: follows.isFollowing(f, req.user.id, u.id),
+        followsMe: follows.isFollowing(f, u.id, req.user.id),
+      });
+    });
+
+    const peopleList = (kind) => (req, res) => {
+      const u = profileTarget(req, res);
+      if (!u) return;
+      const f = db().follows;
+      const ids = kind === 'followers' ? follows.followersOf(f, u.id) : follows.followingOf(f, u.id);
+      const people = [];
+      for (const id of ids) {
+        const x = db().users[id];
+        if (!x || x.deleted || x.bot || (id !== req.user.id && blockedEither(id, req.user.id))) continue;
+        people.push({ ...publicUser(x), following: follows.isFollowing(f, req.user.id, id) });
+        if (people.length >= follows.LIMITS.list) break;
+      }
+      res.json({ people });
+    };
+    app.get('/api/profiles/:id/followers', ...gate, peopleList('followers'));
+    app.get('/api/profiles/:id/following', ...gate, peopleList('following'));
 
     app.get('/api/posts/:id/comments', ...gate, (req, res) => {
       const p = find(req, res);
