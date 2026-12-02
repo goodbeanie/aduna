@@ -982,5 +982,16 @@
       { "title": "Comments", "text": "Comments can be answered, edited by their writer and liked. Searching for #tag or @name finds posts with that hashtag or name." },
       { "title": "Profiles and analytics", "text": "Profiles show posts, likes, followers and following. Creators get an analytics page at /posts/analytics." }
     ]
+  },
+  {
+    "id": "2026.12.1.4",
+    "date": "2026-12-01",
+    "title": "Posts looks like reels",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "One post at a time", "text": "The Posts feed now shows one post per screen and snaps as you scroll. Like, comment, share and the more menu are on the right, and double-tap still likes. On a computer you can also use the up and down arrow keys." },
+      { "title": "New top and bottom bars", "text": "Following, Friends and Everyone sit in the middle of the top bar. The bottom bar has Back to Aduna, Search, New post, Analytics and your profile as icons. Both bars blur the post behind them and use white text and icons." },
+      { "title": "New post and search", "text": "New post opens in its own window instead of sitting above the feed, and Search opens under the top bar." }
+    ]
   }
 ]
