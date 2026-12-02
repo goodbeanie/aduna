@@ -19,6 +19,7 @@
 const listing = require('./listing');
 const linksafe = require('./linksafe');
 const music = require('./music');
+const { rank } = require('./feedrank');
 
 const LIMITS = {
   text: 2000, comment: 500, comments: 300, likes: 20000,
@@ -276,15 +277,27 @@ function visibleTo(post, viewerId, { blockedEither = () => false, moderator = fa
   return !blockedEither(post.authorId, viewerId);
 }
 
-// The pages of a feed. `posts` is db().posts. opts: { viewerId, scope: 'all' | 'friends' | 'user', userId, friends: Set, before: cursor, limit, visible: (post) => bool }.
-// Newest first. `match` (optional) is a search: (post) => bool. Returns { posts, next: cursor | null }.
+// The pages of a feed. `posts` is db().posts. opts: { viewerId, scope: 'foryou' | 'all' | 'friends' | 'following' | 'user', userId, friends: Set (the friends, or the people
+// followed for scope 'following'), following: Set (for 'foryou'), before: cursor, limit, visible: (post) => bool, now }.
+// Newest first, except scope 'foryou', which is ranked for the viewer (feedrank.js) and pages with a cursor that keeps the moment it was ranked at.
+// `match` (optional) is a search: (post) => bool. Returns { posts, next: cursor | null }.
 const cursorOf = (p) => p.createdAt + '.' + p.id;
 function parseCursor(c) {
   const m = /^(\d{1,16})\.([A-Za-z0-9_-]{1,64})$/.exec(typeof c === 'string' ? c : '');
   return m ? { at: Number(m[1]), id: m[2] } : null;
 }
-function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set(), before = null, limit = LIMITS.page, visible = () => true, match = null } = {}) {
+function parseRankCursor(c) {
+  const m = /^f\.(\d{1,16})\.(\d{1,4})$/.exec(typeof c === 'string' ? c : '');
+  return m ? { at: Number(m[1]), offset: Number(m[2]) } : null;
+}
+function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set(), following = new Set(), before = null, limit = LIMITS.page, visible = () => true, match = null, now = Date.now() } = {}) {
   const lim = Math.max(1, Math.min(LIMITS.maxPage, Number.isInteger(limit) ? limit : LIMITS.page));
+  if (scope === 'foryou') {
+    const rc = parseRankCursor(before);
+    const at = rc ? rc.at : now, offset = rc ? rc.offset : 0;
+    const ranked = rank(posts, { viewerId, now: at, following, friends, visible, match });
+    return { posts: ranked.slice(offset, offset + lim), next: offset + lim < ranked.length ? `f.${at}.${offset + lim}` : null };
+  }
   const cur = parseCursor(before);
   const keep = (p) => {
     if (!p || !visible(p)) return false;

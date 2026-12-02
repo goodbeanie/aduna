@@ -285,7 +285,7 @@ function Feed({ query, empty, added, post, reels = false, focusId = null, onActi
     loading.current = true;
     const my = seq.current;
     setMore(true);
-    try { const r = await api(`/posts?${query}&before=${encodeURIComponent(next)}`); if (my === seq.current) { setPosts((p) => [...p, ...r.posts]); setNext(r.next); } }
+    try { const r = await api(`/posts?${query}&before=${encodeURIComponent(next)}`); if (my === seq.current) { setPosts((p) => { const have = new Set(p.map((x) => x.id)); return [...p, ...r.posts.filter((x) => !have.has(x.id))]; }); setNext(r.next); } }
     catch (e) { toast(e.message, 'error'); }
     loading.current = false;
     setMore(false);
@@ -370,14 +370,14 @@ function Profile({ id, me, servers, post, onFullProfile, onPerson, onBack }) {
   );
 }
 
-const TABS = [['following', 'Following'], ['friends', 'Friends'], ['all', 'Everyone']];
+const TABS = [['all', 'Everyone'], ['foryou', 'For you'], ['following', 'Following']]; // Everyone is newest first, no algorithm; For you is ranked for the person
 
 // The Posts page. `start` opens it on one post ({ postId }, in the feed, scrolled to that post) or one person ({ profileId }); otherwise it shows the feed.
 // onUser(id) opens the full profile card, onShop() the shop. home is the address of the feed: '/posts' when this is its own page, '/app' inside the app.
 export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics, start, home = '/app' }) {
   const own = home === '/posts';
   const [route, setRoute] = useState(() => (start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed', focus: start?.postId || null }));
-  const [tab, setTab] = useState('all');
+  const [tab, setTab] = useState('foryou');
   const [added, setAdded] = useState(null);
   const [composing, setComposing] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -387,7 +387,7 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   useEffect(() => () => { if (!own && postIdFromPath(location.pathname)) setAddress('/app'); }, [own]);
 
   const showFeed = () => { setRoute({ kind: 'feed', focus: null }); setAddress(home); };
-  const showPost = (id) => { setTab('all'); setTyped(''); setQ(''); setSearching(false); setRoute({ kind: 'feed', focus: id }); setAddress('/posts/' + id); };
+  const showPost = (id) => { setTab('foryou'); setTyped(''); setQ(''); setSearching(false); setRoute({ kind: 'feed', focus: id }); setAddress('/posts/' + id); };
   const showProfile = (id) => {
     setRoute({ kind: 'profile', id });
     if (own) setAddress('/posts/u/' + encodeURIComponent(id));
