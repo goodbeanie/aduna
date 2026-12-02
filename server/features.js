@@ -12,9 +12,10 @@
 //     published (the live features plus the ones that release lists) and none of the other unreleased ones. Stop testing goes back to all of them.
 // A release can also name its features in server/releases-pending.json (`features: ['my-feature']`), so they are ticked from the start.
 // To add a feature: add a line here, build it behind the check, deploy, test it on a creator account, then publish the release.
-// A feature can also carry `early: true`: approved affiliates then get it before the release, like creators do ('early' instead of 'testing'). None are marked yet.
+// A feature can also carry `early: true`: approved affiliates (the early access people) then get it before the release, like creators do ('early' instead of 'testing').
 // A feature can also carry `staff: true`: even once a release that lists it is published, it only works for moderators, admins and creators. Everyone else
-// stays closed out, so a published release can open a feature to the team first. Dropping the flag later opens it to everybody.
+// stays closed out, so a published release can open a feature to the team first. If it also carries `early: true`, approved affiliates are let in too.
+// Dropping the flag later opens it to everybody.
 const REGISTRY = [
   { id: 'promoted-items', name: 'Promoted marketplace items', desc: 'Creators pay credits to feature their sticker packs and emoji in the Shop. (Planned: not built yet.)' },
   { id: 'sponsored-card', name: 'Sponsored card', desc: 'One clearly labelled, static “Sponsored” card at the bottom of the Shop. Needs ADS_JSON set on the server.' },
@@ -22,11 +23,13 @@ const REGISTRY = [
   { id: 'rewarded-ads', name: 'Watch an ad for credits', desc: 'An opt-in “Watch a sponsor, earn credits” button on the Quests tab, with a daily cap. Needs ADS_JSON set on the server.' },
   { id: 'vc-screenshare', name: 'Voice channel screen share', desc: 'Share your screen in a voice channel, and watch other people’s shares.' },
   { id: 'screenshare-zoom', name: 'Zoom while sharing your screen', desc: 'Aduna desktop app: a shortcut (changeable in Settings > Voice & Video) zooms the shared screen in on your cursor, and scrolling zooms further.' },
-  { id: 'social-posts', name: 'Posts', desc: 'A social feed: posts with up to 10 pictures (saved as AVIF), a song with its 30 second preview, and text, likes, comments, and a server or shop item attached to a post. Moderators and above only.', staff: true },
+  { id: 'social-posts', name: 'Posts', desc: 'A social feed: posts with up to 10 pictures (saved as AVIF), a song with its 30 second preview, and text, likes, comments, and a server or shop item attached to a post. Moderators, admins, founders and early access users only.', staff: true, early: true },
 ];
 
 const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
 const known = (id) => typeof id === 'string' && REGISTRY.some((f) => f.id === id);
+// a `staff` feature is closed to everyone except creators, moderators and admins, and (when the feature is also marked `early`) approved affiliates
+const closedTo = (f, creator, staff, early) => f.staff === true && creator !== true && staff !== true && !(early === true && f.early === true);
 
 // Only known ids, once each, in the order given. Anything else (unknown, wrong type, prototype names) is dropped.
 function cleanIds(ids) {
@@ -52,7 +55,7 @@ function liveIds(releases) {
 function enabled(releases, id, creator, only, early, staff) {
   const f = REGISTRY.find((x) => x.id === id);
   if (!f) return false;
-  if (f.staff === true && creator !== true && staff !== true) return false;
+  if (closedTo(f, creator, staff, early)) return false;
   if (liveIds(releases).has(id)) return true;
   if (creator === true) return only instanceof Set ? only.has(id) : true;
   return early === true && f.early === true;
@@ -69,7 +72,7 @@ function testSet(releases, releaseId) {
 function forUser(releases, creator, only, early, staff) {
   const live = liveIds(releases), out = {};
   for (const f of REGISTRY) {
-    if (f.staff === true && creator !== true && staff !== true) continue;
+    if (closedTo(f, creator, staff, early)) continue;
     if (live.has(f.id)) out[f.id] = 'live';
     else if (creator === true && (!(only instanceof Set) || only.has(f.id))) out[f.id] = 'testing';
     else if (creator !== true && early === true && f.early === true) out[f.id] = 'early';

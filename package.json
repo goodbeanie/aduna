@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server/index.js",
     "test:switches": "node server/switches-test.js",
+    "test:features": "node server/features-early-test.js",
     "test:servertag": "node server/servertag-test.js",
     "test:translate": "node server/translate-test.js",
     "test:storagebudget": "node server/storage-budget-test.js",
