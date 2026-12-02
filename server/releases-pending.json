@@ -971,5 +971,16 @@
     "items": [
       { "title": "Notice in the title bar", "text": "In the desktop app, a posted status notice now shows in the middle of the top bar, between the logo and the window buttons. It is red, yellow or green to match the notice, and the pill under the server bar no longer shows it." }
     ]
+  },
+  {
+    "id": "2026.12.1.3",
+    "date": "2026-12-01",
+    "title": "Posts for moderators",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Posts", "text": "A new feed at /posts. Write a post with text and one picture, attach a server or a shop item, like and comment, and follow people. For now only moderators, admins and creators can see and use it." },
+      { "title": "Comments", "text": "Comments can be answered, edited by their writer and liked. Searching for #tag or @name finds posts with that hashtag or name." },
+      { "title": "Profiles and analytics", "text": "Profiles show posts, likes, followers and following. Creators get an analytics page at /posts/analytics." }
+    ]
   }
 ]
