@@ -1,0 +1,16 @@
+/* The bar under the top bar of the feed while a post goes up (UploadBar.jsx) */
+.posts.reels .upb { position: absolute; z-index: 21; top: calc(var(--rl-top, 56px) + var(--rl-safe-t, 0px) + 10px); left: 12px; right: 12px; max-width: 420px; margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: 14px; background: rgba(0, 0, 0, .62); color: #fff; border: 1px solid rgba(255, 255, 255, .16); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.upb-thumb { flex: none; width: 40px; height: 40px; border-radius: 9px; object-fit: cover; background: rgba(255, 255, 255, .12); }
+.upb-thumb.none { display: grid; place-items: center; }
+.upb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.upb-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; }
+.upb-line b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.upb-pct { flex: none; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .75); font-size: 13px; }
+.upb-track { height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .22); }
+.upb-track > span { display: block; height: 100%; border-radius: 2px; background: #fff; transition: width .25s ease; }
+.upb.ok .upb-track > span { background: #34c759; }
+.upb-err { font-size: 13px; color: #ffb4ae; }
+.upb-actions { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.upb-actions .btn { padding: 4px 10px; font-size: 13px; }
+.upb-actions .btn.ghost { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .upb-track > span { transition: none; } }

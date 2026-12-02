@@ -25,7 +25,7 @@
 .pp-card .pp-count { position: absolute; top: 10px; right: 10px; padding: 2px 9px; border-radius: 999px; background: rgba(0, 0, 0, .58); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .pp-card .pp-dots { display: flex; justify-content: center; flex-wrap: wrap; padding-top: 4px; }
 .pp-card .pp-dot { box-sizing: content-box; width: 7px; height: 7px; padding: 0; border: 5px solid transparent; border-radius: 50%; background: var(--line2); background-clip: padding-box; }
-.pp-card .pp-dot.on { background: var(--ink); }
+.pp-card .pp-dot.on { background-color: var(--ink); }
 .posts.pf-themed .pp-strip { background: rgba(var(--pt-veil), .1); }
 @media (max-width: 720px) {
   .pp-card { width: calc(100% + 28px); margin: 0 -14px; }
@@ -39,8 +39,9 @@
 .pp-reel .pp-slide { height: 100%; }
 .pp-reel .pp-count { display: none; }
 .pp-reel .pp-dots { position: absolute; z-index: 2; left: 12px; right: 12px; top: calc(var(--rl-top, 56px) + var(--rl-safe-t, 0px) + 4px); display: flex; gap: 4px; pointer-events: none; }
-.pp-reel .pp-dot { flex: 1; box-sizing: content-box; height: 3px; padding: 8px 0; border: 0; border-radius: 2px; background: rgba(255, 255, 255, .4); background-clip: content-box; pointer-events: auto; }
-.pp-reel .pp-dot.on { background: rgba(255, 255, 255, .95); }
+.pp-reel .pp-slide { overflow: hidden; } /* the blurred copy behind a picture is scaled up and must not show in the next one */
+.pp-reel .pp-dot { flex: 1; box-sizing: content-box; height: 2px; padding: 8px 0; border: 0; border-radius: 2px; background-color: rgba(255, 255, 255, .35); background-clip: content-box; pointer-events: auto; }
+.pp-reel .pp-dot.on { background-color: #fff; }
 /* the feed's buttons are children of the frame, not of the stage (which clips): over the edges on a narrow window, outside the picture on a wide one */
 .posts.reels .rl-frame > .pp-arrow { top: max(120px, min(50%, calc(100% - 380px))); }
 @media (min-width: 760px) {

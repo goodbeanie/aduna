@@ -1,0 +1,20 @@
+/* The new post page (PostCompose.jsx) */
+.posts.cmp-page .cmp-head { display: flex; align-items: center; gap: 8px; }
+.posts.cmp-page .cmp-head h3 { flex: 1; margin: 0; text-align: center; }
+.posts.cmp-page .cmp-head .back-btn { flex: none; }
+.posts.cmp-page .cmp-post { flex: none; min-width: 64px; }
+.cmp.pst-composer { border: 0; background: transparent; padding: 14px 4px; }
+.cmp.pst-composer:focus-within { border: 0; }
+.cmp .pst-count { align-self: flex-end; font-size: 12px; color: var(--muted); }
+.cmp-aa { position: absolute; left: 4px; top: 4px; min-width: 28px; height: 24px; padding: 0 7px; border-radius: 999px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 13px; font-weight: 800; border: 1px solid rgba(255, 255, 255, .25); }
+.cmp-aa.has { background: #fff; color: #000; }
+.cmp-aa-ic { font-size: 15px; line-height: 1; }
+.cmp-field { display: flex; flex-direction: column; gap: 5px; }
+.cmp-field > label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.cmp-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); cursor: text; }
+.cmp-tags:focus-within { border-color: var(--line2); }
+.cmp-tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--hover); color: var(--text); font-size: 14px; }
+.cmp-tag button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: 50%; color: var(--muted); }
+.cmp-tag button:hover { background: var(--line); color: var(--text); }
+.posts .cmp-tags input { flex: 1; min-width: 120px; padding: 4px 2px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 16px; }
+.posts .cmp-tags input:focus { border: 0; box-shadow: none; }

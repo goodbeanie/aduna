@@ -64,6 +64,26 @@ const allOf = (re, text) => Array.from(String(text || '').matchAll(re), (m) => m
 const hashtagsIn = (text) => [...new Set(allOf(TAG, text))];
 const mentionsIn = (text) => [...new Set(allOf(MENTION, text))];
 
+// The tags a person typed into the tags box (not into the text): a list, each a word of letters, numbers and _ (a leading # is allowed), lowercase, each once.
+// { tags } or { error }.
+function cleanTags(v) {
+  if (v === undefined || v === null) return { tags: [] };
+  if (!Array.isArray(v)) return { error: 'Bad tags' };
+  const out = [];
+  for (const raw of v) {
+    if (typeof raw !== 'string') return { error: 'Bad tags' };
+    const t = raw.trim().replace(/^#+/, '').toLowerCase();
+    if (!t) continue;
+    if (!/^[\p{L}\p{N}_]{1,40}$/u.test(t)) return { error: 'A tag can only have letters, numbers and _, up to 40 characters' };
+    if (!out.includes(t)) out.push(t);
+  }
+  if (out.length > LIMITS.tags) return { error: `Use at most ${LIMITS.tags} tags` };
+  return { tags: out };
+}
+
+// Every tag of a post: the ones in its tags box and the #hashtags in its text, each once.
+const tagsOf = (post) => [...new Set([...(Array.isArray(post.tags) ? post.tags : []), ...hashtagsIn(post.text)])];
+
 // null when fine, else a sentence for the person. `checks.flagged(text)` is the word checker (appropriate.flagged), `checks.domains` the set of blocked domains.
 function textProblem(text, checks = {}) {
   if (!text) return null;
@@ -114,13 +134,15 @@ function cleanInput(body, { hasImage = false } = {}) {
   if (!text && !hasImage) return { error: 'Write something or add a picture or a song' };
   if (allOf(TAG, text).length > LIMITS.tags) return { error: `Use at most ${LIMITS.tags} hashtags` };
   if (allOf(MENTION, text).length > LIMITS.mentions) return { error: `Tag at most ${LIMITS.mentions} people` };
+  const wanted = cleanTags(b.tags);
+  if (wanted.error) return { error: wanted.error };
   const a = b.attach;
   let attach = null;
   if (a !== undefined && a !== null) {
     if (typeof a !== 'object' || Array.isArray(a) || (a.kind !== 'server' && a.kind !== 'item') || typeof a.id !== 'string' || !ID.test(a.id)) return { error: 'Bad attachment' };
     attach = { kind: a.kind, id: a.id };
   }
-  return { text, attach };
+  return { text, attach, tags: wanted.tags };
 }
 
 // May this person attach this? ctx: { server(id), isMember(server, uid), isOwner(server, uid), item(id), forSale(item) }. null when fine, else a sentence.
@@ -141,7 +163,7 @@ function attachProblem(attach, uid, ctx) {
 
 // `images` is [{ id, width, height }] (at most LIMITS.images). The older single image / width / height still work and count as one picture.
 // `song` is what music.lookup gave (plus start / end if a part of the preview was picked); anything that is not a usable song is dropped.
-function makePost({ id, authorId, text, image = null, width = 0, height = 0, images = null, song = null, attach = null, now = Date.now() }) {
+function makePost({ id, authorId, text, tags = [], image = null, width = 0, height = 0, images = null, song = null, attach = null, now = Date.now() }) {
   const pics = (Array.isArray(images) ? images : image ? [{ id: image, width, height }] : [])
     .slice(0, LIMITS.images).map((i) => ({ id: i.id, width: i.width || 0, height: i.height || 0 }));
   const first = pics[0];
@@ -152,7 +174,7 @@ function makePost({ id, authorId, text, image = null, width = 0, height = 0, ima
     if (Number.isFinite(song.start) && Number.isFinite(song.end)) { kept.start = song.start; kept.end = song.end; }
   }
   return {
-    id, authorId, text, images: pics, image: first ? first.id : null, width: first ? first.width : 0, height: first ? first.height : 0, song: kept,
+    id, authorId, text, tags: Array.isArray(tags) ? tags.slice(0, LIMITS.tags) : [], images: pics, image: first ? first.id : null, width: first ? first.width : 0, height: first ? first.height : 0, song: kept,
     attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now,
   };
 }
@@ -345,6 +367,7 @@ function view(post, ctx) {
     id: post.id,
     author: ctx.user(post.authorId),
     text: post.text,
+    tags: Array.isArray(post.tags) ? post.tags : [],
     ...(Object.keys(named).length ? { mentions: named } : {}),
     image: post.image || null, // the first picture again, for apps that only know one
     width: post.width || 0,
@@ -432,6 +455,6 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10, autho
 }
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, textProblem, cleanInput, picturesOf, cleanImageIds, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, picturesOf, cleanImageIds, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

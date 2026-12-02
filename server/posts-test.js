@@ -15,9 +15,9 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   step('text is cleaned, trimmed and measured in characters');
 }
 {
-  assert.deepStrictEqual(P.cleanInput({ text: ' hi ' }), { text: 'hi', attach: null });
-  assert.deepStrictEqual(P.cleanInput({ text: '' }, { hasImage: true }), { text: '', attach: null }, 'a picture alone is a post');
-  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null });
+  assert.deepStrictEqual(P.cleanInput({ text: ' hi ' }), { text: 'hi', attach: null, tags: [] });
+  assert.deepStrictEqual(P.cleanInput({ text: '' }, { hasImage: true }), { text: '', attach: null, tags: [] }, 'a picture alone is a post');
+  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null, tags: [] });
   assert.match(P.cleanInput({ text: '   ' }).error, /Write something/);
   assert.match(P.cleanInput({}).error, /Write something/);
   assert.match(P.cleanInput({ text: 7 }).error, /Bad text/);
@@ -279,7 +279,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   P.addComment(p, { id: 'c1', by: 'bob', text: 'hi' });
   const ctx = { user: (id) => ({ id }), viewerId: 'bob', attach: (a) => (a ? { card: a.id } : null) };
   const v = P.view(p, ctx);
-  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', image: 'img1', width: 800, height: 600, images: [{ id: 'img1', width: 800, height: 600 }], song: null, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
+  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', tags: [], image: 'img1', width: 800, height: 600, images: [{ id: 'img1', width: 800, height: 600 }], song: null, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
   assert.deepStrictEqual([P.view(p, { ...ctx, viewerId: 'ann' }).mine, P.view(p, { ...ctx, viewerId: 'ann' }).liked], [true, false]);
   assert.ok(!('reports' in v) && !JSON.stringify(v).includes('"by"'), 'who liked, who reported and the comments themselves are not in a post view');
   assert.deepStrictEqual(P.commentView(p.comments[0], ctx), { id: 'c1', user: { id: 'bob' }, text: 'hi', at: p.comments[0].at, mine: true, likes: 0, liked: false });
@@ -317,7 +317,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.match(P.cleanImageIds({ images: 'abc' }).error, /Bad pictures/);
   for (const bad of [[5], [null], [{}], ['../x'], [''], ['a'.repeat(65)], [['a']]]) assert.match(P.cleanImageIds({ images: bad }).error, /not ready/, JSON.stringify(bad));
   assert.match(P.cleanImageIds({ image: 5 }).error, /not ready/);
-  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null }, 'pictures alone are a post');
+  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null, tags: [] }, 'pictures alone are a post');
   // keeping and deleting
   const posts = { a: post({ id: 'a', authorId: 'ann', images: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }] }), b: post({ id: 'b', authorId: 'bob', image: 'old1' }), c: post({ id: 'c', authorId: 'bob', images: [{ id: 'c1' }] }) };
   assert.deepStrictEqual(P.imageIds(posts).sort(), ['a1', 'a2', 'a3', 'c1', 'old1'], 'every picture of every post counts as used');
@@ -360,7 +360,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.match(P.cleanSongPick({ song: { tid: 111, start: 4, end: 5 } }).error, /at least 3 seconds/);
   for (const bad of ['111', 0, -1, 1.5, null, undefined, {}, [111]]) assert.match(P.cleanSongPick({ song: { tid: bad } }).error, /Pick a song/, JSON.stringify(bad));
   for (const bad of ['x', 5, true, []]) assert.match(P.cleanSongPick({ song: bad }).error, /Pick a song/, JSON.stringify(bad));
-  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null }, 'a song alone is a post (the route says so with hasImage)');
+  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null, tags: [] }, 'a song alone is a post (the route says so with hasImage)');
   assert.match(P.cleanInput({}).error, /picture or a song/);
   step('a post can carry a song with its 30 second preview, and only Apple\'s own addresses are kept');
 }
@@ -446,5 +446,18 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.deepStrictEqual(P.view(p, { user: (id) => ({ id }), viewerId: 'bob', attach: () => null, mentions: (names) => Object.fromEntries(names.filter((n) => n === 'ann_1').map((n) => [n, 'u1'])) }).mentions, { ann_1: 'u1' });
   assert.ok(!('mentions' in P.view(post(), { user: (id) => ({ id }), viewerId: 'bob', attach: () => null, mentions: () => ({}) })), 'no names, no key');
   step('hashtags and tagged people are found in the text, and capped');
+}
+{
+  assert.deepStrictEqual(P.cleanTags(['#Cats', 'dogs', 'cats', ' ', 'fish_2']).tags, ['cats', 'dogs', 'fish_2'], 'a leading # goes, lowercase, once each, blanks skipped');
+  assert.deepStrictEqual(P.cleanTags(undefined).tags, []);
+  assert.ok(P.cleanTags('cats').error && P.cleanTags([5]).error, 'a list of strings only');
+  assert.ok(P.cleanTags(['two words']).error && P.cleanTags(['a-b']).error, 'one word of letters, numbers and _');
+  assert.match(P.cleanTags(Array.from({ length: 11 }, (_, i) => 't' + i)).error, /at most 10 tags/);
+  assert.deepStrictEqual(P.cleanInput({ text: 'hi', tags: ['#a'] }).tags, ['a']);
+  const p = post({ text: 'in #text', tags: ['boxed', 'text'] });
+  assert.deepStrictEqual(P.tagsOf(p), ['boxed', 'text'], 'the box and the text together, each once');
+  assert.deepStrictEqual(P.view(p, { user: (id) => ({ id }), viewerId: 'bob', attach: () => null }).tags, ['boxed', 'text']);
+  assert.deepStrictEqual(P.view(post(), { user: (id) => ({ id }), viewerId: 'bob', attach: () => null }).tags, [], 'posts from before the tags box have none');
+  step('tags typed in their own box are cleaned, kept and found by search');
 }
 console.log('posts: all good');

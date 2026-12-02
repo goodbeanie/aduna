@@ -1,0 +1,8 @@
+/* Tags typed into a post's tags box (PostCard.jsx) */
+.pst-tags, .rl-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; }
+.pst-tag, .rl-tag { padding: 2px 9px; border-radius: 999px; font-size: 13px; line-height: 1.5; }
+.pst-tag { background: var(--hover); color: var(--text); }
+.pst-tag:hover { background: var(--line); }
+.rl-tag { background: rgba(255, 255, 255, .16); color: #fff; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.rl-tag:hover { background: rgba(255, 255, 255, .28); }
+.rl-tags { pointer-events: auto; }
