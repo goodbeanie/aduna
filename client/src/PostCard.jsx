@@ -259,8 +259,8 @@ function useCountView(post) {
 // post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
 // unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, go(href) moves around inside the page.
 // reel draws the post full height, one to a screen, with the buttons down the side (the feed); without it the post is a card in a list (profiles, one post).
-export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, go, startOpen = false, reel = false }) {
-  const [open, setOpen] = useState(startOpen);
+export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, go, reel = false }) {
+  const [open, setOpen] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -314,7 +314,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     const longCaption = (post.text || '').length > 110 || (post.text || '').includes('\n');
     const toggleCaption = (e) => { if (longCaption && !e.target.closest('button')) setCapOpen(!capOpen); };
     return (
-      <article className="rl" ref={viewRef} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
+      <article className="rl" ref={viewRef} data-post={post.id} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
         <div className={'rl-glow' + (glow ? ' on' : '')} aria-hidden="true" />
         <div className="rl-frame">
           <div className="rl-stage" onDoubleClick={() => { if (!post.liked) like(); }}>

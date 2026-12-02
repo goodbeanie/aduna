@@ -27,6 +27,8 @@ function setAddress(url) {
   if (location.pathname === url) return;
   try { history.replaceState(history.state, '', url); } catch { /* the page still switches */ }
 }
+// Scrolling the feed: the address is the link to the post that is on screen.
+const followPost = (id) => setAddress('/posts/' + id);
 
 async function uploadPicture(file) {
   await requireClean(file);
@@ -210,7 +212,8 @@ function Skeleton() {
 
 // A list of posts, newest first, fetched `query` at a time. `added` is a post the composer just made (it goes on top without a reload).
 // `empty` is what shows when there are none: a string, or { title, body, action: { label, onClick } }.
-function Feed({ query, empty, added, post, reels = false }) {
+// Reels only: `focusId` opens the feed on that post (a shared link; the page remounts this for another one), and onActive(id) says which post is on screen.
+function Feed({ query, empty, added, post, reels = false, focusId = null, onActive }) {
   const [posts, setPosts] = useState([]);
   const [next, setNext] = useState(null);
   const [state, setState] = useState('loading'); // loading | ready | error
@@ -220,14 +223,42 @@ function Feed({ query, empty, added, post, reels = false }) {
   const loading = useRef(false);
   const scroller = useRef(null);
   const endRef = useRef(null);
+  const focus = useRef(focusId); // used by the first load only, so changing the tab afterwards starts at the top again
+  const jumpTo = useRef(null);
 
   useEffect(() => {
     const my = ++seq.current;
     setState('loading'); setPosts([]); setNext(null);
-    api('/posts?' + query)
-      .then((r) => { if (my !== seq.current) return; setPosts(r.posts); setNext(r.next); setState('ready'); })
+    const want = focus.current;
+    focus.current = null;
+    const one = want ? api('/posts/' + encodeURIComponent(want)).then((r) => r.post).catch(() => null) : Promise.resolve(null);
+    Promise.all([api('/posts?' + query), one])
+      .then(([r, linked]) => {
+        if (my !== seq.current) return;
+        let list = r.posts;
+        if (linked) { if (!list.some((x) => x.id === linked.id)) list = [linked, ...list]; jumpTo.current = linked.id; }
+        setPosts(list); setNext(r.next); setState('ready');
+      })
       .catch((e) => { if (my !== seq.current) return; setErr(e.message); setState('error'); });
   }, [query]);
+
+  useEffect(() => { // a linked post that is further down the first page: scroll to it
+    const id = jumpTo.current;
+    if (!id || state !== 'ready' || !scroller.current) return;
+    jumpTo.current = null;
+    const i = posts.findIndex((x) => x.id === id);
+    const el = scroller.current.children[i];
+    if (el && i > 0) scroller.current.scrollTo({ top: el.offsetTop });
+  }, [state, posts]);
+
+  useEffect(() => { // the post that is mostly on screen (the address bar follows it)
+    if (!reels || !onActive || !scroller.current || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting && e.target.dataset.post) onActive(e.target.dataset.post);
+    }, { root: scroller.current, threshold: 0.6 });
+    for (const el of scroller.current.children) if (el.dataset.post) io.observe(el);
+    return () => io.disconnect();
+  }, [reels, posts, onActive]);
 
   useEffect(() => { // a post you just made goes on top, and the reels view jumps up to it
     if (!added) return;
@@ -289,21 +320,6 @@ function Feed({ query, empty, added, post, reels = false }) {
   );
 }
 
-// One post on its own page (what a shared link opens), with its comments open.
-function PostPage({ id, post: handlers, onGone }) {
-  const [post, setPost] = useState(null);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    let live = true;
-    setPost(null); setErr('');
-    api('/posts/' + encodeURIComponent(id)).then((r) => { if (live) setPost(r.post); }).catch((e) => { if (live) setErr(e.message); });
-    return () => { live = false; };
-  }, [id]);
-  if (err) return <div className="pst-gone"><p className="muted">{err}</p><button className="btn" onClick={onGone}>Back to posts</button></div>;
-  if (!post) return <Skeleton />;
-  return <div className="pst-list"><PostCard post={post} startOpen onChange={setPost} onRemoved={onGone} onFollow={(_, following) => setPost((p) => ({ ...p, following }))} {...handlers} /></div>;
-}
-
 // A person's page: banner, picture, the numbers, Follow, and their posts.
 function Profile({ id, me, servers, post, onFullProfile, onPerson, onBack }) {
   const { data, setData, error } = useProfile(id);
@@ -356,11 +372,11 @@ function Profile({ id, me, servers, post, onFullProfile, onPerson, onBack }) {
 
 const TABS = [['following', 'Following'], ['friends', 'Friends'], ['all', 'Everyone']];
 
-// The Posts page. `start` opens it on one post ({ postId }) or one person ({ profileId }); otherwise it shows the feed.
+// The Posts page. `start` opens it on one post ({ postId }, in the feed, scrolled to that post) or one person ({ profileId }); otherwise it shows the feed.
 // onUser(id) opens the full profile card, onShop() the shop. home is the address of the feed: '/posts' when this is its own page, '/app' inside the app.
 export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics, start, home = '/app' }) {
   const own = home === '/posts';
-  const [route, setRoute] = useState(() => (start?.postId ? { kind: 'post', id: start.postId } : start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed' }));
+  const [route, setRoute] = useState(() => (start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed', focus: start?.postId || null }));
   const [tab, setTab] = useState('all');
   const [added, setAdded] = useState(null);
   const [composing, setComposing] = useState(false);
@@ -370,8 +386,8 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
   useEffect(() => () => { if (!own && postIdFromPath(location.pathname)) setAddress('/app'); }, [own]);
 
-  const showFeed = () => { setRoute({ kind: 'feed' }); setAddress(home); };
-  const showPost = (id) => { setRoute({ kind: 'post', id }); setAddress('/posts/' + id); };
+  const showFeed = () => { setRoute({ kind: 'feed', focus: null }); setAddress(home); };
+  const showPost = (id) => { setTab('all'); setTyped(''); setQ(''); setSearching(false); setRoute({ kind: 'feed', focus: id }); setAddress('/posts/' + id); };
   const showProfile = (id) => {
     setRoute({ kind: 'profile', id });
     if (own) setAddress('/posts/u/' + encodeURIComponent(id));
@@ -392,13 +408,12 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
         : { title: 'No posts yet', body: 'Share a picture or a thought and it shows up here for everyone.', action: { label: 'Write a post', onClick: () => setComposing(true) } };
 
   const feed = route.kind === 'feed';
-  const title = route.kind === 'profile' ? 'Profile' : route.kind === 'post' ? 'Post' : 'Posts';
 
   if (feed) { // the feed is reels: a full-screen picture, a glass bar on top (who) and one at the bottom (where to go)
     return (
       <section className="chat posts reels">
         <div className="rl-body">
-          <Feed reels query={'scope=' + tab + (q ? '&q=' + encodeURIComponent(q) : '')} empty={empty} added={added} post={post} />
+          <Feed key={route.focus || 'feed'} reels query={'scope=' + tab + (q ? '&q=' + encodeURIComponent(q) : '')} empty={empty} added={added} post={post} focusId={route.focus} onActive={followPost} />
         </div>
         <header className="rl-top">
           <div className="rl-tabs" role="tablist" aria-label="Whose posts">
@@ -430,24 +445,6 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
     );
   }
 
-  if (route.kind === 'profile') { // a person's page wears their profile theme, header included, so it brings its own frame
-    return <Profile key={route.id} id={route.id} me={me} servers={servers} post={post} onFullProfile={onUser} onPerson={showProfile} onBack={showFeed} />;
-  }
-
-  return (
-    <section className="chat posts">
-      <header className="chat-head">
-        <button className="icon-btn back-btn" title="Back" aria-label="Back to posts" onClick={showFeed}><Icon name="back" size={22} /></button>
-        <span className="hash"><Icon name="camera" size={20} /></span>
-        <h3>{title}</h3>
-      </header>
-      <div className="pst-body">
-        <div className="pst-layout">
-          <div className="pst-col">
-            {route.kind === 'post' && <PostPage key={route.id} id={route.id} post={post} onGone={showFeed} />}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
+  // a person's page wears their profile theme, header included, so it brings its own frame
+  return <Profile key={route.id} id={route.id} me={me} servers={servers} post={post} onFullProfile={onUser} onPerson={showProfile} onBack={showFeed} />;
 }
