@@ -123,7 +123,7 @@ function create(deps) {
     const searchOf = (q) => {
       const s = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 60) : '';
       if (!s) return null;
-      if (/^#[^\s#]+$/u.test(s)) return (p) => posts.hashtagsIn(p.text).includes(s.slice(1));
+      if (/^#[^\s#]+$/u.test(s)) return (p) => posts.tagsOf(p).includes(s.slice(1));
       if (/^@[^\s@]+$/u.test(s)) {
         const name = s.slice(1);
         return (p) => posts.mentionsIn(p.text).includes(name) || String(db().users[p.authorId]?.username || '').toLowerCase() === name;
@@ -186,7 +186,7 @@ function create(deps) {
       if (wantSong.error) return res.status(400).json({ error: wantSong.error });
       const input = posts.cleanInput(req.body, { hasImage: pics.length > 0 || !!wantSong.pick });
       if (input.error) return res.status(400).json({ error: input.error });
-      const bad = posts.textProblem(input.text, checks()) || posts.attachProblem(input.attach, me.id, attachCtx);
+      const bad = posts.textProblem(input.text, checks()) || posts.textProblem(input.tags.join(' '), checks()) || posts.attachProblem(input.attach, me.id, attachCtx);
       if (bad) return res.status(400).json({ error: bad });
       let song = null; // what Apple says about that track id; the browser's own words about the song are never used
       if (wantSong.pick) {
@@ -197,7 +197,7 @@ function create(deps) {
         song = { ...song, ...(wantSong.pick.section || {}) };
       }
       if (!postHits.allow(me.id) || posts.countSince(db().posts, me.id, now() - 86400_000) >= posts.LIMITS.perAuthorPerDay) return res.status(429).json({ error: 'You are posting too fast. Try again later' });
-      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, images: pics, song, attach: input.attach, now: now() });
+      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, tags: input.tags, images: pics, song, attach: input.attach, now: now() });
       for (const p of pics) pending.delete(p.id);
       db().posts[post.id] = post;
       store.save();

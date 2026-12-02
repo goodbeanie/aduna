@@ -9,6 +9,7 @@ import { ago, nameOf, compact, postLink } from './postfmt.js';
 import ShareSheet from './ShareSheet.jsx';
 import { postToken } from './PostShare.jsx';
 import { PicArrows, PicStrip, picsOf, usePics } from './PostPics.jsx';
+import './posttags.css';
 import ProfileSong from './ProfileSong.jsx';
 import { usePostColor } from './postcolor.js';
 
@@ -267,6 +268,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   const [sharing, setSharing] = useState(false);
   const viewRef = useCountView(post);
   const pics = picsOf(post);
+  const tags = Array.isArray(post.tags) ? post.tags : [];
   const strip = usePics(pics.length); // the sideways row of a post with several pictures
   const glow = usePostColor(reel && pics.length ? pics[0].id : null, hueOf(post.id)); // the main colour of the post: the glow beside it on a wide screen (reels only)
 
@@ -340,6 +342,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
                 <a className="rl-when" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
               </div>
               {pics.length > 0 && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
+              {tags.length > 0 && <div className="rl-tags">{tags.map((t) => <button key={t} type="button" className="rl-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
               {post.song && <div className="rl-song"><ProfileSong song={post.song} heading={false} links={false} /></div>}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
             </div>
@@ -380,6 +383,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       </header>
       {post.hidden && <div className="pst-hidden"><Icon name="alert" size={14} className="inline-icon" /> Other people reported this post, so only you can see it until a moderator looks at it.</div>}
       {post.text && <p className="pst-text"><PostText text={post.text} mentions={post.mentions} onTag={onTag} onUser={onUser} /></p>}
+      {tags.length > 0 && <div className="pst-tags">{tags.map((t) => <button key={t} type="button" className="pst-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
       {pics.length > 1 && <PicStrip pics={pics} state={strip} arrows />}
       {pics.length === 1 && <img className="pst-pic" src={imageUrl(pics[0].id)} width={pics[0].width || undefined} height={pics[0].height || undefined} style={pics[0].width && pics[0].height ? { aspectRatio: `${pics[0].width} / ${pics[0].height}` } : undefined} alt="" loading="lazy" />}
       {post.song && <div className="pst-song"><ProfileSong song={post.song} heading={false} /></div>}
