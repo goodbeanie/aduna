@@ -68,9 +68,9 @@ export default function Analytics() {
   const own = data?.scope === 'mine';
   const last = data ? data.daily.reduce((n, d) => ({ posts: n.posts + d.posts, comments: n.comments + d.comments, views: n.views + (d.views || 0) }), { posts: 0, comments: 0, views: 0 }) : null;
   return (
-    <section className="chat posts an-page">
+    <section className="chat posts pgl an-page">
       <header className="chat-head">
-        <a className="icon-btn back-btn" title="Back to posts" aria-label="Back to posts" href="/posts"><Icon name="back" size={22} /></a>
+        <a className="icon-btn pgl-back" title="Back to posts" aria-label="Back to posts" href="/posts"><Icon name="back" size={22} /></a>
         <span className="hash"><Icon name="camera" size={20} /></span>
         <h3>Analytics</h3>
         {data?.canSeeAll && <button type="button" className="btn small-btn pst-mine" onClick={() => setMine(!mine)}>{mine ? 'Whole site' : 'Just my posts'}</button>}
