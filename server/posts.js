@@ -3,21 +3,28 @@
 // no sharp (tested by posts-test.js; the routes are in postroutes.js).
 //
 // db().posts[id] = {
-//   id, authorId, text, image (an image id, AVIF, or null), width, height,
+//   id, authorId, text, images: [{ id, width, height }] (up to LIMITS.images pictures, AVIF; [] for none),
+//   image, width, height (the first picture again, kept so posts made before there could be several still read the same: see picturesOf),
+//   song: { kind: 'track', tid, title, artist, art, preview, link?, start?, end? } or null (a song from Apple's iTunes Search API with its 30 second preview;
+//   the server looks it up itself from the track id, see music.js, so only Apple's own addresses are ever kept),
 //   attach: { kind: 'server' | 'item', id } or null,
 //   likes: [userId], shares: [userId] (each person counted once), reports: [{ by, reason, at }],
 //   comments: [{ id, by, text, at, parent?, likes?, edited? }]  (parent: the id of the comment a reply hangs under, one level only; likes: [userId] once someone
 //   likes it; edited: when the writer last changed the text),
-//   hidden: bool (enough reports from established accounts: only the author sees it until a moderator looks), createdAt
+//   hidden: bool (enough reports from established accounts: only the author sees it until a moderator looks), createdAt,
+//   views, viewers: [userId], viewDays: { 'YYYY-MM-DD': n }  (made by the first view, so older posts simply have none: see markViewed)
 // }
 // Nothing here trusts the request: every function builds a clean value from what it is given.
 
 const listing = require('./listing');
 const linksafe = require('./linksafe');
+const music = require('./music');
 
 const LIMITS = {
   text: 2000, comment: 500, comments: 300, likes: 20000,
+  viewers: 20000, viewDays: 90, // people remembered per post, and how many days of daily view counts a post keeps
   imageBytes: 8 * 1024 * 1024,
+  images: 10, // pictures in one post
   page: 20, maxPage: 40,
   reportsToHide: 3, maxReports: 100, details: 300,
   perAuthorPerDay: 30,
@@ -25,6 +32,8 @@ const LIMITS = {
 };
 const REASONS = listing.REASONS;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const DAY = 86_400_000;
+const dayOf = (t) => new Date(t).toISOString().slice(0, 10); // UTC
 
 
 // What a person typed, as one clean string. Control characters go (a newline stays), three or more blank lines become one, and the ends are trimmed.
@@ -62,13 +71,46 @@ function textProblem(text, checks = {}) {
   return null;
 }
 
-// What the composer sent: { text, attach } or { error }. `hasImage` says a picture goes with it.
+// The pictures of a post, as [{ id, width, height }]. Posts made with `images` have the list; posts from before there could be several only have
+// image / width / height, which count as one picture. Nothing means [].
+function picturesOf(post) {
+  if (!post) return [];
+  if (Array.isArray(post.images) && post.images.length) return post.images.filter((i) => i && typeof i.id === 'string');
+  return post.image ? [{ id: post.image, width: post.width || 0, height: post.height || 0 }] : [];
+}
+
+// The picture ids a request asks for: `images` (a list) or the older single `image`. { ids } (each once, in the order sent) or { error }.
+function cleanImageIds(body) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  let list;
+  if (b.images !== undefined && b.images !== null) {
+    if (!Array.isArray(b.images)) return { error: 'Bad pictures' };
+    list = b.images;
+  } else if (b.image !== undefined && b.image !== null) list = [b.image];
+  else return { ids: [] };
+  if (list.length > LIMITS.images) return { error: `A post can have at most ${LIMITS.images} pictures` };
+  for (const x of list) if (typeof x !== 'string' || !ID.test(x)) return { error: 'That picture is not ready. Add it again' };
+  return { ids: [...new Set(list)] };
+}
+
+// The song a request asks for: { song: { tid, start?, end? } }. The browser only sends the track id (and, if it wants, the part of the 30 second preview to play);
+// the route looks the song up itself. { pick: null } for none, { pick: { tid, section } } (section: { start, end } or null for the whole preview), or { error }.
+function cleanSongPick(body) {
+  const s = body && typeof body === 'object' && !Array.isArray(body) ? body.song : undefined;
+  if (s === undefined || s === null) return { pick: null };
+  if (typeof s !== 'object' || Array.isArray(s) || typeof s.tid !== 'number' || !Number.isInteger(s.tid) || s.tid <= 0) return { error: 'Pick a song from the search' };
+  const sec = music.cleanSection(s.start, s.end);
+  if (sec.error) return { error: sec.error };
+  return { pick: { tid: s.tid, section: sec.section } };
+}
+
+// What the composer sent: { text, attach } or { error }. `hasImage` says a picture (or a song) goes with it.
 function cleanInput(body, { hasImage = false } = {}) {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const text = b.text === undefined || b.text === null ? '' : cleanText(b.text, LIMITS.text);
   if (text === null) return { error: 'Bad text' };
   if (text === undefined) return { error: `A post can be at most ${LIMITS.text} characters` };
-  if (!text && !hasImage) return { error: 'Write something or add a picture' };
+  if (!text && !hasImage) return { error: 'Write something or add a picture or a song' };
   if (allOf(TAG, text).length > LIMITS.tags) return { error: `Use at most ${LIMITS.tags} hashtags` };
   if (allOf(MENTION, text).length > LIMITS.mentions) return { error: `Tag at most ${LIMITS.mentions} people` };
   const a = b.attach;
@@ -96,8 +138,22 @@ function attachProblem(attach, uid, ctx) {
   return null;
 }
 
-function makePost({ id, authorId, text, image = null, width = 0, height = 0, attach = null, now = Date.now() }) {
-  return { id, authorId, text, image, width, height, attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now };
+// `images` is [{ id, width, height }] (at most LIMITS.images). The older single image / width / height still work and count as one picture.
+// `song` is what music.lookup gave (plus start / end if a part of the preview was picked); anything that is not a usable song is dropped.
+function makePost({ id, authorId, text, image = null, width = 0, height = 0, images = null, song = null, attach = null, now = Date.now() }) {
+  const pics = (Array.isArray(images) ? images : image ? [{ id: image, width, height }] : [])
+    .slice(0, LIMITS.images).map((i) => ({ id: i.id, width: i.width || 0, height: i.height || 0 }));
+  const first = pics[0];
+  let kept = null;
+  if (music.trackOk({ kind: 'track', ...song })) {
+    kept = { kind: 'track', tid: song.tid, title: song.title, artist: song.artist, art: music.isArt(song.art) ? song.art : '', preview: song.preview };
+    if (music.isLink(song.link)) kept.link = song.link;
+    if (Number.isFinite(song.start) && Number.isFinite(song.end)) { kept.start = song.start; kept.end = song.end; }
+  }
+  return {
+    id, authorId, text, images: pics, image: first ? first.id : null, width: first ? first.width : 0, height: first ? first.height : 0, song: kept,
+    attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now,
+  };
 }
 
 // Shares: a share is someone copying the post's link or sending it on. Each person counts once. true when it was newly counted.
@@ -105,6 +161,21 @@ function markShared(post, uid) {
   if (!Array.isArray(post.shares)) post.shares = []; // posts made before shares existed
   if (post.shares.includes(uid) || post.shares.length >= LIMITS.likes) return false;
   post.shares.push(uid);
+  return true;
+}
+
+// Views: somebody had the post on screen. The author looking at their own post does not count. Every view adds to `views` (the route spaces repeat looks out),
+// `viewers` holds each person once, and `viewDays` counts views per UTC day for the last LIMITS.viewDays days so the analytics can draw them.
+// The fields are made by the first view, so posts from before views existed work unchanged. true when the view was counted.
+function markViewed(post, uid, now = Date.now()) {
+  if (typeof uid !== 'string' || !uid || post.authorId === uid) return false;
+  if (!Array.isArray(post.viewers)) post.viewers = [];
+  if (!post.viewDays || typeof post.viewDays !== 'object' || Array.isArray(post.viewDays)) post.viewDays = {};
+  post.views = (Number.isInteger(post.views) && post.views > 0 ? post.views : 0) + 1;
+  if (post.viewers.length < LIMITS.viewers && !post.viewers.includes(uid)) post.viewers.push(uid);
+  const today = dayOf(now), oldest = dayOf(now - (LIMITS.viewDays - 1) * DAY);
+  post.viewDays[today] = (post.viewDays[today] || 0) + 1;
+  for (const d of Object.keys(post.viewDays)) if (d < oldest) delete post.viewDays[d];
   return true;
 }
 
@@ -262,9 +333,11 @@ function view(post, ctx) {
     author: ctx.user(post.authorId),
     text: post.text,
     ...(Object.keys(named).length ? { mentions: named } : {}),
-    image: post.image || null,
+    image: post.image || null, // the first picture again, for apps that only know one
     width: post.width || 0,
     height: post.height || 0,
+    images: picturesOf(post),
+    song: music.trackView(post.song), // checked again on the way out, as for a profile song: { kind, tid, title, artist, art, url, link, start?, end? } or null
     attach: ctx.attach(post.attach),
     likes: post.likes.length,
     liked: post.likes.includes(ctx.viewerId),
@@ -294,9 +367,10 @@ function removeUser(posts, uid) {
   const images = [];
   for (const id of Object.keys(posts)) {
     const p = posts[id];
-    if (p.authorId === uid) { if (p.image) images.push(p.image); delete posts[id]; continue; }
+    if (p.authorId === uid) { for (const pic of picturesOf(p)) images.push(pic.id); delete posts[id]; continue; }
     p.likes = p.likes.filter((x) => x !== uid);
     if (Array.isArray(p.shares)) p.shares = p.shares.filter((x) => x !== uid);
+    if (Array.isArray(p.viewers)) p.viewers = p.viewers.filter((x) => x !== uid);
     const gone = new Set(p.comments.filter((c) => c.by === uid).map((c) => c.id));
     p.comments = p.comments.filter((c) => c.by !== uid && !gone.has(c.parent));
     for (const c of p.comments) if (Array.isArray(c.likes)) c.likes = c.likes.filter((x) => x !== uid);
@@ -306,43 +380,45 @@ function removeUser(posts, uid) {
 }
 
 // Every image id the posts point at (so the startup cleanup keeps them).
-const imageIds = (posts) => Object.values(posts || {}).map((p) => p.image).filter(Boolean);
+const imageIds = (posts) => Object.values(posts || {}).flatMap((p) => picturesOf(p).map((i) => i.id));
 
-// The numbers for the analytics page. Likes and shares carry no time, so only posts and comments are counted per day (UTC, last `days` days).
+// The numbers for the analytics page. Likes and shares carry no time, so only posts, comments and views are counted per day (UTC, last `days` days).
 // With `authorId` only that person's posts count, and `follows` is how many people follow them (otherwise: every follow on the site).
+// `views` is every view; `viewers` is how many different people viewed at least one of the posts.
 function overview(posts, follows, { now = Date.now(), days = 30, top = 10, authorId = null } = {}) {
-  const DAY = 86_400_000;
-  const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
   const daily = [], slot = {};
-  for (let i = days - 1; i >= 0; i--) { const d = dayOf(now - i * DAY); slot[d] = { day: d, posts: 0, comments: 0 }; daily.push(slot[d]); }
-  const totals = { posts: 0, authors: 0, likes: 0, comments: 0, shares: 0, pictures: 0, attached: 0, hidden: 0, reports: 0, follows: 0 };
-  const byAuthor = {}, list = [];
+  for (let i = days - 1; i >= 0; i--) { const d = dayOf(now - i * DAY); slot[d] = { day: d, posts: 0, comments: 0, views: 0 }; daily.push(slot[d]); }
+  const totals = { posts: 0, authors: 0, likes: 0, comments: 0, shares: 0, views: 0, viewers: 0, pictures: 0, attached: 0, hidden: 0, reports: 0, follows: 0 };
+  const byAuthor = {}, list = [], people = new Set();
   for (const id in posts) {
     const p = posts[id];
     if (!p || (authorId && p.authorId !== authorId)) continue;
-    const likes = p.likes.length, comments = p.comments.length, shares = Array.isArray(p.shares) ? p.shares.length : 0;
-    totals.posts++; totals.likes += likes; totals.comments += comments; totals.shares += shares; totals.reports += p.reports.length;
-    if (p.image) totals.pictures++;
+    const likes = p.likes.length, comments = p.comments.length, shares = Array.isArray(p.shares) ? p.shares.length : 0, views = Number.isInteger(p.views) ? p.views : 0;
+    totals.posts++; totals.likes += likes; totals.comments += comments; totals.shares += shares; totals.views += views; totals.reports += p.reports.length;
+    if (Array.isArray(p.viewers)) for (const v of p.viewers) people.add(v);
+    if (picturesOf(p).length) totals.pictures++; // posts with a picture, however many
     if (p.attach) totals.attached++;
     if (p.hidden) totals.hidden++;
-    const a = byAuthor[p.authorId] || (byAuthor[p.authorId] = { authorId: p.authorId, posts: 0, likes: 0, comments: 0, shares: 0 });
-    a.posts++; a.likes += likes; a.comments += comments; a.shares += shares;
+    const a = byAuthor[p.authorId] || (byAuthor[p.authorId] = { authorId: p.authorId, posts: 0, likes: 0, comments: 0, shares: 0, views: 0 });
+    a.posts++; a.likes += likes; a.comments += comments; a.shares += shares; a.views += views;
     if (slot[dayOf(p.createdAt)]) slot[dayOf(p.createdAt)].posts++;
     for (const c of p.comments) if (slot[dayOf(c.at)]) slot[dayOf(c.at)].comments++;
-    list.push({ id: p.id, authorId: p.authorId, text: Array.from(p.text || '').slice(0, 80).join(''), likes, comments, shares, hidden: p.hidden === true, createdAt: p.createdAt });
+    if (p.viewDays && typeof p.viewDays === 'object') for (const d in p.viewDays) if (slot[d] && Number.isInteger(p.viewDays[d])) slot[d].views += p.viewDays[d];
+    list.push({ id: p.id, authorId: p.authorId, text: Array.from(p.text || '').slice(0, 80).join(''), likes, comments, shares, views, hidden: p.hidden === true, createdAt: p.createdAt });
   }
   totals.authors = Object.keys(byAuthor).length;
+  totals.viewers = people.size;
   for (const id in follows) {
     const to = follows[id] && Array.isArray(follows[id].to) ? follows[id].to : [];
     totals.follows += authorId ? (to.includes(authorId) ? 1 : 0) : to.length;
   }
-  const score = (x) => x.likes + x.comments + x.shares;
-  const topPosts = list.sort((x, y) => score(y) - score(x) || y.createdAt - x.createdAt).slice(0, top);
-  const topAuthors = Object.values(byAuthor).sort((x, y) => score(y) - score(x) || y.posts - x.posts).slice(0, top);
+  const score = (x) => x.likes + x.comments + x.shares; // views break a tie: they say who is looked at, not who people reacted to
+  const topPosts = list.sort((x, y) => score(y) - score(x) || y.views - x.views || y.createdAt - x.createdAt).slice(0, top);
+  const topAuthors = Object.values(byAuthor).sort((x, y) => score(y) - score(x) || y.views - x.views || y.posts - x.posts).slice(0, top);
   return { totals, daily, topPosts, topAuthors };
 }
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, textProblem, cleanInput, attachProblem, makePost, toggleLike, markShared, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, textProblem, cleanInput, picturesOf, cleanImageIds, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

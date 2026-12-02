@@ -92,4 +92,4 @@ function cleanSection(start, end) {
 const sectionOf = (s) => (Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end <= PREVIEW_SECS + 0.05 && s.end - s.start >= MIN_SECS - 0.05 ? { start: s.start, end: s.end } : null);
 const trackView = (s) => (trackOk(s) ? { kind: 'track', tid: s.tid, title: clean(s.title), artist: clean(s.artist), art: isArt(s.art) ? s.art : '', url: s.preview, link: isLink(s.link) ? s.link : '', ...(sectionOf(s) || {}) } : null);
 
-module.exports = { mapItem, search, lookup, trackOk, trackView, cleanSection, isArt, isPreview, PREVIEW_SECS, MIN_SECS };
+module.exports = { mapItem, search, lookup, trackOk, trackView, cleanSection, isArt, isLink, isPreview, PREVIEW_SECS, MIN_SECS };

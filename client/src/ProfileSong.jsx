@@ -10,12 +10,17 @@ import { Icon } from './ui.jsx';
 // The route behind /api/songs/:id supports Range requests, which Safari needs before it will play an audio file. Rules and limits: server/profile.js and server/music.js.
 export const songUrl = (song) => (song && (song.url || (song.id ? `/api/songs/${song.id}` : ''))) || '';
 
-export default function ProfileSong({ song }) {
-  return song && song.kind === 'track' ? <TrackSong song={song} /> : <ClipSong song={song} />;
+// `heading` and `links` only matter for a searched song: a post shows it without the "PROFILE SONG" title (heading={false}), and the reels feed also
+// leaves out the Spotify / YouTube Music search links (links={false}) because the song sits over a picture there.
+export default function ProfileSong({ song, heading = true, links = true }) {
+  return song && song.kind === 'track' ? <TrackSong song={song} heading={heading} links={links} /> : <ClipSong song={song} />;
 }
 
-function TrackSong({ song }) {
+let nowPlaying = null; // the searched-song preview that is playing: starting another one (a second post in the feed) stops it
+
+function TrackSong({ song, heading, links }) {
   const audio = useRef(null);
+  const box = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -30,6 +35,14 @@ function TrackSong({ song }) {
     return () => { if (a) a.pause(); }; // closing the card (or switching song) stops it
   }, [src]);
 
+  useEffect(() => { // scrolling the song out of view (the next post in the feed) stops it
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([e]) => { const a = audio.current; if (a && !e.isIntersecting && !a.paused) a.pause(); }, { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [src]);
+
   if (!src) return null;
   const title = (song.title || 'Profile song').slice(0, 60);
   const q = encodeURIComponent(`${song.title || ''} ${song.artist || ''}`.trim());
@@ -41,6 +54,8 @@ function TrackSong({ song }) {
     if (a.paused) {
       // Setting the time before the file is loaded is fine: the browser starts from there once it has it.
       if (a.currentTime < start || a.currentTime >= end - 0.05) a.currentTime = start;
+      if (nowPlaying && nowPlaying !== a) nowPlaying.pause(); // its own onPause below flips that card's button back
+      nowPlaying = a;
       a.play().then(() => setPlaying(true)).catch(() => setFailed(true));
     } else { a.pause(); setPlaying(false); }
   }
@@ -53,8 +68,8 @@ function TrackSong({ song }) {
 
   return (
     <>
-      <h4>PROFILE SONG</h4>
-      <div className={'psong track' + (playing ? ' on' : '')}>
+      {heading && <h4>PROFILE SONG</h4>}
+      <div ref={box} className={'psong track' + (playing ? ' on' : '')}>
         <span className="sp-cover">{song.art ? <img src={song.art} alt="" draggable={false} /> : <Icon name="music" size={18} />}</span>
         <span className="psong-meta grow">
           <span className="psong-title">{title}</span>
@@ -66,11 +81,13 @@ function TrackSong({ song }) {
           <Icon name={playing ? 'pause' : 'play'} size={18} />
         </button>
       </div>
-      <div className="plinks psong-links">
-        <a className="plink" href={`https://open.spotify.com/search/${q}`} target="_blank" rel="noopener noreferrer"><Icon name="link" size={14} /><span>Spotify</span></a>
-        <a className="plink" href={`https://music.youtube.com/search?q=${q}`} target="_blank" rel="noopener noreferrer"><Icon name="link" size={14} /><span>YouTube Music</span></a>
-      </div>
-      <audio ref={audio} src={src} preload="none" onTimeUpdate={onTime}
+      {links && (
+        <div className="plinks psong-links">
+          <a className="plink" href={`https://open.spotify.com/search/${q}`} target="_blank" rel="noopener noreferrer"><Icon name="link" size={14} /><span>Spotify</span></a>
+          <a className="plink" href={`https://music.youtube.com/search?q=${q}`} target="_blank" rel="noopener noreferrer"><Icon name="link" size={14} /><span>YouTube Music</span></a>
+        </div>
+      )}
+      <audio ref={audio} src={src} preload="none" onTimeUpdate={onTime} onPause={() => setPlaying(false)}
         onEnded={() => { setPlaying(false); setProgress(0); const a = audio.current; if (a) a.currentTime = start; }} onError={() => setFailed(true)} />
     </>
   );

@@ -1,10 +1,12 @@
 'use strict';
 // The routes for posts (rules are in posts.js). index.js creates this with what it already has and calls register(app) before the /api 404 handler.
 //
-// A post with a picture takes two steps, because the picture is big and the text is not:
-//   1. PUT /api/posts/image   the raw PNG, JPEG or WebP. It is checked (nudity check, the same one every public picture goes through), converted to AVIF and
-//                             stored. The answer is its id; it waits (up to an hour, 5 per person) for step 2.
-//   2. POST /api/posts        { text, image: <that id>, attach }. The picture must be one this person uploaded and has not used.
+// A post with pictures takes two steps, because the pictures are big and the text is not:
+//   1. PUT /api/posts/image   the raw PNG, JPEG or WebP, one picture per request. It is checked (nudity check, the same one every public picture goes through),
+//                             converted to AVIF and stored. The answer is its id; it waits (up to an hour, 10 per person) for step 2.
+//   2. POST /api/posts        { text, images: [<those ids>, up to 10], attach }. Every picture must be one this person uploaded and has not used. The order sent is
+//                             the order shown. The older { image: <id> } (one picture) still works. { song: { tid } } adds a song from Apple's iTunes Search API
+//                             (GET /api/music/search in index.js finds it): the browser only sends the track id and the server looks the song up itself.
 // Every route is behind the 'social-posts' feature release.
 
 const express = require('express');
@@ -15,26 +17,32 @@ const avif = require('./avif');
 const { sniffImage, trimImage } = require('./images');
 
 const PENDING_MS = 3600_000;
-const MAX_PENDING = 5;
+const MAX_PENDING = posts.LIMITS.images; // uploaded pictures waiting for their post: one post's worth
 const MAX_SIDE_IN = 16000; // the longest side of a picture we will even try to decode
+const VIEW_GAP_MS = 30 * 60_000; // the same person's repeat views of one post inside this time count once
 
 function create(deps) {
   const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, shop, appropriate, linkDomains, safetyHeader } = deps;
   const mediacheck = deps.mediacheck || require('./mediacheck');
+  const music = deps.music || require('./music'); // always called as music.lookup(...), so a test can swap the lookup out
   const gate = [auth, needFeature('social-posts')];
 
   const postHits = new security.RateWindow(10, 3600_000);
   const commentHits = new security.RateWindow(20, 60_000);
   const likeHits = new security.RateWindow(120, 60_000);
   const shareHits = new security.RateWindow(60, 60_000);
+  const viewHits = new security.RateWindow(300, 60_000);
   const followHits = new security.RateWindow(60, 3600_000);
   const reportHits = new security.RateWindow(20, 3600_000);
-  const uploadHits = new security.RateWindow(10, 60_000);
+  const uploadHits = new security.RateWindow(20, 60_000); // ten pictures for one post, and a retry
+  const songHits = new security.RateWindow(30, 60_000); // looking a song up asks Apple
 
   const pending = new Map(); // image id -> { uid, at, width, height }
+  const viewSeen = new Map(); // "userId:postId" -> when that person's last counted view of the post was (memory only; it only spaces repeat looks out)
   async function sweepPending() {
     const old = [...pending].filter(([, p]) => now() - p.at > PENDING_MS).map(([id]) => id);
     for (const id of old) { pending.delete(id); await store.deleteImage(id).catch(() => {}); }
+    for (const [k, at] of viewSeen) if (now() - at > VIEW_GAP_MS) viewSeen.delete(k);
   }
   const timer = setInterval(() => { sweepPending().catch(() => {}); }, 600_000);
   timer.unref();
@@ -77,8 +85,8 @@ function create(deps) {
   async function dropPost(p) {
     delete db().posts[p.id];
     store.save();
-    await store.flush(); // nothing points at the picture before it goes
-    if (p.image) await store.deleteImage(p.image);
+    await store.flush(); // nothing points at the pictures before they go
+    for (const pic of posts.picturesOf(p)) await store.deleteImage(pic.id);
   }
 
   function register(app) {
@@ -164,19 +172,31 @@ function create(deps) {
     app.post('/api/posts', ...gate, ah(async (req, res) => {
       const me = req.user;
       if (muted(me)) return res.status(403).json({ error: 'You are muted right now' });
-      const imageId = req.body && req.body.image !== undefined && req.body.image !== null ? req.body.image : null;
-      let pic = null;
-      if (imageId !== null) {
-        pic = typeof imageId === 'string' ? pending.get(imageId) : null;
-        if (!pic || pic.uid !== me.id) return res.status(400).json({ error: 'That picture is not ready. Add it again' });
+      const wanted = posts.cleanImageIds(req.body);
+      if (wanted.error) return res.status(400).json({ error: wanted.error });
+      const pics = [];
+      for (const imageId of wanted.ids) {
+        const p = pending.get(imageId);
+        if (!p || p.uid !== me.id) return res.status(400).json({ error: 'That picture is not ready. Add it again' });
+        pics.push({ id: imageId, width: p.width, height: p.height });
       }
-      const input = posts.cleanInput(req.body, { hasImage: !!pic });
+      const wantSong = posts.cleanSongPick(req.body);
+      if (wantSong.error) return res.status(400).json({ error: wantSong.error });
+      const input = posts.cleanInput(req.body, { hasImage: pics.length > 0 || !!wantSong.pick });
       if (input.error) return res.status(400).json({ error: input.error });
       const bad = posts.textProblem(input.text, checks()) || posts.attachProblem(input.attach, me.id, attachCtx);
       if (bad) return res.status(400).json({ error: bad });
+      let song = null; // what Apple says about that track id; the browser's own words about the song are never used
+      if (wantSong.pick) {
+        if (!songHits.allow(me.id)) return res.status(429).json({ error: 'Slow down, try again in a moment' });
+        try { song = await music.lookup(wantSong.pick.tid); }
+        catch { return res.status(502).json({ error: 'Could not reach the music search. Try again in a moment.' }); }
+        if (!song) return res.status(404).json({ error: 'That song was not found, or it has no preview' });
+        song = { ...song, ...(wantSong.pick.section || {}) };
+      }
       if (!postHits.allow(me.id) || posts.countSince(db().posts, me.id, now() - 86400_000) >= posts.LIMITS.perAuthorPerDay) return res.status(429).json({ error: 'You are posting too fast. Try again later' });
-      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, image: pic ? imageId : null, width: pic ? pic.width : 0, height: pic ? pic.height : 0, attach: input.attach, now: now() });
-      if (pic) pending.delete(imageId);
+      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, images: pics, song, attach: input.attach, now: now() });
+      for (const p of pics) pending.delete(p.id);
       db().posts[post.id] = post;
       store.save();
       res.json({ post: posts.view(post, viewCtx(me.id)) });
@@ -206,6 +226,20 @@ function create(deps) {
       if (!p) return;
       if (posts.markShared(p, req.user.id)) store.save();
       res.json({ shares: Array.isArray(p.shares) ? p.shares.length : 0 });
+    });
+
+    // A view: the app says a post was on screen for a moment. The author's own looks do not count, and the same person looking at the same post again within
+    // half an hour counts once (the app already sends it once per tab; this covers reloads and a second tab).
+    app.post('/api/posts/:id/view', ...gate, (req, res) => {
+      if (!viewHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
+      const p = find(req, res);
+      if (!p) return;
+      const key = req.user.id + ':' + p.id, t = now();
+      if (p.authorId !== req.user.id && !(viewSeen.get(key) > t - VIEW_GAP_MS)) {
+        viewSeen.set(key, t);
+        if (posts.markViewed(p, req.user.id, t)) store.save();
+      }
+      res.json({ ok: true });
     });
 
     // ----- follows and profiles -----

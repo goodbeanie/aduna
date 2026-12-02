@@ -8,6 +8,9 @@ import { askConfirm, toast } from './Dialogs.jsx';
 import { ago, nameOf, compact, postLink } from './postfmt.js';
 import ShareSheet from './ShareSheet.jsx';
 import { postToken } from './PostShare.jsx';
+import { PicArrows, PicStrip, picsOf, usePics } from './PostPics.jsx';
+import ProfileSong from './ProfileSong.jsx';
+import { usePostColor } from './postcolor.js';
 
 // One post, as drawn on the Posts page (Posts.jsx): the author, the text, the picture, an attached server or shop item, and the action bar
 // (like, comment, share and a "…" menu, each with its count).
@@ -226,6 +229,33 @@ function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
 
 const hueOf = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 
+// Views: a post counts as seen once about half of it (or half the screen, for a tall one) has been on screen for a second, in a tab that is showing.
+// Each post is sent once per tab and the server spaces repeats out too; your own posts are not sent. The count is only for the analytics page.
+const viewSent = new Set();
+function useCountView(post) {
+  const ref = useRef(null);
+  const skip = !!post.mine || viewSent.has(post.id);
+  useEffect(() => {
+    const el = ref.current;
+    if (skip || !el || typeof IntersectionObserver === 'undefined') return undefined;
+    let timer = 0;
+    const io = new IntersectionObserver(([e]) => {
+      clearTimeout(timer);
+      const enough = e.isIntersecting && (e.intersectionRatio >= 0.5 || e.intersectionRect.height >= window.innerHeight * 0.5);
+      if (!enough) return;
+      timer = setTimeout(() => {
+        if (document.visibilityState !== 'visible') return;
+        viewSent.add(post.id);
+        io.disconnect();
+        api(`/posts/${post.id}/view`, { method: 'POST' }).catch(() => { viewSent.delete(post.id); });
+      }, 1000);
+    }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
+    io.observe(el);
+    return () => { clearTimeout(timer); io.disconnect(); };
+  }, [post.id, skip]);
+  return ref;
+}
+
 // post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
 // unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, go(href) moves around inside the page.
 // reel draws the post full height, one to a screen, with the buttons down the side (the feed); without it the post is a card in a list (profiles, one post).
@@ -235,6 +265,10 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const viewRef = useCountView(post);
+  const pics = picsOf(post);
+  const strip = usePics(pics.length); // the sideways row of a post with several pictures
+  const glow = usePostColor(reel && pics.length ? pics[0].id : null, hueOf(post.id)); // the main colour of the post: the glow beside it on a wide screen (reels only)
 
   async function like() {
     if (busy) return;
@@ -260,7 +294,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     } catch (e) { toast(e.message, 'error'); }
   }
   async function remove() {
-    if (!(await askConfirm({ title: 'Delete post', body: 'Delete this post' + (post.image ? ' and its picture' : '') + '? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await askConfirm({ title: 'Delete post', body: 'Delete this post' + (pics.length > 1 ? ' and its pictures' : pics.length ? ' and its picture' : '') + '? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
     try { await api(`/posts/${post.id}`, { method: 'DELETE' }); onRemoved(post.id); }
     catch (e) { toast(e.message, 'error'); }
   }
@@ -280,13 +314,16 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     const longCaption = (post.text || '').length > 110 || (post.text || '').includes('\n');
     const toggleCaption = (e) => { if (longCaption && !e.target.closest('button')) setCapOpen(!capOpen); };
     return (
-      <article className="rl" aria-label={`Post by ${nameOf(post.author)}`}>
+      <article className="rl" ref={viewRef} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
+        <div className={'rl-glow' + (glow ? ' on' : '')} aria-hidden="true" />
         <div className="rl-frame">
           <div className="rl-stage" onDoubleClick={() => { if (!post.liked) like(); }}>
-            {post.image ? (
+            {pics.length > 1 ? (
+              <PicStrip pics={pics} state={strip} variant="reel" />
+            ) : pics.length ? (
               <>
-                <img className="rl-bg" src={imageUrl(post.image)} alt="" aria-hidden="true" loading="lazy" />
-                <img className="rl-pic" src={imageUrl(post.image)} alt="" loading="lazy" draggable="false" />
+                <img className="rl-bg" src={imageUrl(pics[0].id)} alt="" aria-hidden="true" loading="lazy" />
+                <img className="rl-pic" src={imageUrl(pics[0].id)} alt="" loading="lazy" draggable="false" />
               </>
             ) : (
               <div className="rl-plain" style={{ background: `linear-gradient(160deg, hsl(${hue} 38% 26%), hsl(${(hue + 40) % 360} 42% 12%))` }}>
@@ -302,10 +339,12 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
                 {!post.mine && post.author && !post.following && <button type="button" className="rl-follow" onClick={follow}>Follow</button>}
                 <a className="rl-when" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
               </div>
-              {post.image && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
+              {pics.length > 0 && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
+              {post.song && <div className="rl-song"><ProfileSong song={post.song} heading={false} links={false} /></div>}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
             </div>
           </div>
+          {pics.length > 1 && <PicArrows state={strip} />}
           <div className="rl-rail">
             <button type="button" className={'rl-btn' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>
               <Icon name="heart" size={28} style={post.liked ? { fill: 'currentColor' } : undefined} /><span className="pst-n">{compact(post.likes)}</span>
@@ -331,7 +370,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   }
 
   return (
-    <article className="pst-card">
+    <article className="pst-card" ref={viewRef}>
       <header className="pst-head">
         <button className="pst-who" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
           <Avatar user={post.author || { id: 'gone', username: 'deleted', displayName: 'Deleted user', avatarColor: '#8c6b4f' }} size={38} />
@@ -341,7 +380,9 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       </header>
       {post.hidden && <div className="pst-hidden"><Icon name="alert" size={14} className="inline-icon" /> Other people reported this post, so only you can see it until a moderator looks at it.</div>}
       {post.text && <p className="pst-text"><PostText text={post.text} mentions={post.mentions} onTag={onTag} onUser={onUser} /></p>}
-      {post.image && <img className="pst-pic" src={imageUrl(post.image)} width={post.width || undefined} height={post.height || undefined} style={post.width && post.height ? { aspectRatio: `${post.width} / ${post.height}` } : undefined} alt="" loading="lazy" />}
+      {pics.length > 1 && <PicStrip pics={pics} state={strip} arrows />}
+      {pics.length === 1 && <img className="pst-pic" src={imageUrl(pics[0].id)} width={pics[0].width || undefined} height={pics[0].height || undefined} style={pics[0].width && pics[0].height ? { aspectRatio: `${pics[0].width} / ${pics[0].height}` } : undefined} alt="" loading="lazy" />}
+      {post.song && <div className="pst-song"><ProfileSong song={post.song} heading={false} /></div>}
       {post.attach && <Attachment a={post.attach} onShop={onShop} />}
       <footer className="pst-foot">
         <button className={'pst-act' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>

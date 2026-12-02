@@ -1,0 +1,51 @@
+/* Several pictures in one post (PostPics.jsx). A row that scrolls sideways and snaps to each picture: a swipe on a phone, buttons on a computer.
+   The feed's version (.pp-reel) fills the stage; the card's (.pp-card) is as wide as the post. */
+.pp { position: relative; }
+.pp-strip { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.pp-strip::-webkit-scrollbar { display: none; }
+.pp-strip:focus { outline: none; }
+.pp-strip:focus-visible { outline: 2px solid var(--ink, #fff); outline-offset: -2px; }
+.pp-slide { position: relative; flex: 0 0 100%; min-width: 0; scroll-snap-align: center; scroll-snap-stop: always; }
+
+/* the buttons on the left and right: only where there is a mouse, a touch screen swipes */
+.pp-arrow { position: absolute; z-index: 3; top: 50%; display: none; place-items: center; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .28); background: rgba(0, 0, 0, .5); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: opacity .15s, background .15s; }
+.pp-arrow.prev { left: 8px; }
+.pp-arrow.next { right: 8px; }
+.pp-arrow.next .icon { transform: scaleX(-1); }
+.pp-arrow:hover:not(:disabled) { background: rgba(0, 0, 0, .74); }
+.pp-arrow:disabled { opacity: 0; pointer-events: none; }
+.pp-arrow:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .pp-arrow { display: grid; } }
+
+/* the card (a profile, one post): each picture at its own shape, the dots under them */
+.pp-card .pp-strip { align-items: center; border-radius: 8px; background: var(--bg); }
+.pp-card .pp-slide { display: flex; align-items: center; justify-content: center; }
+.pp-card .pp-img { display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.pp-card .pp-arrow { top: calc(50% - 14px); }
+.pp-card .pp-count { position: absolute; top: 10px; right: 10px; padding: 2px 9px; border-radius: 999px; background: rgba(0, 0, 0, .58); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.pp-card .pp-dots { display: flex; justify-content: center; flex-wrap: wrap; padding-top: 4px; }
+.pp-card .pp-dot { box-sizing: content-box; width: 7px; height: 7px; padding: 0; border: 5px solid transparent; border-radius: 50%; background: var(--line2); background-clip: padding-box; }
+.pp-card .pp-dot.on { background: var(--ink); }
+.posts.pf-themed .pp-strip { background: rgba(var(--pt-veil), .1); }
+@media (max-width: 720px) {
+  .pp-card { width: calc(100% + 28px); margin: 0 -14px; }
+  .pp-card .pp-strip { border-radius: 0; }
+  .pp-card .pp-img { max-height: 75vh; max-height: 75dvh; }
+}
+
+/* the feed (reels): fills the stage; a row of segments across the top says which picture it is */
+.pp-reel { position: absolute; inset: 0; }
+.pp-reel .pp-strip { height: 100%; }
+.pp-reel .pp-slide { height: 100%; }
+.pp-reel .pp-count { display: none; }
+.pp-reel .pp-dots { position: absolute; z-index: 2; left: 12px; right: 12px; top: calc(var(--rl-top, 56px) + var(--rl-safe-t, 0px) + 4px); display: flex; gap: 4px; pointer-events: none; }
+.pp-reel .pp-dot { flex: 1; box-sizing: content-box; height: 3px; padding: 8px 0; border: 0; border-radius: 2px; background: rgba(255, 255, 255, .4); background-clip: content-box; pointer-events: auto; }
+.pp-reel .pp-dot.on { background: rgba(255, 255, 255, .95); }
+/* the feed's buttons are children of the frame, not of the stage (which clips): over the edges on a narrow window, outside the picture on a wide one */
+.posts.reels .rl-frame > .pp-arrow { top: max(120px, min(50%, calc(100% - 380px))); }
+@media (min-width: 760px) {
+  .posts.reels .rl-frame > .pp-arrow.prev { left: auto; right: calc(100% + 12px); }
+  .posts.reels .rl-frame > .pp-arrow.next { right: auto; left: calc(100% + 12px); }
+  .posts.reels .rl-frame > .pp-arrow { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .22); }
+  .posts.reels .rl-frame > .pp-arrow:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
+}
