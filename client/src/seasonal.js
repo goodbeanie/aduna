@@ -1,6 +1,5 @@
 // Limited-time themes. They show up in Settings > Appearance only while their event's window is open (the same window as the
-// event's ringtone: the whole month, 1-31 Oct and 1-31 Dec, see ringtones.js), and the little decorations (cobwebs, presents...)
-// are drawn by CSS keyed on <html data-season="halloween|christmas"> (styles.css, "seasonal themes"; pictures in public/deco).
+// event's ringtone: the whole month, 1-31 Oct and 1-31 Dec, see ringtones.js). They are colours only: no pictures are drawn for them.
 // Pure: no React, no DOM. client/scripts/seasonal-test.mjs tests it.
 import { seasonOf } from './ringtones.js';
 
