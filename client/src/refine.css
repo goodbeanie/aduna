@@ -237,17 +237,6 @@ html[data-grad] .composer-row .composer { background: none; }
    The card steps aside until the prompt is answered. */
 @media (max-width: 720px) { body:has(.notify-prompt) .firstrun { display: none; } }
 
-/* seasonal themes draw a candy / presents picture in the sidebar's bottom-left corner, the same spot as the "Getting started" card and
-   over its labels. It steps aside while the card is showing. */
-html[data-season]:has(.firstrun)::after { display: none; }
-
-/* Halloween: on desktop the cobweb stays inside the empty top bar (it used to hang over "Search members"),
-   and the spider's thread stops above the channel header instead of touching the members button. */
-@media (min-width: 721px) {
-  html[data-season=halloween] body::before { width: 72px; height: 68px; }
-  html[data-season=halloween]::before { height: 64px; }
-}
-
 /* ---------- inline field errors: the message sits under the field it is about, and the field itself is marked ---------- */
 .field-error { margin: var(--s-1) 0 0; font-size: 13px; line-height: 1.4; }
 input[aria-invalid=true], select[aria-invalid=true], textarea[aria-invalid=true] { border-color: var(--danger); }
