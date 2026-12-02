@@ -6,6 +6,8 @@ import { InviteBox } from './Invite.jsx';
 import ReportModal from './ReportModal.jsx';
 import { askConfirm, toast } from './Dialogs.jsx';
 import { ago, nameOf, compact, postLink } from './postfmt.js';
+import ShareSheet from './ShareSheet.jsx';
+import { postToken } from './PostShare.jsx';
 
 // One post, as drawn on the Posts page (Posts.jsx): the author, the text, the picture, an attached server or shop item, and the action bar
 // (like, comment, share and a "…" menu, each with its count).
@@ -207,7 +209,7 @@ function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
   const href = '/posts/' + post.id;
   return (
     <div className="pst-more-wrap" ref={box}>
-      <button className={'pst-act pst-act-icon' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="More" aria-label="More"><Icon name="more" size={24} /></button>
+      <button className={'pst-act pst-act-icon' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="More" aria-label="More"><Icon name="more" size={20} /></button>
       {open && (
         <div className="pst-menu" role="menu">
           <a role="menuitem" href={href} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setOpen(false); go(href); } }}><Icon name="expand" size={15} /> Open post</a>
@@ -228,6 +230,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   const [open, setOpen] = useState(startOpen);
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   async function like() {
     if (busy) return;
@@ -239,15 +242,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   async function countShare() { // the link is out; the server only counts it (once per person)
     try { const r = await api(`/posts/${post.id}/share`, { method: 'POST' }); onChange({ ...post, shares: r.shares }); } catch { /* the count is a nicety */ }
   }
-  async function share() {
-    const url = postLink(post.id);
-    if (typeof navigator.share === 'function') {
-      try { await navigator.share({ title: `${nameOf(post.author)} on Aduna`, url }); countShare(); }
-      catch (e) { if (!e || e.name !== 'AbortError') copy(true); } // closing the share sheet is not an error
-      return;
-    }
-    copy(true);
-  }
+  function share() { setSharing(true); } // the same sheet the yearly recap uses: friends, servers, copy, the device's share menu
   async function copy(counts) {
     if (await copyText(postLink(post.id))) { toast('Link copied'); if (counts) countShare(); }
     else toast('Could not copy the link', 'error');
@@ -272,7 +267,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       <header className="pst-head">
         <button className="pst-who" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
           <Avatar user={post.author || { id: 'gone', username: 'deleted', displayName: 'Deleted user', avatarColor: '#8c6b4f' }} size={38} />
-          <span><b>{nameOf(post.author)}</b></span>
+          <span><b>{nameOf(post.author)}</b>{post.author && post.author.username && <span className="muted small">@{post.author.username}</span>}</span>
         </button>
         <a className="pst-when muted small" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
       </header>
@@ -282,19 +277,20 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       {post.attach && <Attachment a={post.attach} onShop={onShop} />}
       <footer className="pst-foot">
         <button className={'pst-act' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>
-          <Icon name="heart" size={24} style={post.liked ? { fill: 'currentColor' } : undefined} /> <span className="pst-n">{compact(post.likes)}</span>
+          <Icon name="heart" size={20} style={post.liked ? { fill: 'currentColor' } : undefined} /> <span className="pst-n">{compact(post.likes)}</span>
         </button>
         <button className={'pst-act' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-expanded={open} title="Comments" aria-label={`Comments, ${post.comments}`}>
-          <Icon name="message" size={24} /> <span className="pst-n">{compact(post.comments)}</span>
+          <Icon name="message" size={20} /> <span className="pst-n">{compact(post.comments)}</span>
         </button>
         <button className="pst-act" onClick={share} title="Share" aria-label={`Share, ${post.shares || 0} shares`}>
-          <Icon name="send" size={24} /> <span className="pst-n">{compact(post.shares || 0)}</span>
+          <Icon name="send" size={20} /> <span className="pst-n">{compact(post.shares || 0)}</span>
         </button>
         <span className="pst-grow" />
         <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
       </footer>
       {open && <Comments post={post} onCount={(n) => onChange({ ...post, comments: n })} onUser={onUser} />}
       {reporting && <ReportModal kind="post" info={{ name: nameOf(post.author) }} path={`/posts/${post.id}/report`} onClose={() => setReporting(false)} />}
+      {sharing && <ShareSheet what="post" link={postLink(post.id)} text={`${nameOf(post.author)} on Aduna`} title={`${nameOf(post.author)} on Aduna`} message={postToken(post.id)} onClose={() => setSharing(false)} onShared={countShare} />}
     </article>
   );
 }

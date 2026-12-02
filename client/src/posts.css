@@ -1,5 +1,5 @@
 /* the Posts page (Posts.jsx) */
-.posts .pst-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+.posts .pst-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 20px 16px 40px; }
 .posts-page { height: 100%; display: flex; background: var(--bg); color: var(--text); }
 .posts-page .posts { margin: 0; border: 0; border-radius: 0; }
 .posts-page-note { margin: auto; max-width: 360px; padding: 24px 16px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
@@ -19,14 +19,41 @@
 .an-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .an-list li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-nums { grid-column: 1 / -1; font-size: 12px; opacity: .75; }
-.pst-col { display: flex; flex-direction: column; gap: 12px; max-width: 640px; margin: 0 auto; }
+
+/* page frame: the feed column, and on wide screens a panel beside it */
+.pst-layout { display: grid; grid-template-columns: minmax(0, 600px); justify-content: center; align-items: start; gap: 24px; }
+.pst-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pst-note { text-align: center; margin: 16px 0; }
 .pst-more { display: flex; justify-content: center; padding: 4px 0 16px; }
 
-.pst-composer { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
-.pst-composer textarea { resize: vertical; min-height: 72px; max-height: 280px; background: var(--bg); }
-.pst-composer-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pst-composer-foot .grow { flex: 1; }
+/* header, then the tabs under it */
+.posts .pst-bar { gap: 8px; }
+.pst-grow { flex: 1; }
+.posts .pst-searchbox { position: relative; flex: none; width: 240px; min-width: 0; }
+.posts .pst-search-ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+/* long selector on purpose: forms.css gives every input a radius with a high specificity, this has to beat it */
+.posts header.pst-bar .pst-searchbox input.pst-search[type=search] { width: 100%; min-width: 0; margin: 0; padding: 7px 12px 7px 34px; border-radius: var(--r-md, 8px); }
+.pst-hdr-extra { display: flex; align-items: center; gap: 4px; flex: none; }
+.pst-me-btn { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+.pst-me-btn:hover { background: var(--hover); }
+.pst-tabbar { flex: none; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.pst-tabs { display: flex; gap: 22px; width: min(100%, 904px); margin: 0 auto; }
+.pst-tab { padding: 13px 2px 11px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 15px; }
+.pst-tab:hover { color: var(--text); }
+.pst-tab[aria-selected=true] { color: var(--head); font-weight: 600; border-bottom-color: var(--ink); }
+.pst-result { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 14px; }
+
+/* the post box */
+.pst-composer { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+.pst-composer:focus-within { border-color: var(--line2); }
+.pst-composer-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.posts .pst-composer textarea { min-height: 44px; max-height: 280px; padding: 9px 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; resize: none; line-height: 1.45; }
+.posts .pst-composer textarea:focus { border: 0; box-shadow: none; }
+.pst-composer-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pst-tool { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--r-md, 8px); color: var(--muted); font-size: 14px; }
+.pst-tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.pst-tool:disabled { opacity: .5; }
+.pst-count { margin-right: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .pst-preview { position: relative; align-self: flex-start; max-width: 100%; }
 .pst-preview img { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; }
 .pst-preview .icon-btn { position: absolute; top: 6px; right: 6px; border-radius: 50%; background: var(--raised); color: var(--text); border: 1px solid var(--line); }
@@ -34,22 +61,25 @@
 .pst-chip .icon-btn { width: 24px; height: 24px; }
 .pst-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .pst-picker-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-height: 220px; overflow-y: auto; }
-.pst-picker-col h5 { margin: 0 0 4px; font-size: 12px; letter-spacing: .08em; color: var(--muted); font-weight: 400; }
+.pst-picker-col h5 { margin: 0 0 4px; font-size: 13px; color: var(--muted); font-weight: 400; }
 .pst-picker-col button { padding: 7px 8px; border-radius: 8px; text-align: left; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pst-picker-col button:hover { background: var(--hover); }
 
-.pst-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+/* the posts: one list, a thin line between them */
+.pst-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--field); overflow: hidden; }
+.pst-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+.pst-card:last-child { border-bottom: 0; }
 .pst-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pst-who { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; color: var(--text); }
 .pst-who > span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .pst-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--head); }
 .pst-hidden { padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13px; color: var(--muted); }
-.pst-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.pst-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .pst-tag { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 .pst-tag:hover { text-decoration: underline; }
-.pst-pic { display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; border-radius: 10px; background: var(--bg); }
-.pst-foot { display: flex; gap: 4px; }
-.pst-act { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 999px; color: var(--muted); font-size: 15px; }
+.pst-pic { display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; border-radius: 8px; background: var(--bg); }
+.pst-foot { display: flex; gap: 2px; margin: 0 -8px -6px; }
+.pst-act { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--r-md, 8px); color: var(--muted); font-size: 14px; }
 .pst-act:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .pst-act.on { color: var(--ink); font-weight: 600; }
 
@@ -80,7 +110,6 @@
 .pst-name-btn:hover b { text-decoration: underline; }
 .pst-when { white-space: nowrap; color: var(--muted); text-decoration: none; }
 .pst-when:hover { text-decoration: underline; }
-.pst-grow { flex: 1; }
 .pst-n { font-variant-numeric: tabular-nums; }
 .pst-act-icon { padding: 6px 8px; }
 .pst-more-wrap { position: relative; }
@@ -89,21 +118,45 @@
 .pst-menu a:hover, .pst-menu button:hover { background: var(--hover); }
 .pst-menu .danger { color: var(--danger); }
 .pst-mine { margin-left: auto; }
-
-.posts .pst-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; }
-.posts .pst-nav { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
-.posts .pst-nav .explore-tab { flex: none; }
-.posts .pst-searchbox { position: relative; flex: none; width: 180px; min-width: 0; margin: 0 4px; }
-.posts .pst-search-ic { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-/* long selector on purpose: forms.css gives every input a rounded-rectangle radius with a high specificity, this has to beat it to get the full pill */
-.posts .pst-bar .pst-nav .pst-searchbox input.pst-search[type=search] { width: 100%; min-width: 0; margin: 0; padding: 7px 14px 7px 36px; border-radius: 999px; }
-.posts .pst-dock { flex: none; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg); }
-.posts .pst-dock .pst-dock-btn { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; }
-.posts .pst-dock .icon-btn.pst-dock-btn { color: var(--text); background: var(--field); border: 1px solid var(--line); }
-.posts .pst-dock .icon-btn.pst-dock-btn:hover { background: var(--hover); }
 .pst-gone { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 0; text-align: center; }
 
-.pf-head { border: 1px solid var(--line); border-radius: 14px; background: var(--field); overflow: hidden; }
+/* nothing here yet, and loading */
+.pst-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 24px; text-align: center; }
+.pst-empty-ic { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 6px; border-radius: 12px; background: var(--field); color: var(--muted); }
+.pst-empty h4 { margin: 0; font-size: 16px; color: var(--head); }
+.pst-empty p { margin: 0; max-width: 340px; line-height: 1.45; }
+.pst-empty .btn { margin-top: 12px; }
+.pst-skel { display: flex; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
+.pst-skel:last-child { border-bottom: 0; }
+.pst-skel-av { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--hover); }
+.pst-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.pst-skel-lines i { display: block; height: 10px; border-radius: 5px; background: var(--hover); }
+.pst-skel-lines i:nth-child(1) { width: 30%; }
+.pst-skel-lines i:nth-child(2) { width: 90%; }
+.pst-skel-lines i:nth-child(3) { width: 62%; }
+@media (prefers-reduced-motion: no-preference) {
+  .pst-skel { animation: pst-pulse 1.4s ease-in-out infinite; }
+  @keyframes pst-pulse { 50% { opacity: .55; } }
+}
+
+/* the panel beside the feed (wide screens only) */
+.pst-side { display: none; }
+.pst-me { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+.pst-me-who { display: flex; align-items: center; gap: 12px; min-width: 0; text-align: left; color: var(--text); }
+.pst-me-who > span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.pst-me-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--head); }
+.pst-side .pf-stats { margin-top: 0; gap: 6px 16px; }
+.pst-me-links { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px -8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pst-link { display: inline-flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--text); text-align: left; font-size: 14px; }
+.pst-link:hover { background: var(--hover); }
+@media (min-width: 980px) {
+  .pst-layout.has-side { grid-template-columns: minmax(0, 600px) 280px; }
+  .pst-layout.has-side .pst-side { display: block; position: sticky; top: 0; }
+  .pst-hdr-extra { display: none; }
+}
+
+/* a person's page */
+.pf-head { border: 1px solid var(--line); border-radius: 12px; background: var(--field); overflow: hidden; }
 .pf-head .banner { height: 120px; }
 .pf-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 0 16px; margin-top: -44px; }
 .pf-avatar { border: 4px solid var(--field); border-radius: calc(88px * .26 + 4px); background: var(--field); line-height: 0; } /* the avatar is 88px with 26% corners (redesign.css); the frame's radius is that plus its 4px border so the two curves line up */
@@ -125,26 +178,24 @@ button.pf-stat:hover span { color: var(--text); text-decoration: underline; }
 .pf-person > span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .pf-person b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--head); }
 
-.modal .pst-composer { padding: 0; border: 0; background: none; }
-
 @media (max-width: 720px) {
-  .posts .pst-body { padding: 0 0 16px; }
-  .pst-col { gap: 0; max-width: none; }
-  .pst-col > .error, .pst-col > .pst-note, .pst-col > .pst-more { margin-left: 14px; margin-right: 14px; }
-  .pst-col > .pst-composer { margin: 10px 12px; }
+  .posts .pst-body { padding: 0 0 24px; }
+  .pst-layout { gap: 0; }
+  .pst-col { gap: 0; }
+  .pst-col > .error, .pst-col > .pst-note, .pst-col > .pst-more, .pst-col > .pst-result { margin-left: 14px; margin-right: 14px; }
+  .pst-col > .pst-result { margin-top: 10px; }
+  .pst-col > .pst-composer { margin: 12px; }
   .pst-gone { padding: 32px 14px; }
   .an-wrap { padding: 12px 12px 0; }
   .pst-picker { grid-template-columns: 1fr; }
 
-  .posts .pst-bar { grid-template-columns: minmax(0, 1fr) auto; }
-  .posts .pst-bar > span:first-child { display: none; }
-  .posts .pst-nav { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
-  .posts .pst-nav::-webkit-scrollbar { display: none; }
-  .posts .pst-nav .explore-tab { padding: 8px; font-size: 13px; }
-  .posts .pst-searchbox { flex: 1 1 100px; width: auto; min-width: 100px; max-width: 150px; margin: 0; }
-  .posts .pst-bar .pst-nav .pst-searchbox input.pst-search[type=search] { font-size: 16px; }
+  .pst-tabbar { padding: 0 14px; }
+  .pst-tabs { gap: 20px; }
+  .posts .pst-searchbox { flex: 1 1 90px; width: auto; min-width: 90px; max-width: 220px; }
+  .posts header.pst-bar .pst-searchbox input.pst-search[type=search] { font-size: 16px; }
 
-  .pst-card { gap: 8px; padding: 12px 14px; border-width: 0 0 1px; border-radius: 0; background: none; }
+  .pst-list { border-width: 1px 0; border-radius: 0; background: none; }
+  .pst-card { gap: 8px; padding: 14px; }
   .pst-pic { width: calc(100% + 28px); max-width: none; margin: 0 -14px; border-radius: 0; max-height: 75vh; max-height: 75dvh; }
   .pst-foot { gap: 0; margin: 0 -10px -4px; }
   .pst-act { min-height: 40px; padding: 8px 12px; }
@@ -154,6 +205,7 @@ button.pf-stat:hover span { color: var(--text); text-decoration: underline; }
   .pst-replies { margin-left: 18px; padding-left: 8px; }
   .pst-cact { min-height: 32px; padding: 6px 8px; font-size: 13px; }
   .pst-comments .icon-btn { flex: none; }
+  .pst-empty { padding: 48px 20px; }
 
   .pst-menu { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 60; min-width: 0; padding: 8px; border-radius: 16px; box-shadow: 0 -4px 32px rgba(0, 0, 0, .35); }
   .pst-menu a, .pst-menu button { min-height: 48px; padding: 10px 14px; font-size: 15px; }
@@ -164,10 +216,4 @@ button.pf-stat:hover span { color: var(--text); text-decoration: underline; }
   .pf-actions { flex-wrap: wrap; justify-content: flex-end; }
   .pf-info { padding: 10px 14px 14px; }
   .pf-stats { gap: 6px 20px; }
-
-  .posts .pst-dock { justify-content: space-evenly; gap: 0; padding-left: 24px; padding-right: 24px; }
-}
-
-@media (max-width: 400px) {
-  .posts .pst-nav .explore-tab { padding: 8px 6px; }
 }
