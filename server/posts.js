@@ -3,8 +3,7 @@
 // no sharp (tested by posts-test.js; the routes are in postroutes.js).
 //
 // db().posts[id] = {
-//   id, authorId, text, images: [{ id (an image id, AVIF), width, height }] (up to LIMITS.images, in the order shown; posts made when a post had one picture
-//   have image / width / height instead, which imagesOf() reads the same way),
+//   id, authorId, text, image (an image id, AVIF, or null), width, height,
 //   attach: { kind: 'server' | 'item', id } or null,
 //   likes: [userId], shares: [userId] (each person counted once), reports: [{ by, reason, at }],
 //   comments: [{ id, by, text, at, parent?, likes?, edited? }]  (parent: the id of the comment a reply hangs under, one level only; likes: [userId] once someone
@@ -18,7 +17,6 @@ const linksafe = require('./linksafe');
 
 const LIMITS = {
   text: 2000, comment: 500, comments: 300, likes: 20000,
-  images: 10, // pictures in one post
   imageBytes: 8 * 1024 * 1024,
   page: 20, maxPage: 40,
   reportsToHide: 3, maxReports: 100, details: 300,
@@ -98,34 +96,8 @@ function attachProblem(attach, uid, ctx) {
   return null;
 }
 
-function makePost({ id, authorId, text, images = [], attach = null, now = Date.now() }) {
-  const pics = images.map((i) => ({ id: i.id, width: i.width || 0, height: i.height || 0 }));
-  return { id, authorId, text, images: pics, attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now };
-}
-
-// The pictures of a post, in order: [{ id, width, height }]. Posts made before a post could have several carry one `image` with `width` and `height`.
-function imagesOf(post) {
-  if (Array.isArray(post.images)) return post.images;
-  return post.image ? [{ id: post.image, width: post.width || 0, height: post.height || 0 }] : [];
-}
-
-// The picture ids a request names: `images` (a list of at most LIMITS.images, each once) or, from before there could be several, a single `image`.
-// { ids } or { error }. Whether the pictures were really uploaded by this person is for the caller to check.
-function imageIdsIn(body) {
-  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
-  let list = [];
-  if (b.images !== undefined && b.images !== null) {
-    if (!Array.isArray(b.images)) return { error: 'Bad pictures' };
-    list = b.images;
-  } else if (b.image !== undefined && b.image !== null) list = [b.image];
-  if (list.length > LIMITS.images) return { error: `A post can have at most ${LIMITS.images} pictures` };
-  const ids = [];
-  for (const x of list) {
-    if (typeof x !== 'string' || !ID.test(x)) return { error: 'That picture is not ready. Add it again' };
-    if (ids.includes(x)) return { error: 'The same picture is in the post twice' };
-    ids.push(x);
-  }
-  return { ids };
+function makePost({ id, authorId, text, image = null, width = 0, height = 0, attach = null, now = Date.now() }) {
+  return { id, authorId, text, image, width, height, attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now };
 }
 
 // Shares: a share is someone copying the post's link or sending it on. Each person counts once. true when it was newly counted.

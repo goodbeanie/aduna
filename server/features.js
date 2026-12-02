@@ -13,6 +13,8 @@
 // A release can also name its features in server/releases-pending.json (`features: ['my-feature']`), so they are ticked from the start.
 // To add a feature: add a line here, build it behind the check, deploy, test it on a creator account, then publish the release.
 // A feature can also carry `early: true`: approved affiliates then get it before the release, like creators do ('early' instead of 'testing'). None are marked yet.
+// A feature can also carry `staff: true`: even once a release that lists it is published, it only works for moderators, admins and creators. Everyone else
+// stays closed out, so a published release can open a feature to the team first. Dropping the flag later opens it to everybody.
 const REGISTRY = [
   { id: 'promoted-items', name: 'Promoted marketplace items', desc: 'Creators pay credits to feature their sticker packs and emoji in the Shop. (Planned: not built yet.)' },
   { id: 'sponsored-card', name: 'Sponsored card', desc: 'One clearly labelled, static “Sponsored” card at the bottom of the Shop. Needs ADS_JSON set on the server.' },
@@ -20,7 +22,7 @@ const REGISTRY = [
   { id: 'rewarded-ads', name: 'Watch an ad for credits', desc: 'An opt-in “Watch a sponsor, earn credits” button on the Quests tab, with a daily cap. Needs ADS_JSON set on the server.' },
   { id: 'vc-screenshare', name: 'Voice channel screen share', desc: 'Share your screen in a voice channel, and watch other people’s shares.' },
   { id: 'screenshare-zoom', name: 'Zoom while sharing your screen', desc: 'Aduna desktop app: a shortcut (changeable in Settings > Voice & Video) zooms the shared screen in on your cursor, and scrolling zooms further.' },
-  { id: 'social-posts', name: 'Posts', desc: 'A social feed: posts with a picture (saved as AVIF) and text, likes, comments, and a server or shop item attached to a post.', live: true }, // live for everyone while testing locally: remove before release
+  { id: 'social-posts', name: 'Posts', desc: 'A social feed: posts with a picture (saved as AVIF) and text, likes, comments, and a server or shop item attached to a post. Moderators and above only.', staff: true },
 ];
 
 const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
@@ -46,9 +48,11 @@ function liveIds(releases) {
 // `only` is a creator's TEST MODE (see testSet): a Set of the feature ids of the one release they are testing. In test mode a creator has what everybody
 // has once that release is published (the live features plus that release's), and none of the other unreleased ones.
 // `early` says the person is an approved affiliate: they also get the unreleased features marked `early` in REGISTRY.
-function enabled(releases, id, creator, only, early) {
+// `staff` says the person is a moderator or an admin: the only people besides creators a `staff` feature is ever on for.
+function enabled(releases, id, creator, only, early, staff) {
   const f = REGISTRY.find((x) => x.id === id);
   if (!f) return false;
+  if (f.staff === true && creator !== true && staff !== true) return false;
   if (liveIds(releases).has(id)) return true;
   if (creator === true) return only instanceof Set ? only.has(id) : true;
   return early === true && f.early === true;
@@ -62,9 +66,10 @@ function testSet(releases, releaseId) {
 
 // what one person is told: { id: 'live' | 'testing' | 'early' } ('testing' only ever appears for creators: a registered feature no published release has yet;
 // 'early' is the same for an approved affiliate, and only for features marked early)
-function forUser(releases, creator, only, early) {
+function forUser(releases, creator, only, early, staff) {
   const live = liveIds(releases), out = {};
   for (const f of REGISTRY) {
+    if (f.staff === true && creator !== true && staff !== true) continue;
     if (live.has(f.id)) out[f.id] = 'live';
     else if (creator === true && (!(only instanceof Set) || only.has(f.id))) out[f.id] = 'testing';
     else if (creator !== true && early === true && f.early === true) out[f.id] = 'early';
@@ -75,7 +80,7 @@ function forUser(releases, creator, only, early) {
 // every feature with where it stands, for the release editor in /admin
 function list(releases) {
   const live = liveIds(releases);
-  return REGISTRY.map((f) => ({ id: f.id, name: f.name, desc: f.desc, early: f.early === true, state: live.has(f.id) ? 'live' : 'testing' }));
+  return REGISTRY.map((f) => ({ id: f.id, name: f.name, desc: f.desc, early: f.early === true, staff: f.staff === true, state: live.has(f.id) ? 'live' : 'testing' }));
 }
 
 // One-time move from the old Features tab (records { id, state }): a feature that was 'live' there stays live by being listed on the newest
