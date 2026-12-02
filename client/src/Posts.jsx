@@ -310,15 +310,18 @@ function Profile({ id, me, servers, post, onFullProfile, onPerson, onBack }) {
   const theme = useUserTheme(data && data.user);
   const [people, setPeople] = useState(null); // 'followers' | 'following'
   const [added, setAdded] = useState(null);
-  // the whole page, header included, wears the person's profile theme
+  // the whole page, header included, wears the person's profile theme; the name sits in the middle of the top bar, the way back to the feed in the bottom one
   const page = (body) => (
-    <section className={'chat posts' + (theme ? ' pf-themed' + (theme.animated ? ' pt-anim' : '') : '')} style={theme ? themePageStyle(theme) : undefined}>
+    <section className={'chat posts pf-page' + (theme ? ' pf-themed' + (theme.animated ? ' pt-anim' : '') : '')} style={theme ? themePageStyle(theme) : undefined}>
       <header className="chat-head">
-        <button className="icon-btn back-btn" title="Back" aria-label="Back to posts" onClick={onBack}><Icon name="back" size={22} /></button>
-        <span className="hash"><Icon name="camera" size={20} /></span>
-        <h3>Profile</h3>
+        <h3>{data ? nameOf(data.user) : ''}</h3>
       </header>
       <div className="pst-body"><div className="pst-layout"><div className="pst-col">{body}</div></div></div>
+      <nav className="pf-bottom" aria-label="Profile menu">
+        <div className="pf-bottom-in">
+          <button type="button" className="icon-btn" title="Back to posts" aria-label="Back to posts" onClick={onBack}><Icon name="back" size={24} /></button>
+        </div>
+      </nav>
     </section>
   );
   if (error) return page(<div className="pst-gone"><p className="muted">{error}</p></div>);

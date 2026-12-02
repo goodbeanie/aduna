@@ -55,7 +55,14 @@
 /* a person's page in their profile theme (Profile in Posts.jsx): themePageStyle paints the gradient and swaps the palette, this keeps the
    header and the boxes readable on it, and lets the gradient move for the animated themes */
 .posts.pf-themed .chat-head { background: rgba(var(--pt-veil), .1); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-bottom: 1px solid var(--line); }
-.posts.pf-themed .chat-head .icon-btn, .posts.pf-themed .chat-head .hash { color: var(--text); }
+.posts.pf-themed .chat-head h3 { color: var(--text); }
+/* a person's page: their name centred in the top bar, and a bar along the bottom with the way back to the feed */
+.posts.pf-page .chat-head { justify-content: center; }
+.posts.pf-page .chat-head h3 { margin: 0; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.pf-bottom { flex: none; display: flex; align-items: center; min-height: 60px; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line); background: var(--bg2); }
+.pf-bottom-in { display: flex; align-items: center; width: 100%; max-width: 520px; margin: 0 auto; padding: 0 8px; }
+.pf-bottom .icon-btn { width: 44px; height: 44px; border-radius: 50%; color: var(--text); }
+.posts.pf-themed .pf-bottom { background: rgba(var(--pt-veil), .1); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .posts.pf-themed .pf-head, .posts.pf-themed .pst-list, .posts.pf-themed .pst-composer { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .posts.pf-themed .pf-avatar { border-color: rgba(var(--pt-veil), .35); background: transparent; }
 .posts.pf-themed .pst-menu, .posts.pf-themed .pst-picker { background: color-mix(in srgb, var(--bg) 90%, rgb(var(--pt-veil))); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
