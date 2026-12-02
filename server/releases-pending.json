@@ -1018,5 +1018,18 @@
       { "title": "New tabs", "text": "The tabs are now Everyone, For you and Following. Everyone is still newest first. The Friends tab is gone, and the feed opens on For you." },
       { "title": "Links open in the feed", "text": "A link to a post opens the feed on that post, and the address changes to the post you scroll to. A profile page has its name in the top bar and a back button at the bottom." }
     ]
+  },
+  {
+    "id": "2026.12.2.2",
+    "date": "2026-12-02",
+    "title": "Posts: new post page, tags and text on pictures",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "New post page", "text": "A new post is now a full page with a Post button at the top, not a pop-up. Posting takes you back to the feed right away, and a bar shows how far the upload has got. If it fails you can try again or discard it." },
+      { "title": "Tags", "text": "A new post has a Tags box. Type a tag and press Enter, space or comma to make it a chip, and remove it with its x. Tags are kept apart from the caption, up to 10 per post, and show under the post as buttons that search for that tag." },
+      { "title": "Text on pictures", "text": "Press Add text on a new post to write on a picture. Drag the text, pinch or use the sliders to change its size and turn it, and pick a font, a colour and an outline. The text is drawn onto the picture before it is uploaded." },
+      { "title": "Picture fixes", "text": "The segment bar for a post with several pictures was too thick, and the blurred copy behind a picture could spill into the next one. Both are fixed." },
+      { "title": "Who can use Posts", "text": "Posts is open to moderators, admins and creators, and now also to approved affiliates and Founding Members." }
+    ]
   }
 ]
