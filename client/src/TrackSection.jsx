@@ -10,7 +10,8 @@ const MIN = 3;
 const fmt = (s) => s.toFixed(1) + 's';
 const round = (n) => Math.round(n * 10) / 10;
 
-export default function TrackSection({ url, start, end, onChange }) {
+// `where` finishes "plays on ...": the profile editor keeps the default, the post composer says "your post".
+export default function TrackSection({ url, start, end, onChange, where = 'your profile' }) {
   const audio = useRef(null);
   const box = useRef(null);
   const drag = useRef(null);
@@ -67,7 +68,7 @@ export default function TrackSection({ url, start, end, onChange }) {
   const whole = start <= 0.05 && end >= dur - 0.05;
   return (
     <div className="sb-trim">
-      <p className="small">Choose the part of the preview that plays on your profile: drag the box, or drag its edges to make it shorter (at least {MIN} seconds).</p>
+      <p className="small">Choose the part of the preview that plays on {where}: drag the box, or drag its edges to make it shorter (at least {MIN} seconds).</p>
       <div className="sb-trim-wave slim" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <div className="sb-trim-dim" style={{ left: 0, width: pct(start) }} />
         <div className="sb-trim-dim" style={{ left: pct(end), right: 0 }} />

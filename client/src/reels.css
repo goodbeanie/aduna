@@ -14,6 +14,22 @@
 .posts.reels .rl-scroll::-webkit-scrollbar { display: none; }
 .posts.reels .rl { position: relative; height: 100%; height: 100cqh; display: flex; justify-content: center; scroll-snap-align: start; scroll-snap-stop: always; }
 .posts.reels .rl-frame { position: relative; flex: none; height: 100%; height: 100cqh; width: 100%; width: min(100cqw, 100cqh * 9 / 16); }
+/* The glow beside the post on a wide screen, in the post's main colour (postcolor.js sets --gh / --gs / --gl on the post, and .on once the colour is known):
+   a soft light behind the column that spreads into the black on both sides, and a halo on the column's own edges. Each post is clipped to its own
+   screen (overflow hidden) so the light does not leak up or down into the next post. On a phone the picture fills the width, so there is no side to light. */
+.posts.reels .rl-glow { display: none; }
+@media (min-width: 760px) {
+  .posts.reels .rl { overflow: hidden; }
+  .posts.reels .rl-glow {
+    display: block; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .7s ease;
+    background:
+      radial-gradient(ellipse 30% 58% at 50% 50%, hsl(var(--gh) var(--gs) var(--gl) / .5), transparent 100%),
+      radial-gradient(ellipse 58% 95% at 50% 50%, hsl(var(--gh) var(--gs) var(--gl) / .24), transparent 100%);
+  }
+  .posts.reels .rl-glow.on { opacity: 1; }
+  .posts.reels .rl-frame { z-index: 1; box-shadow: 0 0 46px 4px hsl(var(--gh) var(--gs) var(--gl) / .45), 0 0 150px 26px hsl(var(--gh) var(--gs) var(--gl) / .24); }
+}
+@media (min-width: 760px) and (prefers-reduced-motion: reduce) { .posts.reels .rl-glow { transition: none; } }
 .posts.reels .rl-stage { position: absolute; inset: 0; overflow: hidden; background: #111; }
 .posts.reels .rl-stage::after { content: ''; position: absolute; inset: auto 0 0 0; height: 55%; background: linear-gradient(to top, rgba(0, 0, 0, .74), rgba(0, 0, 0, 0)); pointer-events: none; }
 .posts.reels .rl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.55); transform: scale(1.15); }
@@ -25,6 +41,9 @@
 
 /* who posted it, and the caption, over the bottom of the picture */
 .posts.reels .rl-info { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 70px calc(var(--rl-bot) + var(--rl-safe-b) + 14px) 14px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
+/* the empty parts of this area let a swipe through to the pictures under it (a post with several), only the text and buttons take taps */
+.posts.reels .rl-info { align-items: flex-start; pointer-events: none; }
+.posts.reels .rl-who, .posts.reels .rl-cap, .posts.reels .rl-attach, .posts.reels .rl-song { pointer-events: auto; }
 .posts.reels .rl-who { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .posts.reels .rl-author { display: flex; align-items: center; gap: 8px; min-width: 0; color: #fff; }
 .posts.reels .rl-author b { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: #fff; }
@@ -36,6 +55,15 @@
 .posts.reels .rl-cap.long { cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .posts.reels .rl-cap.long.open { display: block; max-height: 38cqh; overflow-y: auto; }
 .posts.reels .rl-attach { max-width: 340px; text-shadow: none; }
+/* a song on a post: a frosted pill over the picture, so it reads on any photo; the profile-card colours (var(--field)) would be see-through here */
+.posts.reels .rl-song { width: 100%; max-width: 340px; text-shadow: none; }
+.posts.reels .rl-song .psong { padding: 6px 8px; border-color: rgba(255, 255, 255, .28); background: rgba(0, 0, 0, .46); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; }
+.posts.reels .rl-song .psong-title { font-size: 13px; color: #fff; }
+.posts.reels .rl-song .psong-artist { color: rgba(255, 255, 255, .75); }
+.posts.reels .rl-song .psong-btn { width: 32px; height: 32px; border-color: rgba(255, 255, 255, .4); background: rgba(255, 255, 255, .14); color: #fff; }
+.posts.reels .rl-song .psong-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .28); }
+.posts.reels .rl-song .psong-bar { background: rgba(255, 255, 255, .28); }
+.posts.reels .rl-song .psong-bar i { background: #fff; }
 
 /* like, comment, share and the "…" menu down the right side */
 .posts.reels .rl-rail { position: absolute; z-index: 3; right: 8px; bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 16px); display: flex; flex-direction: column; align-items: center; gap: 8px; }

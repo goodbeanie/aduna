@@ -14,7 +14,7 @@ function Note({ children }) {
 }
 
 export default function PostsPage() {
-  if (/^\/posts\/analytics\/?$/.test(location.pathname)) return <div className="posts-page"><Analytics /></div>;
+  if (/^\/posts\/analytics\/?$/.test(location.pathname)) return <div className="posts-page an-bg"><Analytics /></div>;
   return <FeedPage />;
 }
 

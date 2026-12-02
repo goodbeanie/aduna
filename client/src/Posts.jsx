@@ -4,8 +4,12 @@ import { Avatar, Banner, Icon, Modal } from './ui.jsx';
 import { requireClean } from './nsfw.js';
 import { toast } from './Dialogs.jsx';
 import PostCard from './PostCard.jsx';
+import { MAX_PICS } from './PostPics.jsx';
+import SongPicker from './SongPicker.jsx';
+import TrackSection, { PREVIEW_SECS } from './TrackSection.jsx';
 import { FollowButton, PeopleModal, StatsRow, useProfile, withFollow } from './ProfileStats.jsx';
 import { nameOf } from './postfmt.js';
+import { useUserTheme, themePageStyle } from './profilethemes.js';
 import './posts.css';
 import './reels.css';
 
@@ -34,17 +38,22 @@ async function uploadPicture(file) {
 
 function Composer({ me, servers, onPosted, autoFocus = false }) {
   const [text, setText] = useState('');
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState('');
-  const [pic, setPic] = useState(null); // uploaded already, waiting for the post
+  const [items, setItems] = useState([]); // the pictures, in the order they will show: { key, file, preview, pic } (pic: uploaded already, waiting for the post)
   const [attach, setAttach] = useState(null);
   const [picker, setPicker] = useState(false);
   const [shop, setShop] = useState(null);
+  const [song, setSong] = useState(null); // a song picked from Apple's search: { tid, title, artist, art, preview } (the server looks it up again from the tid)
+  const [songSearch, setSongSearch] = useState(false); // the song search box is open
+  const [section, setSection] = useState({ start: 0, end: PREVIEW_SECS }); // the part of the 30 second preview that plays (all of it unless they pick)
+  const [sectionOpen, setSectionOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState('');
   const [err, setErr] = useState('');
   const input = useRef(null);
   const area = useRef(null);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  useEffect(() => () => { for (const i of itemsRef.current) URL.revokeObjectURL(i.preview); }, []);
   useEffect(() => { // the box grows with what is typed
     const t = area.current;
     if (!t) return;
@@ -52,47 +61,103 @@ function Composer({ me, servers, onPosted, autoFocus = false }) {
     t.style.height = Math.min(t.scrollHeight, 280) + 'px';
   }, [text]);
 
-  function choose(e) {
-    const f = e.target.files && e.target.files[0];
+  const keySeq = useRef(0);
+  function choose(e) { // up to MAX_PICS pictures in all; picking again adds to the ones already there
+    const chosen = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!f) return;
-    if (!TYPES.includes(f.type)) return setErr('Choose a PNG, JPEG or WebP picture');
-    if (f.size > MAX_BYTES) return setErr(`That picture is too big (max ${MAX_BYTES / 1024 / 1024} MB)`);
-    setErr(''); discard(); setFile(f); setPreview(URL.createObjectURL(f));
+    if (!chosen.length) return;
+    const room = MAX_PICS - items.length;
+    const bad = chosen.find((f) => !TYPES.includes(f.type));
+    if (bad) return setErr(chosen.length > 1 ? 'Every picture has to be a PNG, JPEG or WebP' : 'Choose a PNG, JPEG or WebP picture');
+    const big = chosen.find((f) => f.size > MAX_BYTES);
+    if (big) return setErr(chosen.length > 1 ? `One of those pictures is too big (max ${MAX_BYTES / 1024 / 1024} MB each)` : `That picture is too big (max ${MAX_BYTES / 1024 / 1024} MB)`);
+    const take = chosen.slice(0, Math.max(0, room));
+    setErr(chosen.length > room ? `A post can have up to ${MAX_PICS} pictures` + (take.length ? `, so only the first ${take.length} ${take.length === 1 ? 'was' : 'were'} added` : '') : '');
+    if (take.length) setItems((l) => [...l, ...take.map((f) => ({ key: ++keySeq.current, file: f, preview: URL.createObjectURL(f), pic: null }))]);
   }
-  function discard() {
-    if (pic) api(`/posts/image/${pic.id}`, { method: 'DELETE' }).catch(() => {});
-    setPic(null); setFile(null); setPreview('');
+  function drop(item) { // takes one picture out (and deletes it from the server if it was already uploaded)
+    if (item.pic) api(`/posts/image/${item.pic.id}`, { method: 'DELETE' }).catch(() => {});
+    URL.revokeObjectURL(item.preview);
+    setItems((l) => l.filter((x) => x.key !== item.key));
+    setErr('');
+  }
+  function move(item, by) {
+    setItems((l) => {
+      const i = l.findIndex((x) => x.key === item.key), j = i + by;
+      if (i < 0 || j < 0 || j >= l.length) return l;
+      const out = l.slice();
+      [out[i], out[j]] = [out[j], out[i]];
+      return out;
+    });
   }
   async function openPicker() {
     setPicker(!picker);
     if (!shop) api('/credits').then((r) => setShop(r.shop || [])).catch(() => setShop([]));
   }
+  function pickSong(track) { // a searched song plays its whole 30 second preview until they pick a part
+    setSong(track); setSongSearch(false); setSectionOpen(false); setSection({ start: 0, end: PREVIEW_SECS }); setErr('');
+  }
+  function removeSong() { setSong(null); setSongSearch(false); setSectionOpen(false); }
+  const sectionWhole = section.start <= 0.05 && section.end >= PREVIEW_SECS - 0.05;
   async function submit() {
     setBusy(true); setErr('');
     try {
-      let image = pic;
-      if (file && !image) { image = await uploadPicture(file); setPic(image); }
-      const r = await api('/posts', { method: 'POST', body: { text, image: image ? image.id : null, attach: attach ? { kind: attach.kind, id: attach.id } : null } });
-      setText(''); setFile(null); setPreview(''); setPic(null); setAttach(null); setPicker(false);
+      // one picture at a time; each stays uploaded (and is kept on the list) if a later one fails, so trying again only sends what is missing
+      let list = items;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].pic) continue;
+        setProgress(list.length > 1 ? `Uploading ${i + 1} of ${list.length}…` : '');
+        const pic = await uploadPicture(list[i].file);
+        list = list.map((x) => (x.key === list[i].key ? { ...x, pic } : x));
+        setItems(list);
+      }
+      setProgress('');
+      const r = await api('/posts', { method: 'POST', body: { text, images: list.map((x) => x.pic.id), attach: attach ? { kind: attach.kind, id: attach.id } : null, song: song ? { tid: song.tid, start: section.start, end: section.end } : null } });
+      for (const x of list) URL.revokeObjectURL(x.preview);
+      setText(''); setItems([]); setAttach(null); setPicker(false); setSong(null); setSongSearch(false); setSectionOpen(false);
       onPosted(r.post);
     } catch (e) { setErr(e.message); }
+    setProgress('');
     setBusy(false);
   }
-  const ready = (text.trim() || file) && !busy;
+  const ready = (text.trim() || items.length > 0 || !!song) && !busy;
   const nearLimit = text.length > MAX_TEXT * 0.8;
   return (
     <div className="pst-composer">
       <Avatar user={me} size={40} />
       <div className="pst-composer-main">
         <textarea ref={area} rows={1} autoFocus={autoFocus} maxLength={MAX_TEXT} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder="What’s on your mind? Use #tags and @names." aria-label="Write a post" />
-        {preview && (
-          <div className="pst-preview">
-            <img src={preview} alt="" />
-            <button className="icon-btn" title="Remove picture" aria-label="Remove picture" disabled={busy} onClick={discard}><Icon name="close" size={16} /></button>
+        {items.length > 0 && (
+          <div className="pst-thumbs" role="list" aria-label="Pictures in this post">
+            {items.map((it, k) => (
+              <div key={it.key} className="pst-thumb" role="listitem">
+                <img src={it.preview} alt={`Picture ${k + 1}`} draggable="false" />
+                <button type="button" className="icon-btn pst-thumb-x" title="Remove picture" aria-label={`Remove picture ${k + 1}`} disabled={busy} onClick={() => drop(it)}><Icon name="close" size={14} /></button>
+                {items.length > 1 && (
+                  <span className="pst-thumb-move">
+                    <button type="button" title="Move earlier" aria-label={`Move picture ${k + 1} earlier`} disabled={busy || k === 0} onClick={() => move(it, -1)}><Icon name="back" size={14} /></button>
+                    <span className="pst-thumb-n" aria-hidden="true">{k + 1}</span>
+                    <button type="button" className="flip-x" title="Move later" aria-label={`Move picture ${k + 1} later`} disabled={busy || k === items.length - 1} onClick={() => move(it, 1)}><Icon name="back" size={14} /></button>
+                  </span>
+                )}
+              </div>
+            ))}
           </div>
         )}
         {attach && <div className="pst-chip"><Icon name={attach.kind === 'server' ? 'users' : 'bag'} size={14} /> {attach.label}<button className="icon-btn" title="Remove" aria-label="Remove attachment" onClick={() => setAttach(null)}><Icon name="close" size={13} /></button></div>}
+        {song && (
+          <div className="pst-song-edit">
+            <div className="song-edit">
+              <span className="sp-cover">{song.art ? <img src={song.art} alt="" draggable={false} /> : <Icon name="music" size={18} />}</span>
+              <span className="sp-meta"><b>{song.title}</b><span>{song.artist}{sectionWhole ? ' · 30 second preview' : ` · plays ${section.start.toFixed(1)}s to ${section.end.toFixed(1)}s`}</span></span>
+              <button type="button" className="btn" disabled={busy} aria-expanded={sectionOpen} onClick={() => setSectionOpen(!sectionOpen)}>Pick part</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => setSongSearch(true)}>Change</button>
+              <button type="button" className="btn ghost" disabled={busy} onClick={removeSong}>Remove</button>
+            </div>
+            {sectionOpen && <TrackSection url={song.preview} start={section.start} end={section.end} where="your post" onChange={setSection} />}
+          </div>
+        )}
+        {songSearch && <SongPicker onPick={pickSong} onClose={() => setSongSearch(false)} />}
         {picker && (
           <div className="pst-picker">
             <div className="pst-picker-col">
@@ -110,12 +175,13 @@ function Composer({ me, servers, onPosted, autoFocus = false }) {
         )}
         {err && <div className="error">{err}</div>}
         <div className="pst-composer-foot">
-          <input ref={input} type="file" accept={TYPES.join(',')} hidden onChange={choose} />
-          <button type="button" className="pst-tool" disabled={busy} onClick={() => input.current.click()}><Icon name="camera" size={18} /> Picture</button>
+          <input ref={input} type="file" accept={TYPES.join(',')} multiple hidden onChange={choose} />
+          <button type="button" className="pst-tool" disabled={busy || items.length >= MAX_PICS} title={items.length >= MAX_PICS ? `Up to ${MAX_PICS} pictures` : 'Add pictures'} onClick={() => input.current.click()}><Icon name="camera" size={18} /> {items.length ? `Pictures ${items.length}/${MAX_PICS}` : 'Picture'}</button>
           <button type="button" className="pst-tool" disabled={busy} onClick={openPicker} aria-expanded={picker}><Icon name="link" size={18} /> Attach</button>
+          <button type="button" className="pst-tool" disabled={busy} onClick={() => setSongSearch(!songSearch)} aria-expanded={songSearch} title="Add a song (30 second preview)"><Icon name="music" size={18} /> {song ? 'Song 1/1' : 'Music'}</button>
           <span className="pst-grow" />
           {nearLimit && <span className="pst-count" aria-live="polite">{MAX_TEXT - text.length} left</span>}
-          <button type="button" className="btn primary" disabled={!ready} onClick={submit}>{busy ? 'Posting…' : 'Post'}</button>
+          <button type="button" className="btn primary" disabled={!ready} onClick={submit}>{busy ? (progress || 'Posting…') : 'Post'}</button>
         </div>
       </div>
     </div>
@@ -239,16 +305,28 @@ function PostPage({ id, post: handlers, onGone }) {
 }
 
 // A person's page: banner, picture, the numbers, Follow, and their posts.
-function Profile({ id, me, servers, post, onFullProfile, onPerson }) {
+function Profile({ id, me, servers, post, onFullProfile, onPerson, onBack }) {
   const { data, setData, error } = useProfile(id);
+  const theme = useUserTheme(data && data.user);
   const [people, setPeople] = useState(null); // 'followers' | 'following'
   const [added, setAdded] = useState(null);
-  if (error) return <div className="pst-gone"><p className="muted">{error}</p></div>;
-  if (!data) return <Skeleton />;
+  // the whole page, header included, wears the person's profile theme
+  const page = (body) => (
+    <section className={'chat posts' + (theme ? ' pf-themed' + (theme.animated ? ' pt-anim' : '') : '')} style={theme ? themePageStyle(theme) : undefined}>
+      <header className="chat-head">
+        <button className="icon-btn back-btn" title="Back" aria-label="Back to posts" onClick={onBack}><Icon name="back" size={22} /></button>
+        <span className="hash"><Icon name="camera" size={20} /></span>
+        <h3>Profile</h3>
+      </header>
+      <div className="pst-body"><div className="pst-layout"><div className="pst-col">{body}</div></div></div>
+    </section>
+  );
+  if (error) return page(<div className="pst-gone"><p className="muted">{error}</p></div>);
+  if (!data) return page(<Skeleton />);
   const u = data.user;
   const self = u.id === me.id;
   const afterPost = (p) => { setAdded(p); setData((d) => (d ? { ...d, stats: { ...d.stats, posts: d.stats.posts + 1 } } : d)); };
-  return (
+  return page(
     <>
       <section className="pf-head">
         <Banner user={u} />
@@ -349,6 +427,10 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
     );
   }
 
+  if (route.kind === 'profile') { // a person's page wears their profile theme, header included, so it brings its own frame
+    return <Profile key={route.id} id={route.id} me={me} servers={servers} post={post} onFullProfile={onUser} onPerson={showProfile} onBack={showFeed} />;
+  }
+
   return (
     <section className="chat posts">
       <header className="chat-head">
@@ -360,7 +442,6 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
         <div className="pst-layout">
           <div className="pst-col">
             {route.kind === 'post' && <PostPage key={route.id} id={route.id} post={post} onGone={showFeed} />}
-            {route.kind === 'profile' && <Profile key={route.id} id={route.id} me={me} servers={servers} post={post} onFullProfile={onUser} onPerson={showProfile} />}
           </div>
         </div>
       </div>

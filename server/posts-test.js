@@ -279,12 +279,90 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   P.addComment(p, { id: 'c1', by: 'bob', text: 'hi' });
   const ctx = { user: (id) => ({ id }), viewerId: 'bob', attach: (a) => (a ? { card: a.id } : null) };
   const v = P.view(p, ctx);
-  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', image: 'img1', width: 800, height: 600, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
+  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', image: 'img1', width: 800, height: 600, images: [{ id: 'img1', width: 800, height: 600 }], song: null, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
   assert.deepStrictEqual([P.view(p, { ...ctx, viewerId: 'ann' }).mine, P.view(p, { ...ctx, viewerId: 'ann' }).liked], [true, false]);
   assert.ok(!('reports' in v) && !JSON.stringify(v).includes('"by"'), 'who liked, who reported and the comments themselves are not in a post view');
   assert.deepStrictEqual(P.commentView(p.comments[0], ctx), { id: 'c1', user: { id: 'bob' }, text: 'hi', at: p.comments[0].at, mine: true, likes: 0, liked: false });
   assert.deepStrictEqual(P.view(post(), ctx).image, null);
+  assert.deepStrictEqual(P.view(post(), ctx).images, [], 'no pictures, an empty list');
   step('what the app is told about a post and a comment');
+}
+{
+  // several pictures in one post
+  assert.strictEqual(P.LIMITS.images, 10);
+  const pics = Array.from({ length: 3 }, (_, i) => ({ id: 'img' + i, width: 100 + i, height: 50 + i }));
+  const p = post({ images: pics });
+  assert.deepStrictEqual(p.images, pics, 'the pictures keep the order they were sent in');
+  assert.deepStrictEqual([p.image, p.width, p.height], ['img0', 100, 50], 'the first one is also in the older fields');
+  const ctx = { user: (id) => ({ id }), viewerId: 'bob', attach: () => null };
+  assert.deepStrictEqual(P.view(p, ctx).images, pics);
+  assert.strictEqual(P.view(p, ctx).image, 'img0');
+  assert.deepStrictEqual(post({ images: Array.from({ length: 12 }, (_, i) => ({ id: 'i' + i })) }).images.length, 10, 'never more than ten are kept');
+  assert.deepStrictEqual(post({ images: [{ id: 'x' }] }).images, [{ id: 'x', width: 0, height: 0 }], 'a missing size is 0');
+  // the older single picture still works, and a post from before `images` existed reads as one picture
+  assert.deepStrictEqual(post({ image: 'old', width: 8, height: 9 }).images, [{ id: 'old', width: 8, height: 9 }]);
+  const legacy = { id: 'l', authorId: 'ann', text: '', image: 'oldpic', width: 640, height: 480, likes: [], comments: [], reports: [], createdAt: 1 };
+  assert.deepStrictEqual(P.picturesOf(legacy), [{ id: 'oldpic', width: 640, height: 480 }]);
+  assert.deepStrictEqual(P.view(legacy, ctx).images, [{ id: 'oldpic', width: 640, height: 480 }]);
+  assert.deepStrictEqual([P.picturesOf(null), P.picturesOf({}), P.picturesOf({ images: [] })], [[], [], []]);
+  // what a request may ask for
+  assert.deepStrictEqual(P.cleanImageIds({}), { ids: [] });
+  assert.deepStrictEqual(P.cleanImageIds(null), { ids: [] });
+  assert.deepStrictEqual(P.cleanImageIds({ image: 'abc' }), { ids: ['abc'] }, 'the older single picture');
+  assert.deepStrictEqual(P.cleanImageIds({ image: null, images: null }), { ids: [] });
+  assert.deepStrictEqual(P.cleanImageIds({ images: ['a', 'b', 'a', 'c'] }), { ids: ['a', 'b', 'c'] }, 'a picture sent twice counts once, the order is kept');
+  assert.deepStrictEqual(P.cleanImageIds({ images: ['a'], image: 'zzz' }), { ids: ['a'] }, 'the list wins');
+  assert.deepStrictEqual(P.cleanImageIds({ images: Array.from({ length: 10 }, (_, i) => 'i' + i) }).ids.length, 10, 'ten is fine');
+  assert.match(P.cleanImageIds({ images: Array.from({ length: 11 }, (_, i) => 'i' + i) }).error, /at most 10 pictures/, 'eleven is not');
+  assert.match(P.cleanImageIds({ images: 'abc' }).error, /Bad pictures/);
+  for (const bad of [[5], [null], [{}], ['../x'], [''], ['a'.repeat(65)], [['a']]]) assert.match(P.cleanImageIds({ images: bad }).error, /not ready/, JSON.stringify(bad));
+  assert.match(P.cleanImageIds({ image: 5 }).error, /not ready/);
+  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null }, 'pictures alone are a post');
+  // keeping and deleting
+  const posts = { a: post({ id: 'a', authorId: 'ann', images: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }] }), b: post({ id: 'b', authorId: 'bob', image: 'old1' }), c: post({ id: 'c', authorId: 'bob', images: [{ id: 'c1' }] }) };
+  assert.deepStrictEqual(P.imageIds(posts).sort(), ['a1', 'a2', 'a3', 'c1', 'old1'], 'every picture of every post counts as used');
+  assert.deepStrictEqual(P.removeUser(posts, 'ann').sort(), ['a1', 'a2', 'a3'], 'every picture of a deleted post is handed back');
+  assert.deepStrictEqual(P.imageIds(posts).sort(), ['c1', 'old1']);
+  const o = P.overview({ a: post({ id: 'a', images: [{ id: 'a1' }, { id: 'a2' }] }), b: post({ id: 'b', image: 'old1' }), c: post({ id: 'c' }) }, {}, { now: NOW, days: 7 });
+  assert.strictEqual(o.totals.pictures, 2, 'the analytics count posts with pictures, not pictures');
+  step('a post can have up to ten pictures, and older single-picture posts read the same');
+}
+{
+  // a song from Apple's iTunes Search API with its 30 second preview
+  const track = {
+    tid: 111, title: 'Midnight City', artist: 'M83', art: 'https://is1-ssl.mzstatic.com/image/thumb/x/200x200bb.jpg',
+    preview: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/v4/x/y/mzaf_1.plus.aac.p.m4a', link: 'https://music.apple.com/us/album/midnight-city/1?i=111',
+  };
+  const ctx = { user: (id) => ({ id }), viewerId: 'bob', attach: () => null };
+  const p = post({ song: track });
+  assert.deepStrictEqual(P.view(p, ctx).song, { kind: 'track', tid: 111, title: 'Midnight City', artist: 'M83', art: track.art, url: track.preview, link: track.link }, 'the app gets the same shape as a profile song');
+  assert.strictEqual(P.view(post(), ctx).song, null, 'no song, null');
+  const part = P.view(post({ song: { ...track, start: 4, end: 20 } }), ctx).song;
+  assert.deepStrictEqual([part.start, part.end], [4, 20], 'a picked part of the preview is kept');
+  assert.ok(!('start' in P.view(p, ctx).song), 'and without one the whole preview plays');
+  assert.strictEqual(post({ song: { ...track, preview: 'https://evil.example/a.m4a' } }).song, null, 'a sound from outside Apple is not kept');
+  assert.strictEqual(post({ song: { ...track, preview: 'http://audio-ssl.itunes.apple.com/a.m4a' } }).song, null, 'nor one over plain http');
+  assert.strictEqual(post({ song: { ...track, title: '' } }).song, null, 'a song without a title');
+  assert.strictEqual(post({ song: 'nope' }).song, null);
+  assert.strictEqual(post({ song: { ...track, tid: 'x' } }).song, null);
+  assert.ok(!('evil' in post({ song: { ...track, evil: 'x' } }).song), 'only the known fields are kept');
+  assert.strictEqual(post({ song: { ...track, art: 'https://evil.example/c.jpg' } }).song.art, '', 'a cover from outside Apple is dropped, the song stays');
+  assert.strictEqual(P.view({ ...post(), song: { kind: 'track', tid: 1, title: 'x', artist: 'y', preview: 'https://evil.example/a.m4a' } }, ctx).song, null, 'a stored song edited by hand is checked on the way out');
+  assert.strictEqual(P.view({ id: 'old', authorId: 'ann', text: 'hi', likes: [], comments: [], reports: [], createdAt: 1 }, ctx).song, null, 'a post from before songs existed');
+  // what a request may ask for
+  assert.deepStrictEqual(P.cleanSongPick({}), { pick: null });
+  assert.deepStrictEqual(P.cleanSongPick(null), { pick: null });
+  assert.deepStrictEqual(P.cleanSongPick({ song: null }), { pick: null });
+  assert.deepStrictEqual(P.cleanSongPick({ song: { tid: 111 } }), { pick: { tid: 111, section: null } });
+  assert.deepStrictEqual(P.cleanSongPick({ song: { tid: 111, start: 4, end: 20 } }), { pick: { tid: 111, section: { start: 4, end: 20 } } });
+  assert.deepStrictEqual(P.cleanSongPick({ song: { tid: 111, start: 0, end: 30 } }), { pick: { tid: 111, section: null } }, 'all of the preview is no part');
+  assert.match(P.cleanSongPick({ song: { tid: 111, start: 4 } }).error, /Pick the part/);
+  assert.match(P.cleanSongPick({ song: { tid: 111, start: 4, end: 5 } }).error, /at least 3 seconds/);
+  for (const bad of ['111', 0, -1, 1.5, null, undefined, {}, [111]]) assert.match(P.cleanSongPick({ song: { tid: bad } }).error, /Pick a song/, JSON.stringify(bad));
+  for (const bad of ['x', 5, true, []]) assert.match(P.cleanSongPick({ song: bad }).error, /Pick a song/, JSON.stringify(bad));
+  assert.deepStrictEqual(P.cleanInput({}, { hasImage: true }), { text: '', attach: null }, 'a song alone is a post (the route says so with hasImage)');
+  assert.match(P.cleanInput({}).error, /picture or a song/);
+  step('a post can carry a song with its 30 second preview, and only Apple\'s own addresses are kept');
 }
 {
   const posts = { a: post({ id: 'a', authorId: 'ann', image: 'imgA' }), b: post({ id: 'b', authorId: 'bob', image: 'imgB' }), c: post({ id: 'c', authorId: 'ann' }) };
@@ -308,7 +386,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   const old = post({ id: 'o1', authorId: 'ann', now: NOW - 90 * DAY });
   const follows = { bob: { id: 'bob', to: ['ann', 'cat'] }, cat: { id: 'cat', to: ['ann'] } };
   const o = P.overview({ a1: a, b1: b, o1: old }, follows, { now: NOW, days: 7, top: 2 });
-  assert.deepStrictEqual(o.totals, { posts: 3, authors: 2, likes: 2, comments: 2, shares: 1, pictures: 1, attached: 1, hidden: 1, reports: 1, follows: 3 });
+  assert.deepStrictEqual(o.totals, { posts: 3, authors: 2, likes: 2, comments: 2, shares: 1, views: 0, viewers: 0, pictures: 1, attached: 1, hidden: 1, reports: 1, follows: 3 });
   assert.strictEqual(o.daily.length, 7);
   assert.strictEqual(o.daily[6].day, new Date(NOW).toISOString().slice(0, 10), 'the last day is today');
   assert.strictEqual(o.daily.reduce((n, d) => n + d.posts, 0), 2, 'a post from 90 days ago is not in the last 7');
@@ -323,6 +401,37 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   const found = P.feed({ a1: a, b1: b }, { viewerId: 'cat', match: (p) => p.text.startsWith('xx') });
   assert.deepStrictEqual(found.posts.map((p) => p.id), ['a1'], 'a search keeps only the posts it matches');
   step('the analytics add up posts, engagement, follows and the last days');
+}
+{
+  const a = post({ id: 'a1', authorId: 'ann', now: NOW - 2 * DAY });
+  const b = post({ id: 'b1', authorId: 'bob', now: NOW });
+  assert.strictEqual(P.markViewed(a, 'ann', NOW), false, 'the author looking at their own post is not a view');
+  assert.strictEqual(a.views, undefined);
+  assert.strictEqual(P.markViewed(a, 'bob', NOW), true);
+  assert.strictEqual(P.markViewed(a, 'bob', NOW - DAY), true, 'the same person again is another view');
+  assert.strictEqual(P.markViewed(a, 'cat', NOW - DAY), true);
+  assert.strictEqual(P.markViewed(a, '', NOW), false);
+  assert.strictEqual(P.markViewed(a, 42, NOW), false);
+  assert.deepStrictEqual([a.views, a.viewers], [3, ['bob', 'cat']], 'every view counts, each person is listed once');
+  const today = new Date(NOW).toISOString().slice(0, 10), yesterday = new Date(NOW - DAY).toISOString().slice(0, 10);
+  assert.deepStrictEqual(a.viewDays, { [today]: 1, [yesterday]: 2 });
+  P.markViewed(a, 'dan', NOW - (P.LIMITS.viewDays + 5) * DAY);
+  P.markViewed(a, 'dan', NOW);
+  assert.strictEqual(Object.keys(a.viewDays).length, 2, 'days older than the limit are forgotten');
+  const legacy = { id: 'o', authorId: 'ann', text: 'old', image: null, likes: [], comments: [], reports: [], createdAt: 1 };
+  assert.strictEqual(P.markViewed(legacy, 'bob', NOW), true, 'a post from before views existed takes its first view');
+  assert.strictEqual(legacy.views, 1);
+  P.markViewed(b, 'ann', NOW); P.markViewed(b, 'ann', NOW); P.markViewed(b, 'cat', NOW);
+  const o = P.overview({ a1: a, b1: b }, {}, { now: NOW, days: 7 });
+  assert.strictEqual(o.totals.views, 8, 'all views of all posts: five on the first, three on the second');
+  assert.strictEqual(o.totals.viewers, 4, 'bob, cat and dan on the first post, ann and cat on the second: four different people');
+  assert.strictEqual(o.daily.reduce((n, d) => n + d.views, 0), 7, 'the daily numbers cover the days shown: the view from 95 days ago was forgotten');
+  assert.strictEqual(o.daily[6].views, 5, 'today: two on the first post and three on the second');
+  assert.deepStrictEqual(o.topPosts.map((p) => [p.id, p.views]), [['a1', 5], ['b1', 3]], 'no likes or comments on either: the one with more views is first');
+  assert.deepStrictEqual(P.overview({ a1: a, b1: b }, {}, { now: NOW, authorId: 'bob' }).totals.views, 3, 'one person: only the views of their posts');
+  P.removeUser({ a1: a }, 'bob');
+  assert.deepStrictEqual(a.viewers, ['cat', 'dan'], 'a deleted person leaves the viewer list, the count stays');
+  step('views are counted per person and per day, and show in the analytics');
 }
 {
   assert.deepStrictEqual(P.hashtagsIn('Fishing #Fishing #fish_2 and #fishing again, a#b, mail@x.com, &#39; #'), ['fishing', 'fish_2']);

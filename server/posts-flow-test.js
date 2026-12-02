@@ -73,10 +73,10 @@ function makePng(w, h) {
 
   // ---- the limit on waiting pictures ----
   const waiting = [];
-  for (let i = 0; i < 5; i++) { r = await putPicture(makePng(16, 16), T(cat)); assert.strictEqual(r.status, 200, JSON.stringify(r)); waiting.push(r.image.id); }
-  assert.strictEqual((await putPicture(makePng(16, 16), T(cat))).status, 429, 'five waiting pictures at most');
+  for (let i = 0; i < 10; i++) { r = await putPicture(makePng(16, 16), T(cat)); assert.strictEqual(r.status, 200, JSON.stringify(r)); waiting.push(r.image.id); }
+  assert.strictEqual((await putPicture(makePng(16, 16), T(cat))).status, 429, 'ten waiting pictures at most');
   for (const w of waiting) assert.strictEqual((await call(`/posts/image/${w}`, { method: 'DELETE', token: T(cat) })).status, 200);
-  step('five pictures can wait for a post');
+  step('ten pictures can wait for a post');
 
   // ---- servers and shop items to attach ----
   const mk = async (name) => (await call('/servers', { method: 'POST', token: T(ann), body: { name } })).server;
@@ -94,12 +94,85 @@ function makePng(w, h) {
   assert.strictEqual(r.status, 200, JSON.stringify(r));
   const p1 = r.post;
   assert.deepStrictEqual([p1.text, p1.image, p1.width, p1.height, p1.likes, p1.liked, p1.comments, p1.mine, p1.hidden], ['Come play', pic.id, 1440, 720, 0, false, 0, true, false]);
+  assert.deepStrictEqual(p1.images, [{ id: pic.id, width: 1440, height: 720 }], 'the older single picture is a list of one');
   assert.strictEqual(p1.author.id, id(ann));
   assert.deepStrictEqual([p1.attach.kind, p1.attach.name, p1.attach.code, p1.attach.members, p1.attach.unavailable], ['server', 'Chess Club', store.db.servers[pubSrv.id].inviteCode, 2, undefined]);
   assert.strictEqual((await post(ann, { text: 'again', image: pic.id })).status, 400, 'a picture goes into one post');
   assert.strictEqual((await post(bob, { text: 'mine now', image: pic.id })).status, 400, 'and not into somebody else\'s');
   assert.strictEqual((await post(ann, { text: 'x', image: 'f'.repeat(32) })).status, 400, 'an id that was never uploaded');
   step('a post carries its picture and a live server card');
+
+  // ---- a post with several pictures ----
+  const many = [];
+  for (let i = 0; i < 10; i++) { r = await putPicture(makePng(40 + i, 30), T(bob)); assert.strictEqual(r.status, 200, JSON.stringify(r)); many.push(r.image); }
+  const ids = many.map((x) => x.id);
+  assert.strictEqual((await putPicture(makePng(8, 8), T(bob))).status, 429, 'ten are waiting, so no eleventh upload');
+  assert.strictEqual((await post(bob, { text: 'too many', images: [...ids, 'f'.repeat(32)] })).status, 400, 'eleven pictures in a post');
+  assert.strictEqual((await post(bob, { text: 'not yours', images: [ids[0], pic.id] })).status, 400, 'one of them is somebody else\'s');
+  assert.strictEqual((await post(bob, { text: 'never uploaded', images: [ids[0], 'f'.repeat(32)] })).status, 400);
+  assert.strictEqual((await post(bob, { text: 'bad', images: 'abc' })).status, 400, 'not a list');
+  assert.strictEqual((await post(bob, { text: 'bad', images: [{ $ne: 1 }] })).status, 400, 'not ids');
+  assert.ok(await store.getImage(ids[0]), 'a refused post leaves the pictures waiting');
+  const order = [ids[3], ids[0], ids[9], ids[1]];
+  r = await post(bob, { text: '', images: order, attach: null });
+  assert.strictEqual(r.status, 200, 'pictures alone are a post: ' + JSON.stringify(r));
+  const pMany = r.post;
+  assert.deepStrictEqual(pMany.images.map((x) => x.id), order, 'shown in the order they were sent');
+  assert.deepStrictEqual(pMany.images.map((x) => [x.width, x.height]), [[43, 30], [40, 30], [49, 30], [41, 30]]);
+  assert.deepStrictEqual([pMany.image, pMany.width, pMany.height], [ids[3], 43, 30], 'the first one is also in the older fields');
+  assert.strictEqual((await post(bob, { text: 'again', images: [ids[3]] })).status, 400, 'a used picture cannot go into another post');
+  assert.deepStrictEqual((await call(`/posts/${pMany.id}`, { token: T(cat) })).post.images.map((x) => x.id), order, 'and a reader gets the same list');
+  for (const i of order) assert.ok(referencedImages().has(i), 'every picture counts as used');
+  const spare = ids.filter((x) => !order.includes(x));
+  r = await post(bob, { text: 'six more', images: [...spare, spare[0]] }); // a repeated id counts once
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  assert.deepStrictEqual(r.post.images.map((x) => x.id), spare);
+  const pSix = r.post;
+  assert.strictEqual((await call('/posts/analytics?scope=mine', { token: T(bob) })).totals.pictures, 2, 'the analytics count posts with pictures');
+  assert.strictEqual((await call(`/posts/${pMany.id}`, { method: 'DELETE', token: T(bob) })).status, 200);
+  for (const i of order) assert.ok(!(await store.getImage(i)), 'every picture goes with its post');
+  assert.ok(await store.getImage(spare[0]), 'and only that post\'s pictures');
+  assert.strictEqual((await call(`/posts/${pSix.id}`, { method: 'DELETE', token: T(bob) })).status, 200);
+  for (const i of spare) assert.ok(!(await store.getImage(i)));
+  step('a post carries up to ten pictures, in order, and deleting it deletes them all');
+
+  // ---- a post with a song ----
+  const music = require('./music');
+  const apple = { tid: 111, title: 'Midnight City', artist: 'M83', art: 'https://is1-ssl.mzstatic.com/image/thumb/x/200x200bb.jpg', preview: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/v4/x/mzaf_1.plus.aac.p.m4a', link: 'https://music.apple.com/us/album/midnight-city/1?i=111' };
+  const realLookup = music.lookup;
+  let asked = [];
+  music.lookup = async (tid) => { asked.push(tid); if (tid === 999) throw new Error('offline'); return tid === 111 ? { ...apple } : null; }; // no network in the test
+  r = await post(ann, { text: '', song: { tid: 111 } });
+  assert.strictEqual(r.status, 200, 'a song alone is a post: ' + JSON.stringify(r));
+  const pSong = r.post;
+  assert.deepStrictEqual(pSong.song, { kind: 'track', tid: 111, title: 'Midnight City', artist: 'M83', art: apple.art, url: apple.preview, link: apple.link });
+  assert.deepStrictEqual(asked, [111], 'the server looked the song up itself');
+  r = await post(ann, { text: 'with a part', song: { tid: 111, start: 4, end: 20 }, images: [] });
+  assert.deepStrictEqual([r.status, r.post.song.start, r.post.song.end], [200, 4, 20], JSON.stringify(r));
+  const pPart = r.post;
+  r = await post(ann, { text: 'Look and listen', song: { tid: 111, title: 'Forged', preview: 'https://evil.example/a.m4a', art: 'https://evil.example/a.jpg' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  assert.deepStrictEqual([r.post.song.title, r.post.song.url, r.post.song.art], ['Midnight City', apple.preview, apple.art], 'only what Apple said is kept, never what the browser sent');
+  const pFake = r.post;
+  assert.strictEqual((await post(ann, { text: 'x', song: { tid: 222 } })).status, 404, 'no such song, or it has no preview');
+  assert.strictEqual((await post(ann, { text: 'x', song: { tid: 999 } })).status, 502, 'Apple could not be reached');
+  assert.strictEqual((await post(ann, { text: 'x', song: { tid: 'abc' } })).status, 400);
+  assert.strictEqual((await post(ann, { text: 'x', song: 'nope' })).status, 400);
+  assert.strictEqual((await post(ann, { text: 'x', song: { tid: 111, start: 4, end: 5 } })).status, 400, 'a part has to be at least 3 seconds');
+  asked = [];
+  assert.strictEqual((await post(ann, { text: 'x'.repeat(2001), song: { tid: 111 } })).status, 400);
+  assert.deepStrictEqual(asked, [], 'a post that is refused anyway does not ask Apple');
+  const withPic = await putPicture(makePng(20, 20), T(ann));
+  r = await post(ann, { text: 'both', images: [withPic.image.id], song: { tid: 111 } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  assert.deepStrictEqual([r.post.images.length, r.post.song.tid], [1, 111], 'a picture and a song in one post');
+  const pBoth = r.post;
+  r = await post(ann, { text: 'song fails', images: [(await putPicture(makePng(21, 21), T(ann))).image.id], song: { tid: 999 } });
+  assert.strictEqual(r.status, 502);
+  assert.strictEqual((await call(`/posts/${pBoth.id}`, { token: T(cat) })).post.song.title, 'Midnight City', 'and a reader gets the song too');
+  for (const x of [pSong, pPart, pFake, pBoth]) assert.strictEqual((await call(`/posts/${x.id}`, { method: 'DELETE', token: T(ann) })).status, 200);
+  music.lookup = realLookup;
+  step('a post can carry a song from Apple with its 30 second preview, looked up by the server from the track id');
 
   // ---- what can be attached ----
   assert.strictEqual((await post(ann, { text: 'x', attach: { kind: 'server', id: prvSrv.id } })).status, 400, 'private servers cannot');
@@ -225,6 +298,23 @@ function makePng(w, h) {
   assert.deepStrictEqual([r.status, r.comments], [200, 0], 'the post author removes a comment and the replies under it go too');
   assert.deepStrictEqual(store.db.posts[p1.id].comments, []);
   step('comments can be answered, edited by their writer, liked, and go with their replies');
+
+  // ---- views ----
+  const view = (pid, u) => call(`/posts/${pid}/view`, { method: 'POST', token: u ? T(u) : undefined });
+  assert.strictEqual((await view(p1.id, ann)).status, 200);
+  assert.strictEqual(store.db.posts[p1.id].views, undefined, 'the author looking at their own post is not a view');
+  assert.strictEqual((await view(p1.id, cat)).status, 200);
+  assert.strictEqual((await view(p1.id, cat)).status, 200);
+  assert.strictEqual(store.db.posts[p1.id].views, 1, 'the same person again straight away counts once');
+  assert.strictEqual((await view(p1.id, bob)).status, 200);
+  assert.deepStrictEqual([store.db.posts[p1.id].views, store.db.posts[p1.id].viewers], [2, [id(cat), id(bob)]], 'two views from two people');
+  assert.strictEqual((await view('nothing', cat)).status, 404, 'no such post');
+  assert.strictEqual((await view(p1.id)).status, 401, 'it needs a login');
+  r = await call('/posts/analytics?scope=mine', { token: T(ann) });
+  assert.deepStrictEqual([r.totals.views, r.totals.viewers], [2, 2], 'the analytics show the views and the people');
+  assert.strictEqual(r.daily[r.daily.length - 1].views, 2, 'on today\'s bar');
+  assert.strictEqual(r.topPosts.find((p) => p.id === p1.id).views, 2, 'and on the post');
+  step('a view is counted once per person, never for the author, and shows in the analytics');
 
   // ---- reports ----
   for (const u of [bob, cat, mod]) U(u).createdAt -= 2 * DAY; // only established accounts count toward hiding
