@@ -138,9 +138,9 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
 
   const nearLimit = text.length > MAX_TEXT * 0.8;
   return (
-    <section className="chat posts cmp-page">
+    <section className="chat posts pgl cmp-page">
       <header className="chat-head cmp-head">
-        <button type="button" className="icon-btn back-btn" title="Back" aria-label="Back to posts" onClick={back}><Icon name="back" size={22} /></button>
+        <button type="button" className="icon-btn pgl-back" title="Back" aria-label="Back to posts" onClick={back}><Icon name="back" size={22} /></button>
         <h3>New post</h3>
         <button type="button" className="btn primary cmp-post" disabled={!ready} onClick={submit}>Post</button>
       </header>

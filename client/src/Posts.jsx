@@ -8,7 +8,7 @@ import UploadBar from './UploadBar.jsx';
 import { startPost, uploading } from './postupload.js';
 import { FollowButton, PeopleModal, StatsRow, useProfile, withFollow } from './ProfileStats.jsx';
 import { nameOf } from './postfmt.js';
-import { useUserTheme, themePageStyle } from './profilethemes.js';
+import { useUserTheme } from './profilethemes.js';
 import './posts.css';
 import './reels.css';
 
@@ -160,9 +160,10 @@ function Profile({ id, me, post, onFullProfile, onPerson, onBack, onCompose }) {
   const { data, setData, error } = useProfile(id);
   const theme = useUserTheme(data && data.user);
   const [people, setPeople] = useState(null); // 'followers' | 'following'
-  // the whole page, header included, wears the person's profile theme; the name sits in the middle of the top bar, the way back to the feed in the bottom one
+  // black glass like the rest of Posts; the person's profile theme only tints the glow behind it. The name sits in the middle of the top bar, the way back to the feed in the bottom one
+  const glow = theme ? { '--pgl-a': theme.colors[0], '--pgl-b': theme.colors[theme.colors.length - 1] } : undefined;
   const page = (body) => (
-    <section className={'chat posts pf-page' + (theme ? ' pf-themed' + (theme.animated ? ' pt-anim' : '') : '')} style={theme ? themePageStyle(theme) : undefined}>
+    <section className="chat posts pgl pf-page" style={glow}>
       <header className="chat-head">
         <h3>{data ? nameOf(data.user) : ''}</h3>
       </header>

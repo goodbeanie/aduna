@@ -26,7 +26,6 @@
 .pp-card .pp-dots { display: flex; justify-content: center; flex-wrap: wrap; padding-top: 4px; }
 .pp-card .pp-dot { box-sizing: content-box; width: 7px; height: 7px; padding: 0; border: 5px solid transparent; border-radius: 50%; background: var(--line2); background-clip: padding-box; }
 .pp-card .pp-dot.on { background-color: var(--ink); }
-.posts.pf-themed .pp-strip { background: rgba(var(--pt-veil), .1); }
 @media (max-width: 720px) {
   .pp-card { width: calc(100% + 28px); margin: 0 -14px; }
   .pp-card .pp-strip { border-radius: 0; }
