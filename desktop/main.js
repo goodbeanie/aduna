@@ -23,6 +23,7 @@ let quitting = false;                 // false: the window's X only hides Aduna 
 const startHidden = process.argv.includes('--hidden'); // started by Windows at login: go straight to the tray
 const nativeToasts = new Map();       // fallback only: tag -> native Windows notification
 let theme = {};                       // latest colours from the page, forwarded to the title bar
+let statusLine = null;                // the posted status notice, shown in the middle of the title bar: { kind, text } or null
 let upd = { phase: 'idle' };          // update status shown in the server bar: idle | checking | none | downloading | ready | installing | error
 let zoom = null;                      // screen-share zoom (zoom.js), created with the screen-share handlers
 
@@ -40,6 +41,10 @@ function layout() {
 }
 function sendBarState() {
   if (alive(bar) && win && !win.isDestroyed()) bar.webContents.send('bar-state', { maximized: win.isMaximized(), focused: win.isFocused() });
+}
+function setStatusLine(next) {
+  statusLine = next;
+  if (alive(bar)) bar.webContents.send('bar-status', statusLine);
 }
 
 function createWindow() {
@@ -76,7 +81,7 @@ function createWindow() {
 
   bar.webContents.on('will-navigate', (e) => e.preventDefault());
   bar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  bar.webContents.on('did-finish-load', () => { bar.webContents.send('bar-theme', theme); sendBarState(); });
+  bar.webContents.on('did-finish-load', () => { bar.webContents.send('bar-theme', theme); sendBarState(); bar.webContents.send('bar-status', statusLine); });
   bar.webContents.loadFile(path.join(__dirname, 'titlebar.html'));
 
   const wc = page.webContents;
@@ -100,7 +105,7 @@ function createWindow() {
   wc.on('did-navigate', (_e, url, code) => {
     if (code >= 500 && url.startsWith(ORIGIN)) wc.loadFile(path.join(__dirname, 'offline.html'));
   });
-  wc.on('did-start-loading', () => { if (zoom) zoom.end(); }); // a reload ends any share, so the hotkey and the scroll listener must not outlive it
+  wc.on('did-start-loading', () => { if (zoom) zoom.end(); setStatusLine(null); }); // a reload ends any share, so the hotkey and the scroll listener must not outlive it; the page sends the notice again once it is back
   wc.on('did-finish-load', () => { pushUpd(); sendPresence(); });
   wc.loadURL(APP_URL);
 }
@@ -218,6 +223,12 @@ ipcMain.on('notify-dismiss', (e, tag) => {
   const id = clean(tag, 80);
   if (alive(toastWin)) sendToast('toast-remove', id);
   const t = nativeToasts.get(id); if (t) { try { t.close(); } catch { /* ignore */ } nativeToasts.delete(id); }
+});
+
+ipcMain.on('status-bar', (e, s) => {
+  if (!fromPage(e)) return;
+  const text = s && typeof s === 'object' ? clean(s.text, 400).trim() : '';
+  setStatusLine(text ? { kind: ['down', 'warn', 'good'].includes(s.kind) ? s.kind : 'warn', text } : null);
 });
 
 ipcMain.on('theme-vars', (e, vars) => {

@@ -13,6 +13,8 @@ if (location.protocol === 'https:') {
   contextBridge.exposeInMainWorld('adunaDesktop', {
     notify: (n) => ipcRenderer.send('notify', { title: String(n && n.title || ''), body: String(n && n.body || ''), tag: String(n && n.tag || ''), target: String(n && n.target || ''), kind: String(n && n.kind || ''), sticky: !!(n && n.sticky) }),
     dismiss: (tag) => ipcRenderer.send('notify-dismiss', String(tag || '')),
+    // The posted status notice, shown in the middle of the title bar: { kind: 'down' | 'warn' | 'good', text }, or null to clear it.
+    statusBar: (s) => ipcRenderer.send('status-bar', s && typeof s === 'object' ? { kind: String(s.kind || ''), text: String(s.text || '') } : null),
     onClick: (cb) => { onClick = typeof cb === 'function' ? cb : null; return () => { onClick = null; }; },
     isActive: () => active,
     // Screen sharing: the page draws its own picker from these two calls (see main.js setupScreenShare).

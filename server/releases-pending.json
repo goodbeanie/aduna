@@ -949,5 +949,27 @@
     "items": [
       { "title": "Home page text", "text": "The headline, the feature descriptions and the member goal on the Aduna home page are reworded in plainer language. Nothing about how Aduna works changed." }
     ]
+  },
+  {
+    "id": "2026.12.1",
+    "date": "2026-12-01",
+    "title": "Status notices reach your phone, and events last all month",
+    "desktop": "1.4.119",
+    "android": "2026.12.1.2236",
+    "items": [
+      { "title": "Status notices come as notifications", "text": "When we post a notice, like a server restart or Aduna being back, it now also goes to your devices as a notification. This works in the browser, the desktop app and the Android app, and it reaches devices that are signed out too." },
+      { "title": "Green notices", "text": "A notice can now be green, for good news like Aduna being back online. There is a new Back online template, and the bar on the home page and the connect page shows it in green." },
+      { "title": "Coloured notification cards", "text": "In the desktop and Android apps, a status notification has a red, yellow or green card to match its notice. This only shows after you install the new desktop or Android version." },
+      { "title": "Halloween and Christmas last the whole month", "text": "The Halloween themes and ringtone now run from 1 to 31 October, and the Christmas ones from 1 to 31 December. Before, each started two weeks ahead and ended a week after." }
+    ]
+  },
+  {
+    "id": "2026.12.1.2",
+    "date": "2026-12-01",
+    "title": "Status notices in the desktop title bar",
+    "desktop": "1.4.120",
+    "items": [
+      { "title": "Notice in the title bar", "text": "In the desktop app, a posted status notice now shows in the middle of the top bar, between the logo and the window buttons. It is red, yellow or green to match the notice, and the pill under the server bar no longer shows it." }
+    ]
   }
 ]
