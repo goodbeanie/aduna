@@ -993,5 +993,19 @@
       { "title": "New top and bottom bars", "text": "Following, Friends and Everyone sit in the middle of the top bar. The bottom bar has Back to Aduna, Search, New post, Analytics and your profile as icons. Both bars blur the post behind them and use white text and icons." },
       { "title": "New post and search", "text": "New post opens in its own window instead of sitting above the feed, and Search opens under the top bar." }
     ]
+  },
+  {
+    "id": "2026.12.1.5",
+    "date": "2026-12-01",
+    "title": "Pictures, songs and views on Posts",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Up to 10 pictures", "text": "A post can now have up to 10 pictures. In the new post window you can remove them or move them earlier and later. On a post they sit in a row you can step through." },
+      { "title": "Add a song", "text": "Press Music in a new post to search for a song and attach its 30 second preview. You can pick which part of it plays. The song stops when you scroll to the next post." },
+      { "title": "Views in analytics", "text": "The analytics page now shows views and viewers, with a chart of views per day. A view counts after someone has a post on screen for a second. Your own looks don’t count, and posts only have views from today on." },
+      { "title": "Colour behind a post", "text": "On a computer, the feed now glows beside each post in the main colour of its first picture." },
+      { "title": "Profiles in the person’s theme", "text": "A person’s page in Posts now uses their profile theme, header included." },
+      { "title": "Halloween and Christmas pictures removed", "text": "The cobwebs, spider, skull, sleigh, lights and the other little pictures in the corners of the window are gone. The Halloween and Christmas themes are colours only." }
+    ]
   }
 ]
