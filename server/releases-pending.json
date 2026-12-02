@@ -1007,5 +1007,16 @@
       { "title": "Profiles in the person’s theme", "text": "A person’s page in Posts now uses their profile theme, header included." },
       { "title": "Halloween and Christmas pictures removed", "text": "The cobwebs, spider, skull, sleigh, lights and the other little pictures in the corners of the window are gone. The Halloween and Christmas themes are colours only." }
     ]
+  },
+  {
+    "id": "2026.12.2",
+    "date": "2026-12-02",
+    "title": "For you on Posts",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "For you", "text": "Posts has a new For you tab. It puts new posts, popular posts and posts from people you follow or have liked first, skips posts you already saw, and mixes authors, pictures, songs and text." },
+      { "title": "New tabs", "text": "The tabs are now Everyone, For you and Following. Everyone is still newest first. The Friends tab is gone, and the feed opens on For you." },
+      { "title": "Links open in the feed", "text": "A link to a post opens the feed on that post, and the address changes to the post you scroll to. A profile page has its name in the top bar and a back button at the bottom." }
+    ]
   }
 ]

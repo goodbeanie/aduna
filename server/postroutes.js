@@ -136,12 +136,14 @@ function create(deps) {
     };
 
     app.get('/api/posts', ...gate, (req, res) => {
-      const scope = ['all', 'friends', 'following', 'user'].includes(req.query.scope) ? req.query.scope : 'all';
+      const scope = ['foryou', 'all', 'friends', 'following', 'user'].includes(req.query.scope) ? req.query.scope : 'all';
       const userId = typeof req.query.user === 'string' ? req.query.user : null;
       if (scope === 'user' && !(userId && db().users[userId])) return res.status(404).json({ error: 'Not found' });
       const page = posts.feed(db().posts, {
         viewerId: req.user.id, scope, userId, before: req.query.before, limit: Number(req.query.limit) || posts.LIMITS.page, match: searchOf(req.query.q),
-        friends: scope === 'friends' ? friendIds(req.user.id) : scope === 'following' ? new Set(follows.followingOf(db().follows, req.user.id)) : undefined, visible: visibleFor(req),
+        friends: scope === 'friends' || scope === 'foryou' ? friendIds(req.user.id) : scope === 'following' ? new Set(follows.followingOf(db().follows, req.user.id)) : undefined,
+        following: scope === 'foryou' ? new Set(follows.followingOf(db().follows, req.user.id)) : undefined,
+        visible: visibleFor(req),
       });
       const ctx = viewCtx(req.user.id);
       res.json({ posts: page.posts.map((p) => posts.view(p, ctx)), next: page.next });
