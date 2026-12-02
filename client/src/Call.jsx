@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Avatar, Icon } from './ui.jsx';
+import { Avatar, BetaTag, Icon } from './ui.jsx';
 import { emitAck } from './api.js';
 import { encryptFor, decryptFrom } from './crypto.js';
 import * as notify from './notify.js';
@@ -430,10 +430,12 @@ function CallAudio({ call }) {
   return <audio ref={ref} autoPlay muted={!!call.deafened} />;
 }
 
-export function StageBtn({ icon, title, onClick, off, on, disabled, hangup, size = 22 }) {
+export function StageBtn({ icon, title, onClick, off, on, disabled, hangup, beta, size = 22 }) {
+  const label = beta ? title + ' (beta)' : title;
   return (
-    <button className={'stage-btn' + (off ? ' off' : '') + (on ? ' on' : '') + (hangup ? ' hangup' : '')} title={title} aria-label={title} aria-pressed={off || on ? true : undefined} onClick={onClick} disabled={disabled}>
+    <button className={'stage-btn' + (off ? ' off' : '') + (on ? ' on' : '') + (hangup ? ' hangup' : '') + (beta ? ' has-beta' : '')} title={label} aria-label={label} aria-pressed={off || on ? true : undefined} onClick={onClick} disabled={disabled}>
       <Icon name={icon} size={size} style={hangup ? { transform: 'rotate(135deg)' } : undefined} />
+      {beta && <BetaTag />}
     </button>
   );
 }

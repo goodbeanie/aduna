@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ColorInput } from './Controls.jsx';
-import { Modal } from './ui.jsx';
+import { BetaTag, Modal } from './ui.jsx';
 import { THEMES, GRADIENT_THEMES, DEFAULT_CUSTOM, MAX_STOPS, customStops, applyTheme, loadTheme, previewColors } from './themes.js';
 import { PublishTheme } from './ThemeGallery.jsx';
 import { useLang } from './i18n.js';
@@ -54,7 +54,7 @@ export function AppearancePicker() {
       </div>
 
       {layoutAllowed && (<>
-        <label>Layout</label>
+        <label>Layout<BetaTag /></label>
         <LayoutSettings />
       </>)}
 

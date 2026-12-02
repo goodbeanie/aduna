@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Avatar, Banner, Icon } from './ui.jsx';
+import { Avatar, Banner, BetaTag, Icon } from './ui.jsx';
 import { toast } from './Dialogs.jsx';
 import PostCard from './PostCard.jsx';
 import PostCompose from './PostCompose.jsx';
@@ -261,6 +261,7 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
           <div className="rl-tabs" role="tablist" aria-label="Whose posts">
             {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className="rl-tab" onClick={() => setTab(id)}>{label}</button>)}
           </div>
+          <BetaTag />
         </header>
         <UploadBar done={(p) => setAdded(p)} />
         {searching && (

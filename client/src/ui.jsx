@@ -6,6 +6,11 @@ import { useUserTheme, themeCardStyle } from './profilethemes.js';
 // STATUS_LABEL[status] gives the word in the current language (a screen redraws on a language change, so it is always read fresh)
 export const STATUS_LABEL = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? t('st_' + k) : undefined) });
 
+// Marks a feature that is still being tested and may break.
+export function BetaTag() {
+  return <span className="beta-tag" title="Still being tested. Some things may not work yet.">BETA</span>;
+}
+
 // Shows the uploaded picture if there is one, otherwise the Aduna logo (avatarLogo) or the emoji / first letter on the avatar colour.
 // `avatarPreview` is a temporary object URL used by the profile editor before saving.
 // An animated picture (user.avatarAnim, a GIF) stays a still image until the pointer is over it, or `play` is set (a profile that is open).

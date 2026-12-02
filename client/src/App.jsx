@@ -4,7 +4,7 @@ import VerifyEmail from './VerifyEmail.jsx';
 import ResetPassword, { resetTokenFromLocation } from './ResetPassword.jsx';
 import Chat from './Chat.jsx';
 import Friends from './Friends.jsx';
-import { Avatar, BadgeIcons, Icon, ServerIcon, STATUS_LABEL } from './ui.jsx';
+import { Avatar, BadgeIcons, BetaTag, Icon, ServerIcon, STATUS_LABEL } from './ui.jsx';
 import { nameProps } from './namestyle.js';
 import { ContextMenuProvider, useContextMenu } from './ContextMenu.jsx';
 import { imageUrl } from './image.js';
@@ -1253,7 +1253,7 @@ function Main({ me, setMe, privKey, openServerId }) {
               </button>
               {hasFeature(me, 'social-posts') && (
                 <button data-item="posts" className={'chan' + (view.posts ? ' on' : '')} onClick={() => location.assign('/posts')}>
-                  <span className="hash"><Icon name="camera" size={18} /></span>Posts
+                  <span className="hash"><Icon name="camera" size={18} /></span>Posts<BetaTag />
                 </button>
               )}
               <button data-item="quests" className={'chan' + (view.quests ? ' on' : '')} onClick={() => { setView({ kind: 'dm', userId: null, quests: true }); setShowList(false); }}>

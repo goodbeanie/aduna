@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { acceleratorFrom, desktopZoom, keyLabel, keyFromCode, DEFAULT_KEY } from './sharezoom.js';
+import { BetaTag } from './ui.jsx';
 
 // Settings > Voice & Video > "Zoom while sharing": the shortcut that zooms the shared screen in on your cursor (Aduna desktop app only; it needs
 // the desktop app because only it can listen for a key while another program is in front, and know where the cursor is). Click the button, then
@@ -40,7 +41,7 @@ export function ShareZoomSettings() {
   const key = (info && info.key) || DEFAULT_KEY;
   return (
     <div className="zoom-settings">
-      <label>Zoom while sharing</label>
+      <label>Zoom while sharing<BetaTag /></label>
       <div className="dev-row">
         <button type="button" className={'btn' + (rec ? ' on' : '')} onClick={() => { setRec(!rec); setNote(''); }} disabled={busy} aria-pressed={rec}>
           {rec ? 'Press the new shortcut… (Esc to cancel)' : keyLabel(key)}
