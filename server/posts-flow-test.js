@@ -43,9 +43,13 @@ function makePng(w, h) {
   assert.strictEqual((await call('/posts', { method: 'POST', token: T(ann), body: { text: 'hi' } })).status, 404);
   assert.strictEqual((await putPicture(makePng(8, 8), T(ann))).status, 404);
   store.db.releases.rposts = { id: 'rposts', status: 'public', features: ['social-posts'], date: '2026-11-30', createdAt: 1 };
+  assert.strictEqual((await call('/posts', { token: T(ann) })).status, 404, 'published, but only moderators and up get in');
+  assert.strictEqual((await call('/posts', { method: 'POST', token: T(ann), body: { text: 'hi' } })).status, 404);
+  assert.deepStrictEqual(Object.keys((await call('/me', { token: T(ann) })).user.features || {}), [], 'and a normal account is not told about it');
+  for (const u of [ann, bob, cat]) U(u).moderator = true;
   assert.strictEqual((await call('/posts', { token: T(ann) })).status, 200);
   assert.strictEqual((await call('/posts')).status, 401, 'and it needs a login');
-  step('every route is a 404 until a published release lists social-posts');
+  step('every route is a 404 until a published release lists social-posts, and then only for moderators and up');
 
   // ---- pictures ----
   let r = await putPicture(makePng(1600, 800), T(ann));

@@ -242,12 +242,12 @@ const CREATOR_KEYS = new Set(String(process.env.CREATOR_EMAILS || '').split(',')
 const isCreatorEmail = (email) => !!email && CREATOR_KEYS.has(security.emailKey(email));
 const isCreator = (u) => !!u && !u.bot && u.emailVerified === true && isCreatorEmail(u.email);
 storagePlan.setLifetime(isCreator); // the Aduna creator accounts have Aduna Plus for good, with no payment and no end date
-// Feature gating (server/features.js): a registered feature is on for creator accounts only until a PUBLISHED release (/admin > Releases) lists it, then for everybody.
+// Feature gating (server/features.js): a registered feature is on for creator accounts only until a PUBLISHED release (/admin > Releases) lists it, then for everybody (a feature marked staff: only moderators and up).
 // Gate new work with featureOn('id', req.user) or app.get(path, auth, needFeature('id'), handler): for anyone it is not on for, the route answers a plain 404.
 const testOnly = (u) => (isCreator(u) ? featuresLib.testSet(db().releases, u.testRelease) : null); // a creator's test mode (/admin > Releases > Test): only that release's features
-const featureOn = (id, u) => featuresLib.enabled(db().releases, id, isCreator(u), testOnly(u));
+const featureOn = (id, u) => featuresLib.enabled(db().releases, id, isCreator(u), testOnly(u), false, canReview(u));
 const needFeature = (id) => (req, res, next) => (featureOn(id, req.user) ? next() : res.status(404).json({ error: 'Not found' }));
-const featuresFor = (u) => featuresLib.forUser(db().releases, isCreator(u), testOnly(u));
+const featuresFor = (u) => featuresLib.forUser(db().releases, isCreator(u), testOnly(u), false, canReview(u));
 // Switches (server/switches.js): a creator turns a part of Aduna off for everyone who is not an admin (/admin > Switches). Admins and creators are never closed out.
 // switchClosed('payments', u) says whether it is closed for that person; switchOpen('payments') is a route guard that answers a closed person with a 503
 // { code: 'feature_off' } and lets everyone else (and anyone not signed in: the route's own login check answers them) through.
