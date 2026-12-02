@@ -26,22 +26,7 @@
 .pst-note { text-align: center; margin: 16px 0; }
 .pst-more { display: flex; justify-content: center; padding: 4px 0 16px; }
 
-/* header, then the tabs under it */
-.posts .pst-bar { gap: 8px; }
 .pst-grow { flex: 1; }
-.posts .pst-searchbox { position: relative; flex: none; width: 240px; min-width: 0; }
-.posts .pst-search-ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-/* long selector on purpose: forms.css gives every input a radius with a high specificity, this has to beat it */
-.posts header.pst-bar .pst-searchbox input.pst-search[type=search] { width: 100%; min-width: 0; margin: 0; padding: 7px 12px 7px 34px; border-radius: var(--r-md, 8px); }
-.pst-hdr-extra { display: flex; align-items: center; gap: 4px; flex: none; }
-.pst-me-btn { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
-.pst-me-btn:hover { background: var(--hover); }
-.pst-tabbar { flex: none; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
-.pst-tabs { display: flex; gap: 22px; width: min(100%, 904px); margin: 0 auto; }
-.pst-tab { padding: 13px 2px 11px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 15px; }
-.pst-tab:hover { color: var(--text); }
-.pst-tab[aria-selected=true] { color: var(--head); font-weight: 600; border-bottom-color: var(--ink); }
-.pst-result { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 14px; }
 
 /* the post box */
 .pst-composer { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
@@ -139,22 +124,6 @@
   @keyframes pst-pulse { 50% { opacity: .55; } }
 }
 
-/* the panel beside the feed (wide screens only) */
-.pst-side { display: none; }
-.pst-me { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
-.pst-me-who { display: flex; align-items: center; gap: 12px; min-width: 0; text-align: left; color: var(--text); }
-.pst-me-who > span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-.pst-me-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--head); }
-.pst-side .pf-stats { margin-top: 0; gap: 6px 16px; }
-.pst-me-links { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px -8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.pst-link { display: inline-flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--text); text-align: left; font-size: 14px; }
-.pst-link:hover { background: var(--hover); }
-@media (min-width: 980px) {
-  .pst-layout.has-side { grid-template-columns: minmax(0, 600px) 280px; }
-  .pst-layout.has-side .pst-side { display: block; position: sticky; top: 0; }
-  .pst-hdr-extra { display: none; }
-}
-
 /* a person's page */
 .pf-head { border: 1px solid var(--line); border-radius: 12px; background: var(--field); overflow: hidden; }
 .pf-head .banner { height: 120px; }
@@ -182,17 +151,11 @@ button.pf-stat:hover span { color: var(--text); text-decoration: underline; }
   .posts .pst-body { padding: 0 0 24px; }
   .pst-layout { gap: 0; }
   .pst-col { gap: 0; }
-  .pst-col > .error, .pst-col > .pst-note, .pst-col > .pst-more, .pst-col > .pst-result { margin-left: 14px; margin-right: 14px; }
-  .pst-col > .pst-result { margin-top: 10px; }
+  .pst-col > .error, .pst-col > .pst-note, .pst-col > .pst-more { margin-left: 14px; margin-right: 14px; }
   .pst-col > .pst-composer { margin: 12px; }
   .pst-gone { padding: 32px 14px; }
   .an-wrap { padding: 12px 12px 0; }
   .pst-picker { grid-template-columns: 1fr; }
-
-  .pst-tabbar { padding: 0 14px; }
-  .pst-tabs { gap: 20px; }
-  .posts .pst-searchbox { flex: 1 1 90px; width: auto; min-width: 90px; max-width: 220px; }
-  .posts header.pst-bar .pst-searchbox input.pst-search[type=search] { font-size: 16px; }
 
   .pst-list { border-width: 1px 0; border-radius: 0; background: none; }
   .pst-card { gap: 8px; padding: 14px; }

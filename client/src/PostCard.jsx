@@ -224,10 +224,14 @@ function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
   );
 }
 
+const hueOf = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+
 // post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
 // unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, go(href) moves around inside the page.
-export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, go, startOpen = false }) {
+// reel draws the post full height, one to a screen, with the buttons down the side (the feed); without it the post is a card in a list (profiles, one post).
+export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, go, startOpen = false, reel = false }) {
   const [open, setOpen] = useState(startOpen);
+  const [capOpen, setCapOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -262,6 +266,70 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   }
 
   const href = '/posts/' + post.id;
+  const dialogs = (
+    <>
+      {reporting && <ReportModal kind="post" info={{ name: nameOf(post.author) }} path={`/posts/${post.id}/report`} onClose={() => setReporting(false)} />}
+      {sharing && <ShareSheet what="post" link={postLink(post.id)} text={`${nameOf(post.author)} on Aduna`} title={`${nameOf(post.author)} on Aduna`} message={postToken(post.id)} onClose={() => setSharing(false)} onShared={countShare} />}
+    </>
+  );
+
+  if (reel) {
+    const author = post.author || { id: 'gone', username: 'deleted', displayName: 'Deleted user', avatarColor: '#8c6b4f' };
+    const hue = hueOf(post.id);
+    const caption = post.text ? <PostText text={post.text} mentions={post.mentions} onTag={onTag} onUser={onUser} /> : null;
+    const longCaption = (post.text || '').length > 110 || (post.text || '').includes('\n');
+    const toggleCaption = (e) => { if (longCaption && !e.target.closest('button')) setCapOpen(!capOpen); };
+    return (
+      <article className="rl" aria-label={`Post by ${nameOf(post.author)}`}>
+        <div className="rl-frame">
+          <div className="rl-stage" onDoubleClick={() => { if (!post.liked) like(); }}>
+            {post.image ? (
+              <>
+                <img className="rl-bg" src={imageUrl(post.image)} alt="" aria-hidden="true" loading="lazy" />
+                <img className="rl-pic" src={imageUrl(post.image)} alt="" loading="lazy" draggable="false" />
+              </>
+            ) : (
+              <div className="rl-plain" style={{ background: `linear-gradient(160deg, hsl(${hue} 38% 26%), hsl(${(hue + 40) % 360} 42% 12%))` }}>
+                {caption && <p>{caption}</p>}
+              </div>
+            )}
+            {post.hidden && <div className="rl-hidden">Other people reported this post, so only you can see it until a moderator looks at it.</div>}
+            <div className="rl-info">
+              <div className="rl-who">
+                <button type="button" className="rl-author" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
+                  <Avatar user={author} size={34} /><b>{nameOf(post.author)}</b>
+                </button>
+                {!post.mine && post.author && !post.following && <button type="button" className="rl-follow" onClick={follow}>Follow</button>}
+                <a className="rl-when" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
+              </div>
+              {post.image && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
+              {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
+            </div>
+          </div>
+          <div className="rl-rail">
+            <button type="button" className={'rl-btn' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>
+              <Icon name="heart" size={28} style={post.liked ? { fill: 'currentColor' } : undefined} /><span className="pst-n">{compact(post.likes)}</span>
+            </button>
+            <button type="button" className={'rl-btn' + (open ? ' on' : '')} onClick={() => setOpen(!open)} aria-expanded={open} title="Comments" aria-label={`Comments, ${post.comments}`}>
+              <Icon name="message" size={28} /><span className="pst-n">{compact(post.comments)}</span>
+            </button>
+            <button type="button" className="rl-btn" onClick={share} title="Share" aria-label={`Share, ${post.shares || 0} shares`}>
+              <Icon name="send" size={28} /><span className="pst-n">{compact(post.shares || 0)}</span>
+            </button>
+            <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
+          </div>
+          {open && (
+            <div className="rl-sheet" role="dialog" aria-label="Comments">
+              <div className="rl-sheet-head"><b>Comments</b><button type="button" className="icon-btn" title="Close comments" aria-label="Close comments" onClick={() => setOpen(false)}><Icon name="close" size={18} /></button></div>
+              <Comments post={post} onCount={(n) => onChange({ ...post, comments: n })} onUser={onUser} />
+            </div>
+          )}
+        </div>
+        {dialogs}
+      </article>
+    );
+  }
+
   return (
     <article className="pst-card">
       <header className="pst-head">
@@ -289,8 +357,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
         <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
       </footer>
       {open && <Comments post={post} onCount={(n) => onChange({ ...post, comments: n })} onUser={onUser} />}
-      {reporting && <ReportModal kind="post" info={{ name: nameOf(post.author) }} path={`/posts/${post.id}/report`} onClose={() => setReporting(false)} />}
-      {sharing && <ShareSheet what="post" link={postLink(post.id)} text={`${nameOf(post.author)} on Aduna`} title={`${nameOf(post.author)} on Aduna`} message={postToken(post.id)} onClose={() => setSharing(false)} onShared={countShare} />}
+      {dialogs}
     </article>
   );
 }

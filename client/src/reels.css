@@ -1,0 +1,97 @@
+/* The Posts feed as reels (Posts.jsx: Feed with `reels`, PostCard.jsx: `reel`): one post to a screen, a glass bar on top and one at the bottom,
+   white text and icons on both. Everything is under .posts.reels so the profile and single-post views keep the normal look. */
+.chat.posts.reels {
+  --rl-top: 56px;
+  --rl-bot: 60px;
+  --rl-safe-b: env(safe-area-inset-bottom, 0px);
+  --rl-safe-t: env(safe-area-inset-top, 0px);
+  position: relative; overflow: hidden; background: #000; color: #fff; border-color: transparent;
+}
+.posts.reels .rl-body { position: absolute; inset: 0; }
+
+/* the scrolling column: each post snaps to the top */
+.posts.reels .rl-scroll { position: absolute; inset: 0; container-type: size; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; }
+.posts.reels .rl-scroll::-webkit-scrollbar { display: none; }
+.posts.reels .rl { position: relative; height: 100%; height: 100cqh; display: flex; justify-content: center; scroll-snap-align: start; scroll-snap-stop: always; }
+.posts.reels .rl-frame { position: relative; flex: none; height: 100%; height: 100cqh; width: 100%; width: min(100cqw, 100cqh * 9 / 16); }
+.posts.reels .rl-stage { position: absolute; inset: 0; overflow: hidden; background: #111; }
+.posts.reels .rl-stage::after { content: ''; position: absolute; inset: auto 0 0 0; height: 55%; background: linear-gradient(to top, rgba(0, 0, 0, .74), rgba(0, 0, 0, 0)); pointer-events: none; }
+.posts.reels .rl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.55); transform: scale(1.15); }
+.posts.reels .rl-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.posts.reels .rl-plain { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(var(--rl-top) + var(--rl-safe-t) + 24px) 28px calc(var(--rl-bot) + var(--rl-safe-b) + 90px); text-align: center; }
+.posts.reels .rl-plain p { margin: 0; max-height: 100%; overflow: hidden; color: #fff; font-size: clamp(20px, 4.4cqw, 28px); font-weight: 600; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.posts.reels .rl-plain .pst-tag, .posts.reels .rl-cap .pst-tag { color: #fff; font-weight: 700; }
+.posts.reels .rl-hidden { position: absolute; z-index: 3; top: calc(var(--rl-top) + var(--rl-safe-t) + 10px); left: 12px; right: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 13px; line-height: 1.4; }
+
+/* who posted it, and the caption, over the bottom of the picture */
+.posts.reels .rl-info { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 70px calc(var(--rl-bot) + var(--rl-safe-b) + 14px) 14px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
+.posts.reels .rl-who { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.posts.reels .rl-author { display: flex; align-items: center; gap: 8px; min-width: 0; color: #fff; }
+.posts.reels .rl-author b { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: #fff; }
+.posts.reels .rl-follow { padding: 3px 11px; border: 1px solid rgba(255, 255, 255, .78); border-radius: 8px; background: rgba(255, 255, 255, .08); color: #fff; font-size: 13px; font-weight: 600; text-shadow: none; }
+.posts.reels .rl-follow:hover { background: rgba(255, 255, 255, .2); }
+.posts.reels .rl-when { color: rgba(255, 255, 255, .85); font-size: 12px; text-decoration: none; }
+.posts.reels .rl-when:hover { text-decoration: underline; }
+.posts.reels .rl-cap { margin: 0; color: #fff; font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.posts.reels .rl-cap.long { cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.posts.reels .rl-cap.long.open { display: block; max-height: 38cqh; overflow-y: auto; }
+.posts.reels .rl-attach { max-width: 340px; text-shadow: none; }
+
+/* like, comment, share and the "…" menu down the right side */
+.posts.reels .rl-rail { position: absolute; z-index: 3; right: 8px; bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 16px); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.posts.reels .rl-btn { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 48px; padding: 6px 4px; border-radius: 12px; color: #fff; font-size: 12px; font-weight: 600; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
+.posts.reels .rl-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .14); }
+.posts.reels .rl-btn[aria-pressed=true] { color: #ff4d6d; }
+.posts.reels .rl-rail .pst-act { justify-content: center; min-width: 48px; min-height: 44px; color: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
+.posts.reels .rl-rail .pst-act:hover:not(:disabled), .posts.reels .rl-rail .pst-act.on { background: rgba(255, 255, 255, .14); color: #fff; }
+
+/* comments slide up inside the frame, above the bottom bar's height */
+.posts.reels .rl-sheet { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; max-height: 72%; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px calc(var(--rl-bot) + var(--rl-safe-b) + 12px); border-radius: 18px 18px 0 0; background: var(--raised, #1c1c1f); color: var(--text); box-shadow: 0 -8px 32px rgba(0, 0, 0, .4); }
+.posts.reels .rl-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--head, var(--text)); }
+
+/* loading, the end of the list, nothing here, an error */
+.posts.reels .rl-state { position: absolute; inset: 0; display: grid; place-items: center; }
+.posts.reels .rl-spin { width: 32px; height: 32px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .25); border-top-color: #fff; }
+.posts.reels .rl-end { display: grid; place-items: center; height: 40%; height: 40cqh; padding-bottom: var(--rl-bot); scroll-snap-align: end; color: rgba(255, 255, 255, .75); }
+.posts.reels .rl-body > .pst-empty { position: absolute; inset: 0; justify-content: center; padding-top: calc(var(--rl-top) + var(--rl-safe-t)); padding-bottom: calc(var(--rl-bot) + var(--rl-safe-b)); color: #fff; }
+.posts.reels .pst-empty h4 { color: #fff; }
+.posts.reels .pst-empty p { color: rgba(255, 255, 255, .78); }
+.posts.reels .pst-empty-ic { background: rgba(255, 255, 255, .14); color: #fff; }
+.posts.reels .rl-body > .error { position: absolute; z-index: 2; top: calc(var(--rl-top) + var(--rl-safe-t) + 12px); left: 12px; right: 12px; margin: 0 auto; max-width: 420px; }
+@media (prefers-reduced-motion: no-preference) {
+  .posts.reels .rl-spin { animation: rl-spin .8s linear infinite; }
+  @keyframes rl-spin { to { transform: rotate(360deg); } }
+}
+
+/* the top and bottom bars: the picture shows through, blurred, behind white text and icons */
+.posts.reels .rl-top, .posts.reels .rl-bottom { position: absolute; left: 0; right: 0; z-index: 20; background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); color: #fff; }
+.posts.reels .rl-top { top: 0; display: flex; align-items: center; justify-content: center; height: calc(var(--rl-top) + var(--rl-safe-t)); padding-top: var(--rl-safe-t); border-bottom: 1px solid rgba(255, 255, 255, .14); }
+.posts.reels .rl-tabs { display: flex; gap: 26px; }
+.posts.reels .rl-tab { padding: 8px 2px 6px; border-bottom: 2px solid transparent; color: #fff; opacity: .72; font-size: 16px; font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.posts.reels .rl-tab:hover { opacity: 1; }
+.posts.reels .rl-tab[aria-selected=true] { opacity: 1; border-bottom-color: #fff; }
+.posts.reels .rl-bottom { bottom: 0; display: flex; align-items: center; height: calc(var(--rl-bot) + var(--rl-safe-b)); padding-bottom: var(--rl-safe-b); border-top: 1px solid rgba(255, 255, 255, .14); }
+.posts.reels .rl-bottom-in { display: flex; align-items: center; justify-content: space-around; width: 100%; max-width: 520px; margin: 0 auto; padding: 0 8px; }
+.posts.reels .rl-ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #fff; background: transparent; }
+.posts.reels .rl-ico:hover, .posts.reels .rl-ico[aria-pressed=true] { background: rgba(255, 255, 255, .18); }
+.posts.reels .rl-new { width: 52px; height: 36px; border: 2px solid #fff; border-radius: 12px; }
+.posts.reels .rl-me .avatar-wrap { border-radius: 26%; outline: 2px solid #fff; outline-offset: 1px; }
+.posts.reels .rl-tab:focus-visible, .posts.reels .rl-ico:focus-visible, .posts.reels .rl-btn:focus-visible, .posts.reels .rl-follow:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* search: a glass pill under the top bar */
+.posts.reels .rl-search { position: absolute; z-index: 19; top: calc(var(--rl-top) + var(--rl-safe-t) + 10px); left: 12px; right: 12px; max-width: 420px; height: 44px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; background: rgba(0, 0, 0, .42); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); color: #fff; }
+.posts.reels .rl-search .icon { flex: none; }
+/* long selector on purpose: forms.css gives every input a radius and a background with a high specificity */
+.chat.posts.reels .rl-search input.rl-search-input[type=search] { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; color: #fff; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.chat.posts.reels .rl-search input.rl-search-input::placeholder { color: rgba(255, 255, 255, .72); }
+.chat.posts.reels .rl-search input.rl-search-input::-webkit-search-cancel-button { display: none; }
+
+/* a dialog opened from the feed (the new post box) keeps its own colours */
+.posts.reels .modal { color: var(--text); }
+
+/* wider than a phone: the frame is a centred 9:16 column and the buttons sit just outside it, on the right */
+@media (min-width: 760px) {
+  .posts.reels .rl-frame { width: calc(100% - 160px); width: min(100cqw - 160px, 100cqh * 9 / 16); }
+  .posts.reels .rl-rail { right: auto; left: calc(100% + 12px); }
+  .posts.reels .rl-info { padding-right: 14px; }
+}
