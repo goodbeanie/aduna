@@ -508,7 +508,7 @@ export function VoicePanel({ channel, server, voice, users, me, onBack, headerEx
           {here ? (
             <>
               <div className="stage-pill">
-                {canShare && <StageBtn icon="screen" title={state.sharing ? 'Stop sharing' : 'Share screen'} on={state.sharing} onClick={actions.toggleShare} disabled={state.connecting} />}
+                {canShare && <StageBtn icon="screen" beta title={state.sharing ? 'Stop sharing' : 'Share screen'} on={state.sharing} onClick={actions.toggleShare} disabled={state.connecting} />}
                 <StageBtn icon={state.muted ? 'micoff' : 'mic'} title={state.muted ? 'Unmute' : 'Mute'} off={state.muted} onClick={actions.toggleMute} />
                 <StageBtn icon={state.deafened ? 'headphonesoff' : 'headphones'} title={state.deafened ? 'Undeafen' : 'Deafen'} off={state.deafened} onClick={actions.toggleDeafen} />
               </div>

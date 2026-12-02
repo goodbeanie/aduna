@@ -95,6 +95,7 @@
 .posts.reels .rl-top, .posts.reels .rl-bottom { position: absolute; left: 0; right: 0; z-index: 20; background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); color: #fff; }
 .posts.reels .rl-top { top: 0; display: flex; align-items: center; justify-content: center; height: calc(var(--rl-top) + var(--rl-safe-t)); padding-top: var(--rl-safe-t); border-bottom: 1px solid rgba(255, 255, 255, .14); }
 .posts.reels .rl-tabs { display: flex; gap: 26px; }
+.posts.reels .rl-top .beta-tag { margin-left: 12px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 .posts.reels .rl-tab { padding: 8px 2px 6px; border-bottom: 2px solid transparent; color: #fff; opacity: .72; font-size: 16px; font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 .posts.reels .rl-tab:hover { opacity: 1; }
 .posts.reels .rl-tab[aria-selected=true] { opacity: 1; border-bottom-color: #fff; }
