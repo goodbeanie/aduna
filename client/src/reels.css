@@ -43,7 +43,7 @@
 .posts.reels .rl-info { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 70px calc(var(--rl-bot) + var(--rl-safe-b) + 14px) 14px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
 /* the empty parts of this area let a swipe through to the pictures under it (a post with several), only the text and buttons take taps */
 .posts.reels .rl-info { align-items: flex-start; pointer-events: none; }
-.posts.reels .rl-who, .posts.reels .rl-cap, .posts.reels .rl-attach, .posts.reels .rl-song { pointer-events: auto; }
+.posts.reels .rl-who, .posts.reels .rl-cap, .posts.reels .rl-attach { pointer-events: auto; }
 .posts.reels .rl-who { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .posts.reels .rl-author { display: flex; align-items: center; gap: 8px; min-width: 0; color: #fff; }
 .posts.reels .rl-author b { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: #fff; }
@@ -55,15 +55,15 @@
 .posts.reels .rl-cap.long { cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .posts.reels .rl-cap.long.open { display: block; max-height: 38cqh; overflow-y: auto; }
 .posts.reels .rl-attach { max-width: 340px; text-shadow: none; }
-/* a song on a post: a frosted pill over the picture, so it reads on any photo; the profile-card colours (var(--field)) would be see-through here */
-.posts.reels .rl-song { width: 100%; max-width: 340px; text-shadow: none; }
-.posts.reels .rl-song .psong { padding: 6px 8px; border-color: rgba(255, 255, 255, .28); background: rgba(0, 0, 0, .46); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; }
-.posts.reels .rl-song .psong-title { font-size: 13px; color: #fff; }
-.posts.reels .rl-song .psong-artist { color: rgba(255, 255, 255, .75); }
-.posts.reels .rl-song .psong-btn { width: 32px; height: 32px; border-color: rgba(255, 255, 255, .4); background: rgba(255, 255, 255, .14); color: #fff; }
-.posts.reels .rl-song .psong-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .28); }
-.posts.reels .rl-song .psong-bar { background: rgba(255, 255, 255, .28); }
-.posts.reels .rl-song .psong-bar i { background: #fff; }
+/* a song on a post (ReelSong.jsx): its name over the picture, the cover in the bottom right corner and the mute button in the top right; the side buttons move up above the cover */
+.posts.reels .rl-songline { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.posts.reels .rl-cover { position: absolute; z-index: 3; right: 12px; bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 14px); display: grid; place-items: center; width: 52px; height: 52px; padding: 0; overflow: hidden; border: 2px solid rgba(255, 255, 255, .85); border-radius: 12px; background: rgba(0, 0, 0, .5); color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
+.posts.reels .rl-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.posts.reels .rl-cover.on { box-shadow: 0 0 0 3px rgba(255, 255, 255, .28), 0 2px 10px rgba(0, 0, 0, .5); }
+.posts.reels .rl-mute { position: absolute; z-index: 3; top: calc(var(--rl-top) + var(--rl-safe-t) + 10px); right: 12px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid rgba(255, 255, 255, .3); border-radius: 50%; background: rgba(0, 0, 0, .46); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; }
+.posts.reels .rl-mute:hover:not(:disabled) { background: rgba(0, 0, 0, .66); }
+.posts.reels .rl.has-song .rl-rail { bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 82px); }
+.posts.reels .rl-cover:disabled, .posts.reels .rl-mute:disabled { opacity: .6; }
 
 /* like, comment, share and the "…" menu down the right side */
 .posts.reels .rl-rail { position: absolute; z-index: 3; right: 8px; bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 16px); display: flex; flex-direction: column; align-items: center; gap: 8px; }
