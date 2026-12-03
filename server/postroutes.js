@@ -119,7 +119,7 @@ function create(deps) {
       res.json({ ok: true });
     }));
 
-    // ?q= searches the text of the posts and the name of whoever wrote them. "#tag" finds that hashtag exactly, "@name" the posts that tag or are by that person.
+    // ?q= searches the text of the posts, their tags and the name of whoever wrote them. "#tag" finds that hashtag exactly, "@name" the posts that tag or are by that person.
     const searchOf = (q) => {
       const s = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 60) : '';
       if (!s) return null;
@@ -130,6 +130,7 @@ function create(deps) {
       }
       return (p) => {
         if (String(p.text || '').toLowerCase().includes(s)) return true;
+        if (posts.tagsOf(p).some((t) => t.includes(s))) return true;
         const a = db().users[p.authorId];
         return !!a && [a.username, a.displayName].some((n) => typeof n === 'string' && n.toLowerCase().includes(s));
       };

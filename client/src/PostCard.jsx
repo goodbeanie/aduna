@@ -10,7 +10,8 @@ import ShareSheet from './ShareSheet.jsx';
 import { postToken } from './PostShare.jsx';
 import { PicArrows, PicStrip, picsOf, usePics } from './PostPics.jsx';
 import './posttags.css';
-import ProfileSong from './ProfileSong.jsx';
+import ProfileSong, { songUrl } from './ProfileSong.jsx';
+import ReelSong from './ReelSong.jsx';
 import { usePostColor } from './postcolor.js';
 
 // One post, as drawn on the Posts page (Posts.jsx): the author, the text, the picture, an attached server or shop item, and the action bar
@@ -314,9 +315,10 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     const hue = hueOf(post.id);
     const caption = post.text ? <PostText text={post.text} mentions={post.mentions} onTag={onTag} onUser={onUser} /> : null;
     const longCaption = (post.text || '').length > 110 || (post.text || '').includes('\n');
+    const songSrc = post.song ? songUrl(post.song) : '';
     const toggleCaption = (e) => { if (longCaption && !e.target.closest('button')) setCapOpen(!capOpen); };
     return (
-      <article className="rl" ref={viewRef} data-post={post.id} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
+      <article className={'rl' + (songSrc ? ' has-song' : '')} ref={viewRef} data-post={post.id} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
         <div className={'rl-glow' + (glow ? ' on' : '')} aria-hidden="true" />
         <div className="rl-frame">
           <div className="rl-stage" onDoubleClick={() => { if (!post.liked) like(); }}>
@@ -333,6 +335,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
               </div>
             )}
             {post.hidden && <div className="rl-hidden">Other people reported this post, so only you can see it until a moderator looks at it.</div>}
+            {songSrc && <ReelSong song={post.song} />}
             <div className="rl-info">
               <div className="rl-who">
                 <button type="button" className="rl-author" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
@@ -343,7 +346,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
               </div>
               {pics.length > 0 && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
               {tags.length > 0 && <div className="rl-tags">{tags.map((t) => <button key={t} type="button" className="rl-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
-              {post.song && <div className="rl-song"><ProfileSong song={post.song} heading={false} links={false} /></div>}
+              {songSrc && <p className="rl-songline"><Icon name="music" size={13} className="inline-icon" /> {(post.song.title || 'Song').slice(0, 60)}{post.song.artist ? ` · ${post.song.artist}` : ''}</p>}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
             </div>
           </div>
