@@ -93,6 +93,8 @@ h2{font-weight:400;font-size:clamp(36px,5vw,64px);line-height:1.08;letter-spacin
 /* angled boards with small examples of features: three in the hero, two under the "What's inside" heading, one on each side of the closing line. landing.js sets --mx and --my (-1 to 1, from the mouse) on each .stage,
    and each board moves a few pixels by its own depth (--p). They follow the theme through the --d-* colours. */
 html{overflow-x:clip}
+.stage::before{content:"";position:absolute;inset:-6% -10%;pointer-events:none;
+  background:radial-gradient(closest-side at 28% 22%,color-mix(in srgb,var(--accent) 34%,transparent),transparent),radial-gradient(closest-side at 78% 55%,color-mix(in srgb,var(--accent) 24%,transparent),transparent),radial-gradient(closest-side at 35% 88%,color-mix(in srgb,var(--accent) 20%,transparent),transparent)}
 .stage{--sc:1;--w:520px;--h:740px;position:relative;height:calc(var(--h)*var(--sc));perspective:1300px;pointer-events:none}
 .deck{position:absolute;left:50%;top:0;width:var(--w);height:var(--h);margin-left:calc(var(--w)/-2);transform-origin:50% 0;scale:var(--sc);transform-style:preserve-3d;
   transform:rotateX(calc(6deg + var(--my,0)*-2deg)) rotateY(calc(var(--ry,-14deg) + var(--mx,0)*2.5deg))}
@@ -115,6 +117,11 @@ html{overflow-x:clip}
 .board h3 em{font-style:normal;font-size:11px;letter-spacing:.06em;border:1px solid var(--accent);border-radius:6px;padding:1px 6px}
 .board p{margin:0}
 .board{text-align:left}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) and (background:color-mix(in srgb,red,blue)){
+  .board{background:linear-gradient(145deg,color-mix(in srgb,var(--d-text) 15%,transparent),color-mix(in srgb,var(--d-text) 3%,transparent)),color-mix(in srgb,var(--d-bg) 38%,transparent);
+    border-color:color-mix(in srgb,var(--d-text) 22%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);
+    box-shadow:0 22px 44px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
+}
 .board .msg{display:flex;gap:9px;margin-top:9px}
 .board .msg b{font-weight:400}
 .board .msg p{color:var(--d-muted)}
