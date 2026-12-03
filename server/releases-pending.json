@@ -1051,5 +1051,16 @@
       { "title": "Webhooks can post in announcements channels", "text": "A webhook can now point at an announcements channel as well as a text channel. You need the permission to post announcements to set it up. Its messages show like any other message and do not send a phone alert to the whole server." },
       { "title": "BETA tags", "text": "Posts, screen share in voice channels, zoom while sharing and the layout editor now carry a BETA tag, since they are still being tested and may break." }
     ]
+  },
+  {
+    "id": "2026.12.2.5",
+    "date": "2026-12-02",
+    "title": "Search tags without #, songs play on their own",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Search finds tags without the #", "text": "In Posts, typing a word like summer now finds posts tagged #summer, as well as posts that mention it. Typing #summer still finds that exact tag." },
+      { "title": "Songs play by themselves", "text": "In the Posts feed, a post's song starts when the post is on screen and stops when you scroll on. The cover is in the bottom right corner, and you can tap it to pause or play." },
+      { "title": "Mute button", "text": "A speaker button in the top right mutes or unmutes the song. It stays that way as you scroll. If your browser blocks sound at first, the song plays muted until you press the speaker." }
+    ]
   }
 ]
