@@ -11,7 +11,7 @@ import { postToken } from './PostShare.jsx';
 import { PicArrows, PicStrip, picsOf, usePics } from './PostPics.jsx';
 import './posttags.css';
 import ProfileSong, { songUrl } from './ProfileSong.jsx';
-import ReelSong from './ReelSong.jsx';
+import ReelSong, { SongLine } from './ReelSong.jsx';
 import { usePostColor } from './postcolor.js';
 
 // One post, as drawn on the Posts page (Posts.jsx): the author, the text, the picture, an attached server or shop item, and the action bar
@@ -346,7 +346,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
               </div>
               {pics.length > 0 && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
               {tags.length > 0 && <div className="rl-tags">{tags.map((t) => <button key={t} type="button" className="rl-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
-              {songSrc && <p className="rl-songline"><Icon name="music" size={13} className="inline-icon" /> {(post.song.title || 'Song').slice(0, 60)}{post.song.artist ? ` · ${post.song.artist}` : ''}</p>}
+              {songSrc && <SongLine song={post.song} />}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
             </div>
           </div>

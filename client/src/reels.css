@@ -56,7 +56,15 @@
 .posts.reels .rl-cap.long.open { display: block; max-height: 38cqh; overflow-y: auto; }
 .posts.reels .rl-attach { max-width: 340px; text-shadow: none; }
 /* a song on a post (ReelSong.jsx): its name over the picture, the cover in the bottom right corner and the mute button in the top right; the side buttons move up above the cover */
-.posts.reels .rl-songline { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.posts.reels .rl-songline { display: flex; align-items: center; gap: 5px; margin: 0; max-width: 100%; font-size: 13px; }
+.posts.reels .rl-songline svg { flex: none; }
+.posts.reels .rl-songbox { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.posts.reels .rl.has-song .rl-info { padding-right: 84px; }
+@media (prefers-reduced-motion: no-preference) {
+  .posts.reels .rl-songtext { display: inline-block; }
+  .posts.reels .rl-songbox.slide .rl-songtext { animation: rl-slide var(--dur) ease-in-out infinite alternate; }
+  @keyframes rl-slide { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--shift)); } }
+}
 .posts.reels .rl-cover { position: absolute; z-index: 3; right: 12px; bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 14px); display: grid; place-items: center; width: 52px; height: 52px; padding: 0; overflow: hidden; border: 2px solid rgba(255, 255, 255, .85); border-radius: 12px; background: rgba(0, 0, 0, .5); color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
 .posts.reels .rl-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .posts.reels .rl-cover.on { box-shadow: 0 0 0 3px rgba(255, 255, 255, .28), 0 2px 10px rgba(0, 0, 0, .5); }

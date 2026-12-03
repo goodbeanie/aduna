@@ -11,6 +11,34 @@ const listeners = new Set();
 function setFeedMuted(v) { feedMuted = v; listeners.forEach((f) => f(v)); }
 let nowPlaying = null;
 
+// The name of the song and its artist under the caption. A name that is too long for the space slides from side to side so all of it can be read.
+export function SongLine({ song }) {
+  const box = useRef(null);
+  const text = useRef(null);
+  const [shift, setShift] = useState(0);
+  const label = (song.title || 'Song').slice(0, 60) + (song.artist ? ` · ${song.artist}` : '');
+
+  useEffect(() => {
+    const b = box.current, t = text.current;
+    if (!b || !t) return undefined;
+    const measure = () => { const over = t.scrollWidth - b.clientWidth; setShift(over > 1 ? Math.ceil(over) : 0); };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [label]);
+
+  return (
+    <p className="rl-songline">
+      <Icon name="music" size={13} />
+      <span ref={box} className={'rl-songbox' + (shift ? ' slide' : '')} style={shift ? { '--shift': `-${shift}px`, '--dur': `${Math.round(4 + shift / 25)}s` } : undefined}>
+        <span ref={text} className="rl-songtext">{label}</span>
+      </span>
+    </p>
+  );
+}
+
 export default function ReelSong({ song }) {
   const audio = useRef(null);
   const box = useRef(null);
