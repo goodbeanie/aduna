@@ -66,7 +66,7 @@ h2{font-weight:400;font-size:clamp(36px,5vw,64px);line-height:1.08;letter-spacin
 .sw{cursor:pointer;font-family:inherit;position:relative;display:block;width:30px;height:30px;padding:0;border-radius:50%;border:2px solid var(--line);font-size:0;line-height:0}
 .sw::after{content:"";position:absolute;inset:7px;border-radius:50%;background:currentColor}
 @media(pointer:coarse){.sw{width:38px;height:38px}.sw::after{inset:10px}}
-.final{text-align:center;padding:40px 0 56px}
+.final{position:relative;text-align:center;padding:40px 0 56px}
 .final .logo-ic{margin:0 auto}
 .final h2{font-size:clamp(44px,7vw,92px);margin:18px 0 28px}
 @media(max-width:900px){.two{grid-template-columns:1fr;gap:28px}.two>div:first-child{position:static}.split{grid-template-columns:1fr}nav .links a.t{display:none}}
@@ -90,21 +90,31 @@ h2{font-weight:400;font-size:clamp(36px,5vw,64px);line-height:1.08;letter-spacin
 .is21{background:#f6f0e4 !important;color:#6f5233 !important}
 .is22{background:#070707 !important;color:#e3d0a8 !important;border-color:#3a352a !important}
 
-/* angled boards on the hero's right side: three small examples of features, spread down a tall column. landing.js sets --mx and --my (-1 to 1, from the mouse) on .stage,
+/* angled boards with small examples of features: three in the hero, two under the "What's inside" heading, one on each side of the closing line. landing.js sets --mx and --my (-1 to 1, from the mouse) on each .stage,
    and each board moves a few pixels by its own depth (--p). They follow the theme through the --d-* colours. */
-.stage{--sc:1;position:relative;height:calc(740px*var(--sc));perspective:1300px;overflow:hidden}
-.deck{position:absolute;left:50%;top:0;width:520px;height:740px;margin-left:-260px;transform-origin:50% 0;scale:var(--sc);transform-style:preserve-3d;
-  transform:rotateX(calc(6deg + var(--my,0)*-2deg)) rotateY(calc(-14deg + var(--mx,0)*2.5deg))}
+html{overflow-x:clip}
+.stage{--sc:1;--w:520px;--h:740px;position:relative;height:calc(var(--h)*var(--sc));perspective:1300px;pointer-events:none}
+.deck{position:absolute;left:50%;top:0;width:var(--w);height:var(--h);margin-left:calc(var(--w)/-2);transform-origin:50% 0;scale:var(--sc);transform-style:preserve-3d;
+  transform:rotateX(calc(6deg + var(--my,0)*-2deg)) rotateY(calc(var(--ry,-14deg) + var(--mx,0)*2.5deg))}
 .board{position:absolute;width:250px;padding:14px 15px 16px;border-radius:16px;background:var(--d-bg);color:var(--d-text);border:1px solid var(--d-line);font-size:14px;line-height:1.35;
   box-shadow:0 22px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.05);will-change:transform;
   transform:translate3d(calc(var(--mx,0)*var(--p)*7px),calc(var(--my,0)*var(--p)*5px),var(--z)) rotateZ(var(--rz))}
 .b1{left:0;top:14px;--p:.8;--z:30px;--rz:-3deg}
 .b2{right:18px;top:250px;--p:1.4;--z:80px;--rz:3deg}
 .b3{left:26px;top:470px;--p:1.1;--z:50px;--rz:-2deg}
+.b4{left:0;top:6px;--p:.9;--z:40px;--rz:-3deg}
+.b5{right:0;top:150px;--p:1.4;--z:70px;--rz:3deg}
+.b6{left:14px;top:24px;--p:1.2;--z:50px;--rz:-4deg}
+.b7{right:14px;top:60px;--p:.9;--z:60px;--rz:3deg}
+.stage.side{--h:380px;--sc:.85;--ry:12deg;margin-top:28px}
+.stage.flank{display:none;position:absolute;top:8px;width:280px;--w:280px;--h:230px}
+.flank.fl{left:-6px;--ry:12deg}
+.flank.fr{right:-6px}
 .board h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:400;font-size:15px;color:var(--accent);margin-bottom:10px}
 .board h3 span{color:var(--d-muted);font-size:13px}
 .board h3 em{font-style:normal;font-size:11px;letter-spacing:.06em;border:1px solid var(--accent);border-radius:6px;padding:1px 6px}
 .board p{margin:0}
+.board{text-align:left}
 .board .msg{display:flex;gap:9px;margin-top:9px}
 .board .msg b{font-weight:400}
 .board .msg p{color:var(--d-muted)}
@@ -124,8 +134,19 @@ h2{font-weight:400;font-size:clamp(36px,5vw,64px);line-height:1.08;letter-spacin
 .board .cap{margin-top:9px}
 .board .tags span{margin-right:8px;color:var(--accent);font-size:13px}
 .board .song,.board .meta{margin-top:6px;font-size:12px;color:var(--d-muted)}
+.board .ping{color:var(--accent);background:var(--d-field);border-radius:4px;padding:0 4px}
+.board .pic.gif{background:linear-gradient(135deg,#7fd1b9,#3a6fb0 60%,#2b2f6b)}
+.board .sws{display:flex;gap:8px;margin-bottom:10px}
+.board .sws i{display:block;width:26px;height:26px;border-radius:50%;border:2px solid var(--d-line)}
+.board .s1{background:#1d1a17}.board .s2{background:#f6f0e4}.board .s3{background:#161b2a}.board .s4{background:#17221d}.board .s5{background:#241a2b}
+.board .chs{list-style:none;display:grid;gap:7px;color:var(--d-muted)}
+.board .chs li:first-child{color:var(--d-text)}
 @media(max-width:640px){.stage{--sc:.72}}
 @media(max-width:420px){.stage{--sc:.6}}
+@media(max-width:1100px){.stage.side{--sc:.7}}
+@media(max-width:640px){.stage.side{--sc:.62}}
+@media(max-width:420px){.stage.side{--sc:.55}}
+@media(min-width:1120px){.stage.flank{display:block}}
 @media (prefers-reduced-motion:reduce){.board{will-change:auto}}
 
 /* theme preview: the swatches in "Eleven themes" restyle this page (landing.js sets the variables) */
