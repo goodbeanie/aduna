@@ -90,6 +90,8 @@ const msgLimits = require('./msglimits');
 // Supporter rank (supporter.js): Plus comes from the storage plan, Spark and Premium are on the account. Premium has all the Plus perks except the 10 GB.
 const supporterOpts = (u) => ({ plan: u ? storagePlan.activePlan(u, now()) : null, now: now() });
 const hasPlusPerks = (u) => !!u && supporterLib.hasPlusPerks(u, supporterOpts(u));
+// the level of the free monthly boost the plan gives: Plus 2, Premium 3, nothing for anyone else
+const freeBoostLevel = (u) => (u ? { plus: 2, premium: 3 }[supporterLib.rankOf(u, supporterOpts(u))] || 0 : 0);
 const creditRate = (u) => supporterLib.rateOf(u, supporterOpts(u));
 // the longest message / ciphertext this person may send (Aduna Plus gets more, see msglimits.js)
 const maxChars = (u) => msgLimits.chars(hasPlusPerks(u));
@@ -5678,17 +5680,17 @@ const boostMember = (req, res) => {
 app.get('/api/servers/:id/boost', auth, (req, res) => {
   const s = boostMember(req, res);
   if (!s) return;
-  res.json({ ...boostsLib.info(s, req.user.id, now()), balance: credits.acct(req.user).balance, free: boostsLib.freeState(req.user, hasPlusPerks(req.user), now()) });
+  res.json({ ...boostsLib.info(s, req.user.id, now()), balance: credits.acct(req.user).balance, free: boostsLib.freeState(req.user, freeBoostLevel(req.user), now()) });
 });
 app.post('/api/servers/:id/boost/free', auth, (req, res) => {
   const s = boostMember(req, res);
   if (!s) return;
-  const plus = hasPlusPerks(req.user);
-  const r = boostsLib.buyFree(s, req.user, plus, { now: now() });
+  const level = freeBoostLevel(req.user);
+  const r = boostsLib.buyFree(s, req.user, level, { now: now() });
   if (!r.ok) return res.status(r.status).json({ error: r.error, ...(r.code ? { code: r.code } : {}) });
   store.save();
   broadcastServer(s);
-  res.json({ ...boostsLib.info(s, req.user.id, now()), balance: credits.acct(req.user).balance, free: boostsLib.freeState(req.user, plus, now()) });
+  res.json({ ...boostsLib.info(s, req.user.id, now()), balance: credits.acct(req.user).balance, free: boostsLib.freeState(req.user, level, now()) });
 });
 app.post('/api/servers/:id/boost', auth, (req, res) => {
   const s = boostMember(req, res);
@@ -5699,7 +5701,7 @@ app.post('/api/servers/:id/boost', auth, (req, res) => {
   const balance = credits.acct(req.user).balance;
   io.to('user:' + req.user.id).emit('credits:update', { balance, delta: -r.boost.credits, reason: 'boost' });
   broadcastServer(s); // everyone in the server sees the new level, and the booster tag, straight away
-  res.json({ ...boostsLib.info(s, req.user.id, now()), balance, free: boostsLib.freeState(req.user, hasPlusPerks(req.user), now()) });
+  res.json({ ...boostsLib.info(s, req.user.id, now()), balance, free: boostsLib.freeState(req.user, freeBoostLevel(req.user), now()) });
 });
 
 // ----- sponsored servers (owner): a paid, gold-labelled slot at the top of the explorer (server/sponsored.js) -----
