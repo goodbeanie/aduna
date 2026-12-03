@@ -1,7 +1,7 @@
 @font-face{font-family:'Bree Serif';src:url('/fonts/bree-serif.woff2') format('woff2');font-display:swap}
-:root{--cream:#fffbef;--ink:#111112;--muted:#6d675a;--line:#e7dfc8;--card:#fff;--gold:#e0b04a;--green:#3fb577;
-  --fg:#111112;--accent:#111112;--on-accent:#fffbef;--band:#111112;--band-fg:#fffbef;--band-muted:#b9b3a5;
-  --d-bg:#2a2a2d;--d-bg2:#222225;--d-bg3:#18181a;--d-field:#363639;--d-line:#3a3a3e;--d-text:#e5e1d6;--d-muted:#98948a}
+:root{color-scheme:dark;--cream:#070707;--ink:#111112;--muted:#a1987f;--line:#26231d;--card:#fff;--gold:#e0b04a;--green:#3fb577;
+  --fg:#efe8d8;--accent:#e3d0a8;--on-accent:#14110d;--band:#14120e;--band-fg:#efe8d8;--band-muted:#a89f88;
+  --d-bg:#15130f;--d-bg2:#100e0b;--d-bg3:#0c0b09;--d-field:#24211a;--d-line:#322d22;--d-text:#e6dcc4;--d-muted:#9a917b}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
 body{font-family:'Bree Serif',Georgia,serif;background:var(--cream);color:var(--fg);line-height:1.45;-webkit-font-smoothing:antialiased;transition:background-color .3s,color .3s}
@@ -26,14 +26,16 @@ h1{font-weight:400;font-size:clamp(44px,7vw,88px);line-height:1.04;letter-spacin
 .try{margin-top:32px;padding-top:20px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
 .try-label{font-size:16px;color:var(--muted)}
 .dots{display:flex;flex-wrap:wrap;gap:8px}
-/* two columns on a wide screen: the words on the left, the member goal on the right, so the goal is on the first screen */
+/* two columns on a wide screen: the words and the member goal on the left, the tall column of boards on the right */
 @media(min-width:1000px){
-  .hero{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;align-items:center;padding:56px 0 64px}
+  .hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px 56px;align-items:center;padding:56px 0 64px}
   .hero h1{font-size:clamp(52px,5.4vw,76px)}
-  .hero .goal{margin:0}
+  .hero .goal{margin:0;grid-column:1;grid-row:2}
+  .hero .stage{grid-column:2;grid-row:1 / span 2}
 }
+@media(max-width:999px){.hero .goal{order:1}.hero .stage{order:2}}
 /* member goal (landing.js fills in the number from /api/public/members). Drawn in the page's band colours so a theme pick restyles it. */
-.goal{margin:0;border-radius:14px;background:var(--band);color:var(--band-fg);padding:44px 40px;text-align:left;transition:background-color .3s,color .3s}
+.goal{margin:0;border-radius:14px;background:var(--band);color:var(--band-fg);border:1px solid var(--line);padding:44px 40px;text-align:left;transition:background-color .3s,color .3s}
 .goal-kicker{font-size:20px;color:var(--band-muted)}
 .goal-count{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;margin:12px 0 26px;line-height:1}
 .goal-count b{font-weight:400;font-size:clamp(72px,10vw,128px);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
@@ -86,6 +88,45 @@ h2{font-weight:400;font-size:clamp(36px,5vw,64px);line-height:1.08;letter-spacin
 .is18{background:#271c17 !important;color:#f09a5a !important;border-color:#271c17 !important}
 .is20{background:#1d1a17 !important;color:#ecd5b6 !important;border-color:#1d1a17 !important}
 .is21{background:#f6f0e4 !important;color:#6f5233 !important}
+.is22{background:#070707 !important;color:#e3d0a8 !important;border-color:#3a352a !important}
+
+/* angled boards on the hero's right side: three small examples of features, spread down a tall column. landing.js sets --mx and --my (-1 to 1, from the mouse) on .stage,
+   and each board moves a few pixels by its own depth (--p). They follow the theme through the --d-* colours. */
+.stage{--sc:1;position:relative;height:calc(740px*var(--sc));perspective:1300px;overflow:hidden}
+.deck{position:absolute;left:50%;top:0;width:520px;height:740px;margin-left:-260px;transform-origin:50% 0;scale:var(--sc);transform-style:preserve-3d;
+  transform:rotateX(calc(6deg + var(--my,0)*-2deg)) rotateY(calc(-14deg + var(--mx,0)*2.5deg))}
+.board{position:absolute;width:250px;padding:14px 15px 16px;border-radius:16px;background:var(--d-bg);color:var(--d-text);border:1px solid var(--d-line);font-size:14px;line-height:1.35;
+  box-shadow:0 22px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.05);will-change:transform;
+  transform:translate3d(calc(var(--mx,0)*var(--p)*7px),calc(var(--my,0)*var(--p)*5px),var(--z)) rotateZ(var(--rz))}
+.b1{left:0;top:14px;--p:.8;--z:30px;--rz:-3deg}
+.b2{right:18px;top:250px;--p:1.4;--z:80px;--rz:3deg}
+.b3{left:26px;top:470px;--p:1.1;--z:50px;--rz:-2deg}
+.board h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:400;font-size:15px;color:var(--accent);margin-bottom:10px}
+.board h3 span{color:var(--d-muted);font-size:13px}
+.board h3 em{font-style:normal;font-size:11px;letter-spacing:.06em;border:1px solid var(--accent);border-radius:6px;padding:1px 6px}
+.board p{margin:0}
+.board .msg{display:flex;gap:9px;margin-top:9px}
+.board .msg b{font-weight:400}
+.board .msg p{color:var(--d-muted)}
+.board .msg .rep{font-size:12px}
+.board .av{flex:none;display:block;width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#e3d0a8,#9c7f4e)}
+.board .a2{background:linear-gradient(135deg,#cfa9a0,#7a4a46)}
+.board .a3{background:linear-gradient(135deg,#9fbfa8,#4d7a5c)}
+.board .a4{background:linear-gradient(135deg,#a9b4d6,#515d8f)}
+.board .rx span{display:inline-block;margin:5px 5px 0 0;padding:2px 8px;border-radius:10px;background:var(--d-field);font-size:12px}
+.board svg{width:11px;height:11px;margin-right:4px;vertical-align:-1px;fill:currentColor}
+.board .vc{list-style:none;display:grid;gap:8px}
+.board .vc li{display:flex;align-items:center;gap:9px}
+.board .vc .av{width:26px;height:26px}
+.board .talk .av{box-shadow:0 0 0 2px var(--d-bg),0 0 0 4px #5ad08b}
+.board .chip{margin-top:12px;display:inline-block;padding:4px 10px;border-radius:999px;background:var(--d-field);font-size:12px;color:var(--accent)}
+.board .pic{height:90px;border-radius:10px;background:linear-gradient(160deg,#f2b36b,#c8566a 55%,#4b3a6e)}
+.board .cap{margin-top:9px}
+.board .tags span{margin-right:8px;color:var(--accent);font-size:13px}
+.board .song,.board .meta{margin-top:6px;font-size:12px;color:var(--d-muted)}
+@media(max-width:640px){.stage{--sc:.72}}
+@media(max-width:420px){.stage{--sc:.6}}
+@media (prefers-reduced-motion:reduce){.board{will-change:auto}}
 
 /* theme preview: the swatches in "Eleven themes" restyle this page (landing.js sets the variables) */
 .sw[aria-pressed=true]{outline:3px solid var(--fg);outline-offset:3px}
