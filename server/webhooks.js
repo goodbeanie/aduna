@@ -14,6 +14,7 @@ const crypto = require('crypto');
 
 const LIMITS = { perServer: 10, name: 32, text: 2000, perMin: 30, jsonBytes: 30_000, commits: 5, line: 100, quote: 200 };
 const KINDS = ['generic', 'github'];
+const CHANNEL_TYPES = ['text', 'announcements']; // where a webhook may post (never voice, rules, to-do or goals)
 const ID_RE = /^[0-9a-f]{16}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -197,7 +198,7 @@ function checkHook(input, { server, current = null, botIds = [] } = {}) {
   }
   if (full || b.channelId !== undefined) {
     const id = orNull(b.channelId);
-    if (id) { const c = ((server && server.channels) || []).find((x) => x.id === id); if (!c || ((c && c.type) || 'text') !== 'text') return { error: 'Pick a text channel of this server' }; }
+    if (id) { const c = ((server && server.channels) || []).find((x) => x.id === id); if (!c || !CHANNEL_TYPES.includes(c.type || 'text')) return { error: 'Pick a text or announcements channel of this server' }; }
     v.channelId = id;
   }
   const after = { ...(current || {}), ...v };
@@ -214,4 +215,4 @@ function hookView(h, server) {
   };
 }
 
-module.exports = { LIMITS, KINDS, ID_RE, newToken, newSecret, tokenHash, validToken, tokenMatches, verifyGithubSignature, esc, line, githubEvent, genericText, genericData, RecentIds, receive, checkHook, hookView };
+module.exports = { LIMITS, KINDS, CHANNEL_TYPES, ID_RE, newToken, newSecret, tokenHash, validToken, tokenMatches, verifyGithubSignature, esc, line, githubEvent, genericText, genericData, RecentIds, receive, checkHook, hookView };

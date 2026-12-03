@@ -42,15 +42,16 @@ function Reveal({ made, onClose }) {
 }
 
 function Destination({ server, value, onChange }) {
-  const channels = server.channels.filter((c) => (c.type || 'text') === 'text');
+  const channels = server.channels.filter((c) => ['text', 'announcements'].includes(c.type || 'text'));
   const bots = (server.bots || []).map((i) => ({ id: i.botId, user: server.members.find((m) => m.id === i.userId) })).filter((b) => b.user);
   return (
     <>
       <label>POST TO CHANNEL</label>
       <select value={value.channelId} onChange={(e) => onChange({ ...value, channelId: e.target.value })} aria-label="Channel">
         <option value="">{bots.length ? 'No channel (bot only)' : 'Pick a channel'}</option>
-        {channels.map((c) => <option key={c.id} value={c.id}># {c.name}</option>)}
+        {channels.map((c) => <option key={c.id} value={c.id}># {c.name}{c.type === 'announcements' ? ' (announcements)' : ''}</option>)}
       </select>
+      {channels.find((c) => c.id === value.channelId)?.type === 'announcements' && <p className="muted small hint">Messages appear in the announcements channel, but they do not send a phone alert to everyone the way a person's announcement does.</p>}
       {bots.length > 0 && (
         <>
           <label>OR HAND THE DATA TO A BOT (OPTIONAL)</label>
@@ -131,7 +132,7 @@ export function WebhooksTab({ server }) {
                   {' · '}{h.uses} {h.uses === 1 ? 'delivery' : 'deliveries'} · last {when(h.lastUsedAt)}
                 </div>
                 {h.botMissing && h.botId && <div className="error small">{botName ? `${botName} is no longer in this server.` : 'The bot is no longer in this server.'} {h.channelName ? 'The channel is used instead.' : 'Pick a channel or another bot below.'}</div>}
-                {h.broken && !h.botMissing && <div className="error small">This webhook has nowhere to send to. Edit it and pick a text channel.</div>}
+                {h.broken && !h.botMissing && <div className="error small">This webhook has nowhere to send to. Edit it and pick a channel.</div>}
               </div>
               <button className="btn small-btn" onClick={() => setEditing(isEditing ? null : { id: h.id, name: h.name, channelId: h.channelId || '', botId: h.botMissing ? '' : h.botId || '' })} aria-expanded={isEditing}>Edit</button>
               <button className="btn small-btn" disabled={busy === 'renew' + h.id} onClick={() => renew(h)}>Renew</button>
