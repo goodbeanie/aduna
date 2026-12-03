@@ -1031,5 +1031,25 @@
       { "title": "Picture fixes", "text": "The segment bar for a post with several pictures was too thick, and the blurred copy behind a picture could spill into the next one. Both are fixed." },
       { "title": "Who can use Posts", "text": "Posts is open to moderators, admins and creators, and now also to approved affiliates and Founding Members." }
     ]
+  },
+  {
+    "id": "2026.12.2.3",
+    "date": "2026-12-02",
+    "title": "Posts pages in black glass",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Black pages with glass bars", "text": "The new post page, a person’s page and the analytics page in Posts are now black, with the same blurred glass bars and boxes as the feed." },
+      { "title": "Back arrow on every screen size", "text": "These pages now always show an icon-only back arrow. On a wide window the new post page and analytics had none." },
+      { "title": "Profile theme as a glow", "text": "A person's page no longer fills with their profile theme. The theme's colours now light up the background behind the black page." }
+    ]
+  },
+  {
+    "id": "2026.12.2.4",
+    "date": "2026-12-02",
+    "title": "Webhooks in announcements, BETA tags",
+    "items": [
+      { "title": "Webhooks can post in announcements channels", "text": "A webhook can now point at an announcements channel as well as a text channel. You need the permission to post announcements to set it up. Its messages show like any other message and do not send a phone alert to the whole server." },
+      { "title": "BETA tags", "text": "Posts, screen share in voice channels, zoom while sharing and the layout editor now carry a BETA tag, since they are still being tested and may break." }
+    ]
   }
 ]
