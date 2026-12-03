@@ -1062,5 +1062,15 @@
       { "title": "Songs play by themselves", "text": "In the Posts feed, a post's song starts when the post is on screen and stops when you scroll on. The cover is in the bottom right corner, and you can tap it to pause or play." },
       { "title": "Mute button", "text": "A speaker button in the top right mutes or unmutes the song. It stays that way as you scroll. If your browser blocks sound at first, the song plays muted until you press the speaker." }
     ]
+  },
+  {
+    "id": "2026.12.3",
+    "date": "2026-12-03",
+    "title": "Posts: clearer glass, long song names",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Comments and menu in clearer glass", "text": "The comments sheet and the ... menu in the Posts feed are now see-through with a stronger blur, so the post shows behind them. They looked almost solid before." },
+      { "title": "Long song names", "text": "A song name that is too long for the space now slides across instead of running under the cover." }
+    ]
   }
 ]
