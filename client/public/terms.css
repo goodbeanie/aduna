@@ -1,5 +1,5 @@
 @font-face{font-family:'Bree Serif';src:url('/fonts/bree-serif.woff2') format('woff2');font-display:swap}
-:root{--cream:#fffbef;--ink:#111112;--muted:#6d675a;--line:#e7dfc8;--card:#fff;--gold:#e0b04a}
+:root{--cream:#070707;--ink:#111112;--muted:#a1987f;--line:#26231d;--card:#fff;--gold:#e0b04a}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;scroll-padding-top:20px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
