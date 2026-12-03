@@ -66,6 +66,7 @@ export function FollowButton({ userId, following, followsMe, onChange, full, sma
 // The stats and the Follow button for the profile card (a modal). Nothing is drawn for yourself except the numbers.
 export function CardStats({ user, self }) {
   const { data, setData } = useProfile(user.id);
+  if (data && !data.stats.posts) return null;
   if (!data) return null;
   return (
     <div className="pf-card-block">
