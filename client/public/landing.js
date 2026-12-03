@@ -112,17 +112,19 @@ try{
     .catch(function () { card.classList.add('off'); });
 })();
 
-// The boards in the hero lean a little toward the pointer. Skipped on touch screens and when motion is reduced.
+// The boards lean a little toward the pointer. Skipped on touch screens and when motion is reduced.
 (function () {
-  var stage = document.getElementById('stage');
-  if (!stage || !window.matchMedia) return;
+  var stages = document.querySelectorAll('.stage');
+  if (!stages.length || !window.matchMedia) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(pointer: coarse)').matches) return;
   var tx = 0, ty = 0, x = 0, y = 0, raf = 0;
   function tick() {
     x += (tx - x) * 0.08;
     y += (ty - y) * 0.08;
-    stage.style.setProperty('--mx', x.toFixed(3));
-    stage.style.setProperty('--my', y.toFixed(3));
+    stages.forEach(function (s) {
+      s.style.setProperty('--mx', x.toFixed(3));
+      s.style.setProperty('--my', y.toFixed(3));
+    });
     raf = Math.abs(tx - x) > 0.002 || Math.abs(ty - y) > 0.002 ? requestAnimationFrame(tick) : 0;
   }
   window.addEventListener('pointermove', function (e) {
