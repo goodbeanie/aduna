@@ -206,7 +206,7 @@ const repo = { full_name: 'acme/web' }, sender = { login: 'octo' };
 
 // ----- records -----
 {
-  const server = { channels: [{ id: 't1', name: 'general', type: 'text' }, { id: 't2', name: 'old' }, { id: 'v1', name: 'Voice', type: 'voice' }, { id: 'r1', name: 'rules', type: 'rules' }] };
+  const server = { channels: [{ id: 't1', name: 'general', type: 'text' }, { id: 't2', name: 'old' }, { id: 'v1', name: 'Voice', type: 'voice' }, { id: 'r1', name: 'rules', type: 'rules' }, { id: 'a1', name: 'news', type: 'announcements' }, { id: 'd1', name: 'tasks', type: 'todo' }] };
   const make = (input, o = {}) => W.checkHook(input, { server, botIds: ['b1'], ...o });
   assert.deepStrictEqual(make({ name: '  Deploys   bot ', channelId: 't1' }).value, { name: 'Deploys bot', kind: 'generic', botId: null, channelId: 't1' }, 'a channel without a type is a text channel; spaces tidied; kind defaults to generic');
   assert.strictEqual(make({ name: 'x', kind: 'github', channelId: 't2' }).value.kind, 'github');
@@ -218,6 +218,8 @@ const repo = { full_name: 'acme/web' }, sender = { login: 'octo' };
   assert.ok(make({ name: 'x', kind: 'slack', channelId: 't1' }).error, 'only generic and github');
   assert.ok(make({ name: 'x', channelId: 'v1' }).error, 'not a voice channel');
   assert.ok(make({ name: 'x', channelId: 'r1' }).error, 'not a rules channel');
+  assert.ok(make({ name: 'x', channelId: 'd1' }).error, 'not a to-do channel');
+  assert.strictEqual(make({ name: 'x', channelId: 'a1' }).value.channelId, 'a1', 'an announcements channel takes a webhook');
   assert.ok(make({ name: 'x', channelId: 'nope' }).error, 'not a channel of another server');
   assert.strictEqual(make({ name: 'x' }).error, 'Pick the channel the messages should go to', 'it has to go somewhere');
   assert.deepStrictEqual(make({ name: 'x', botId: 'b1' }).value.botId, 'b1', 'a bot alone is enough');
@@ -227,6 +229,7 @@ const repo = { full_name: 'acme/web' }, sender = { login: 'octo' };
   const current = { kind: 'generic', name: 'Old', channelId: 't1', botId: null };
   assert.deepStrictEqual(make({ name: 'New' }, { current }).value, { name: 'New' }, 'an edit changes only what is sent');
   assert.deepStrictEqual(make({ channelId: 't2' }, { current }).value, { channelId: 't2' });
+  assert.deepStrictEqual(make({ channelId: 'a1' }, { current }).value, { channelId: 'a1' }, 'an edit can move it to announcements');
   assert.ok(make({ channelId: null }, { current }).error, 'cannot remove the only destination');
   assert.deepStrictEqual(make({ channelId: null, botId: 'b1' }, { current }).value, { channelId: null, botId: 'b1' }, 'but can swap it for a bot');
   assert.ok(make({ kind: 'github' }, { current }).error, 'the kind is fixed');
@@ -242,7 +245,7 @@ const repo = { full_name: 'acme/web' }, sender = { login: 'octo' };
   assert.strictEqual(W.hookView({ ...h, channelId: 'gone' }, server).broken, true, 'its channel was deleted and no bot takes the data: shown as broken');
   assert.strictEqual(W.hookView({ ...h, channelId: 'gone', botId: 'b1' }, server).broken, false, 'a bot still takes it');
   assert.strictEqual(W.hookView({ id: 'x', name: 'n', kind: 'generic' }, server).uses, 0);
-  step('records: create and edit rules, text channels only, installed bots only, views never show the token or secret');
+  step('records: create and edit rules, text and announcements channels only, installed bots only, views never show the token or secret');
 }
 
 console.log('webhooks: all good');

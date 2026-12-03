@@ -5474,7 +5474,7 @@ app.delete('/api/servers/:id/bots/:botId', auth, (req, res) => {
 });
 
 // ---------- webhooks ----------
-// A webhook is a secret web address a server manager pastes into another service (rules: webhooks.js). It posts a message in a text channel, or
+// A webhook is a secret web address a server manager pastes into another service (rules: webhooks.js). It posts a message in a text or announcements channel, or
 // hands the data to one of the server's bots as a 'webhook' event (a bot wins when the webhook has both; the channel is the fallback if that bot
 // has been taken out of the server). The address, and for GitHub the signing secret, are shown once: only a hash of the address is kept.
 //   GET    /api/servers/:id/webhooks                 the list (never the address or secret)
@@ -5489,6 +5489,9 @@ const hookRate = new security.RateWindow(webhooksLib.LIMITS.perMin, 60_000);    
 const hookSeen = new webhooksLib.RecentIds();
 const hookOf = (s, id) => (s.webhooks || []).find((h) => h.id === String(id));
 const hookBotIds = (s) => (s.installedBots || []).map((i) => i.botId);
+// aiming a webhook at an announcements channel takes the same permission as posting there, so "manage server" alone is not a way around it
+const hookBarred = (s, uid, channelId) => { const c = channelId && s.channels.find((x) => x.id === channelId); return !!c && typeOf(c) === 'announcements' && !can(s, uid, 'postAnnouncements'); };
+const HOOK_NO_ANNOUNCE = 'You need the permission to post announcements to point a webhook at an announcements channel';
 const hookUrl = (req, s, h, token) => `${security.siteOrigin({ protocol: req.protocol, host: req.get('host') })}/api/hooks/${s.id}/${h.id}/${token}`;
 function viewHook(h, s) {
   const v = webhooksLib.hookView(h, s);
@@ -5511,6 +5514,7 @@ app.post('/api/servers/:id/webhooks', auth, (req, res) => {
   if ((s.webhooks || []).length >= webhooksLib.LIMITS.perServer) return res.status(400).json({ error: `A server can have up to ${webhooksLib.LIMITS.perServer} webhooks` });
   const c = webhooksLib.checkHook(req.body, { server: s, botIds: hookBotIds(s) });
   if (c.error) return res.status(400).json({ error: c.error });
+  if (hookBarred(s, req.user.id, c.value.channelId)) return res.status(403).json({ error: HOOK_NO_ANNOUNCE });
   if (!hookWrites.allow(req.user.id)) return res.status(429).json({ error: 'You are changing webhooks too fast. Try again later.' });
   const token = webhooksLib.newToken();
   const h = { id: store.id(), ...c.value, tokenHash: webhooksLib.tokenHash(token), userId: req.user.id, by: clip(req.user.displayName || req.user.username, 40), createdAt: now(), lastUsedAt: null, uses: 0 };
@@ -5525,6 +5529,7 @@ app.patch('/api/servers/:id/webhooks/:hookId', auth, (req, res) => {
   if (!h) return res.status(404).json({ error: 'Webhook not found' });
   const c = webhooksLib.checkHook(req.body, { server: s, current: h, botIds: hookBotIds(s) });
   if (c.error) return res.status(400).json({ error: c.error });
+  if (c.value.channelId !== undefined && c.value.channelId !== h.channelId && hookBarred(s, req.user.id, c.value.channelId)) return res.status(403).json({ error: HOOK_NO_ANNOUNCE });
   if (!hookWrites.allow(req.user.id)) return res.status(429).json({ error: 'You are changing webhooks too fast. Try again later.' });
   Object.assign(h, c.value);
   store.save();
@@ -5552,6 +5557,7 @@ app.delete('/api/servers/:id/webhooks/:hookId', auth, (req, res) => {
 
 // A message a webhook posts. It has no account behind it: authorId is 'hook:<id>' (no person, so no profile, no edit, and nobody earns quests by
 // reacting to it) and `hook` carries the name the chat shows with the BOT tag. Managers can delete it like any message.
+// In an announcements channel it is a plain message: no phone alert to the whole server, since anyone holding the address could fire it 30 times a minute.
 function postHookMessage(s, channel, hook, text) {
   const msg = {
     id: store.id(), channelId: channel.id, serverId: s.id, authorId: 'hook:' + hook.id, bot: true, hook: { id: hook.id, name: hook.name, kind: hook.kind },
@@ -5574,8 +5580,8 @@ app.post('/api/hooks/:sid/:hid/:token',
     if (!h || !webhooksLib.tokenMatches(h, token)) return miss(); // the same answer for an unknown server, webhook or address
     if (!hookRate.allow(h.id)) return res.status(429).json({ error: `Too many deliveries (${webhooksLib.LIMITS.perMin} a minute at most). Try again in a moment.` });
     const inst = h.botId ? installOf(s, h.botId) : null;
-    const channel = h.channelId ? s.channels.find((c) => c.id === h.channelId && typeOf(c) === 'text') : null;
-    if (!inst && !channel) return res.status(409).json({ error: 'This webhook has nowhere to send to. Open Server settings > Webhooks and pick a text channel or a bot.' });
+    const channel = h.channelId ? s.channels.find((c) => c.id === h.channelId && webhooksLib.CHANNEL_TYPES.includes(typeOf(c))) : null;
+    if (!inst && !channel) return res.status(409).json({ error: 'This webhook has nowhere to send to. Open Server settings > Webhooks and pick a channel or a bot.' });
     if (inst && !sandbox.available() && !channel) return res.status(503).json({ error: 'Bots are not running on this server right now' });
     const r = webhooksLib.receive(h, { headers: req.headers, rawBody: req.rawBody, body: req.body, seen: hookSeen, toBot: !!(inst && sandbox.available()) });
     if (r.error) return res.status(r.status).json({ error: r.error });
