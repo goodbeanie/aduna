@@ -84,6 +84,12 @@
 /* comments slide up inside the frame, above the bottom bar's height */
 .posts.reels .rl-sheet { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; max-height: 72%; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px calc(var(--rl-bot) + var(--rl-safe-b) + 12px); border-radius: 18px 18px 0 0; background: var(--raised, #1c1c1f); color: var(--text); box-shadow: 0 -8px 32px rgba(0, 0, 0, .4); }
 .posts.reels .rl-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--head, var(--text)); }
+/* the comments sheet and the "…" menu are black glass like the bars, whatever the theme is; the colours inside them are set to match */
+.posts.reels .rl-sheet, .posts.reels .pst-menu {
+  --text: #fff; --head: #fff; --muted: rgba(255, 255, 255, .7); --line: rgba(255, 255, 255, .14); --field: rgba(255, 255, 255, .08); --hover: rgba(255, 255, 255, .14);
+  background: rgba(0, 0, 0, .72); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); color: #fff; border: 1px solid rgba(255, 255, 255, .14);
+}
+.posts.reels .rl-sheet { border-bottom: 0; }
 
 /* loading, the end of the list, nothing here, an error */
 .posts.reels .rl-state { position: absolute; inset: 0; display: grid; place-items: center; }
