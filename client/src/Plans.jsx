@@ -44,7 +44,7 @@ export function perksFor(plan) {
     'Screen share at 1080p, or 60 fps in Smooth mode',
     `Earn ${RATE[plan.rank]} credits from messages and quests, no daily cap`,
     'Quests only Plus and Premium members can do',
-    'A free level 3 server boost every month, on any server you are in',
+    `A free level ${plan.rank === 'premium' ? 3 : 2} server boost every month, on any server you are in`,
     `A ${RANK_NAME[plan.rank]} badge on your profile`,
     'Cancel whenever you want',
   ];

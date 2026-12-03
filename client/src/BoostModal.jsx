@@ -59,13 +59,13 @@ export function BoostModal({ server, users = {}, onClose, onBalance }) {
             </p>
             {info.free && (
               <div className="boost-free">
-                <b>Free with Aduna Plus</b>
-                {!info.free.plus && <p className="boost-note">Aduna Plus members get a free level 3 boost every month, on any server they are in.</p>}
-                {info.free.plus && !info.free.used && <p className="boost-note">Your free level 3 boost for this month is ready. It lasts {info.days} days.</p>}
+                <b>Free with Aduna Plus and Premium</b>
+                {!info.free.plus && <p className="boost-note">Aduna Plus members get a free level 2 boost every month, and Premium members a level 3 one, on any server they are in.</p>}
+                {info.free.plus && !info.free.used && <p className="boost-note">Your free level {info.free.level} boost for this month is ready. It lasts {info.days} days.</p>}
                 {info.free.plus && info.free.used && <p className="boost-note">You used this month’s free boost. The next one is ready on {new Date(info.free.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.</p>}
                 {info.free.plus && !info.free.used && (
-                  <button className="btn primary" disabled={(mine && mine.level >= 3) || busy !== 0} onClick={useFree}>
-                    {busy === -1 ? 'Boosting…' : mine && mine.level >= 3 ? 'Level 3 already running' : mine ? 'Upgrade to level 3 for free' : 'Use my free level 3 boost'}
+                  <button className="btn primary" disabled={(mine && mine.level >= info.free.level) || busy !== 0} onClick={useFree}>
+                    {busy === -1 ? 'Boosting…' : mine && mine.level >= info.free.level ? `Level ${mine.level} already running` : mine ? `Upgrade to level ${info.free.level} for free` : `Use my free level ${info.free.level} boost`}
                   </button>
                 )}
               </div>
