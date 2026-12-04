@@ -178,3 +178,13 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--fg);outline-offset:
 .logo-wm,.logo-ic{display:block;background:var(--fg);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:left center;mask-position:left center;-webkit-mask-size:contain;mask-size:contain;transition:background-color .3s}
 .logo-wm{width:140px;height:44px;-webkit-mask-image:url(/aduna-wordmark.png);mask-image:url(/aduna-wordmark.png)}
 .logo-ic{width:101px;height:110px;-webkit-mask-position:center;mask-position:center;-webkit-mask-image:url(/aduna-icon.png);mask-image:url(/aduna-icon.png)}
+
+/* Glass: a dark page with soft colour behind frosted-glass cards (.board, .goal, .plain, .cipher). It is the Glass swatch (data-theme="g-glass"), which landing.js turns into html.glass.
+   Blur only shows where there is something to blur, so the page gets a few soft colour glows that stay put while the cards move over them. */
+.is23{background:linear-gradient(135deg,#070a14,#1a1530) !important;color:#a5b4ff !important;border-color:#2c3150 !important}
+html.glass body{background-image:radial-gradient(42vmax 42vmax at 10% 6%,rgba(165,180,255,.26),transparent 70%),radial-gradient(38vmax 38vmax at 90% 28%,rgba(124,92,255,.24),transparent 70%),radial-gradient(46vmax 46vmax at 28% 100%,rgba(45,212,191,.16),transparent 70%),linear-gradient(150deg,#070a14,#0f1424 55%,#1a1530);background-attachment:fixed}
+html.glass .dark{background:transparent}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html.glass :is(.board,.goal,.plain,.cipher){background:linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.03)),rgba(16,20,38,.42);border:1px solid rgba(255,255,255,.16);
+    -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 22px 44px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.16)}
+}

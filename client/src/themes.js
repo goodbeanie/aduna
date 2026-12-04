@@ -134,6 +134,7 @@ export const GRADIENT_THEMES = [
   gradTheme('g-dusk',    'Dusk',         true,  ['#1f1c2c', '#3a2a4d', '#6b3f5e'], '#ffb38a', 150),
   gradTheme('g-deepsea', 'Deep Sea',     true,  ['#06141f', '#0b3a53', '#0e6a7a'], '#7ee0ff', 160),
   gradTheme('g-glow',    'Ember Glow',   true,  ['#1c0f0f', '#4a1c14', '#8a3b12'], '#ffb066', 135),
+  gradTheme('g-glass',   'Glass',        true,  ['#070a14', '#0f1424', '#1a1530'], '#a5b4ff', 150), // dark, with frosted-glass dialogs and menus (glass.css)
 ];
 
 // stops: 2 to 4 colours for a gradient background (or null for a plain one), angle: its direction in degrees.

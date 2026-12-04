@@ -13,7 +13,8 @@ try{
     zen: [1, '#1d1a17', '#ecd5b6'], 'zen-light': [0, '#f6f0e4', '#6f5233'], parchment: [0, '#fbf8f1', '#1c1812'],
     ocean: [0, '#f3f8fb', '#1f5f8b'], forest: [0, '#f4f8f1', '#2f6b45'], rose: [0, '#fcf4f4', '#b4435a'], lavender: [0, '#f7f4fc', '#6a4fb3'],
     sunset: [0, '#fdf5ec', '#c2551d'], charcoal: [1, '#2a2a2d', '#e8e4da'], midnight: [1, '#161b2a', '#7aa2ff'],
-    evergreen: [1, '#17221d', '#6fcf97'], plum: [1, '#241a2b', '#d68cf0'], ember: [1, '#271c17', '#f09a5a']
+    evergreen: [1, '#17221d', '#6fcf97'], plum: [1, '#241a2b', '#d68cf0'], ember: [1, '#271c17', '#f09a5a'],
+    'g-glass': [1, '#0f1424', '#a5b4ff'] // Glass: dark, with frosted-glass cards (landing.css html.glass). Same id as the app's Glass theme (themes.js), so the pick carries into sign-up.
   }; // [dark, background, accent]; noir is the page's own look, so it just clears the overrides
   var NAMES = ['--cream', '--fg', '--muted', '--line', '--accent', '--on-accent', '--band', '--band-fg', '--band-muted',
     '--d-bg', '--d-bg2', '--d-bg3', '--d-field', '--d-line', '--d-text', '--d-muted', '--d-sel', '--d-head'];
@@ -45,6 +46,7 @@ try{
     NAMES.forEach(function (n) { if (v[n]) root.style.setProperty(n, v[n]); else root.style.removeProperty(n); });
     root.style.colorScheme = t ? (t[0] ? 'dark' : 'light') : '';
     root.classList.toggle('lt', !!t && !t[0]);
+    root.classList.toggle('glass', id === 'g-glass');
     if (meta) meta.setAttribute('content', t ? t[1] : metaOrig);
     document.querySelectorAll('.sw[data-theme]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-theme') === id)); });
   }
