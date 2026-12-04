@@ -1095,5 +1095,14 @@
       { "title": "Channel emoji", "text": "In Channel settings, Overview, you can add an emoji to a channel. It shows instead of the # in the channel list and at the top of the chat. Remove it to go back to the #." },
       { "title": "Empty categories", "text": "A category no longer shows up for members who cannot see any of its channels. People who manage channels still see it." }
     ]
+  },
+  {
+    "id": "2026.12.3.4",
+    "date": "2026-12-03",
+    "title": "More badges, 6 worn at a time",
+    "items": [
+      { "title": "Own more badges", "text": "You can now own up to 100 badges. The limit used to be 12." },
+      { "title": "Wear up to 6", "text": "Up to 6 badges show next to your name and on your profile. Pick which ones in Settings > Profile. If you own more than 6, only the first 6 show until you choose, and the rest stay yours." }
+    ]
   }
 ]
