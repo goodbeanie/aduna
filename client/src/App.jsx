@@ -71,6 +71,7 @@ import { ConnectionBar } from './ConnectionBar.jsx';
 import { watchSocket } from './connection.js';
 import { RailUpdateChip } from './RailUpdate.jsx';
 import { WhatsNewPopup } from './WhatsNew.jsx';
+import RecapPopup from './RecapPopup.jsx';
 import { withCalls, mergeRecords } from './callhistory.js';
 import { clearDrafts, hasDraft, useDrafts } from './drafts.js';
 import { clearSeen } from './seen.js';
@@ -1487,6 +1488,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       <SiteUpdateNotice />
       <ConnectionBar />
       <WhatsNewPopup />
+      <RecapPopup me={me} />
       {gain && <div className="credit-gain" key={gain.key} aria-live="polite"><Icon name="coin" size={16} />+{gain.delta} credits</div>}
       <CallUI call={call.call} actions={call.actions} users={users} onOpen={goToCall} showStrip={!stageHere} />
       <GroupCallUI gcall={gcall.gcall} actions={gcall.actions} users={users} titleFor={groups.titleFor} onOpen={openGroup} showStrip={!gStageHere} />

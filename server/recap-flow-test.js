@@ -74,6 +74,16 @@ const step = (m) => console.log('✓', m);
   assert.ok(r.global && r.global.year === year);
   step('everyone reads the global recap and only their own');
 
+  assert.strictEqual((await call('/admin/recap/popup-tests', { method: 'POST', token: nina.token, body: { userIds: [nina.user.id], year } })).status, 404);
+  assert.strictEqual((await call('/admin/recap/popup-tests', { method: 'POST', token: creator.token, body: { userIds: [], year } })).status, 400);
+  r = await call('/admin/recap/popup-tests', { method: 'POST', token: creator.token, body: { userIds: [nina.user.id], year } });
+  assert.strictEqual(r.tests.length, 1, JSON.stringify(r));
+  r = await call('/recap/popup', { token: nina.token });
+  assert.deepStrictEqual([r.popup.test, r.popup.year], [true, year]);
+  await call('/recap/popup/seen', { method: 'POST', token: nina.token, body: { year, test: true, at: r.popup.at } });
+  assert.strictEqual((await call('/recap/popup', { token: nina.token })).popup, null);
+  step('a creator can send the popup to a picked account, which sees it once');
+
   console.log('\nAll recap flow checks passed.');
   httpServer.close();
   fs.rmSync(dir, { recursive: true, force: true });

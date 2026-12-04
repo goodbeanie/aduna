@@ -340,6 +340,33 @@ function dueYear(dir, at = Date.now()) {
   const d = new Date(at), y = d.getUTCFullYear() - 1;
   return d.getUTCMonth() <= 2 && read(dir, y) === null ? y : null;
 }
+// ---------- the popup ----------
+// The real one shows once to someone who has a recap, from January to March, for the year that just ended. A creator can also line one up for picked
+// accounts at a chosen time (u.recapTest), to see it the way they will. ready is the newest built year, hasMine(year) says whether this person has a recap.
+const TEST_MAX_PEOPLE = 25;
+const TEST_MAX_AHEAD_MS = 366 * 24 * 3600_000;
+function setTest(u, year, at, by) {
+  u.recapTest = { year, at, by, seenAt: null };
+}
+function popupFor(u, ready, hasMine, now = Date.now()) {
+  const t = u.recapTest;
+  if (t && !t.seenAt && t.at <= now) return { year: t.year, test: true, at: t.at };
+  const d = new Date(now);
+  if (ready && ready === d.getUTCFullYear() - 1 && d.getUTCMonth() <= 2 && !(u.recapSeen >= ready) && hasMine(ready)) return { year: ready, test: false, at: null };
+  return null;
+}
+// what was on screen is marked, so a test that was replaced while the old one was open still shows
+function popupSeen(u, { year, test, at } = {}, now = Date.now()) {
+  if (test === true) {
+    if (!u.recapTest || u.recapTest.at !== at || u.recapTest.seenAt) return false;
+    u.recapTest.seenAt = now;
+    return true;
+  }
+  if (!Number.isInteger(year) || year < 2024 || year >= new Date(now).getUTCFullYear() || u.recapSeen >= year) return false;
+  u.recapSeen = year;
+  return true;
+}
+
 function forget(dir, uid) {
   if (!SAFE_ID.test(String(uid))) return;
   let years = [];
@@ -347,4 +374,4 @@ function forget(dir, uid) {
   for (const y of years) { try { fs.unlinkSync(path.join(dir, y, 'users', uid + '.json')); } catch { /* not there */ } }
 }
 
-module.exports = { VOICE_TICK_MS, bump, atLeast, counter, createVoiceMeter, pickTop, pickTopN, topServers, topSupporters, viewerStats, percentiler, titleFor, buildAll, write, read, latestYear, dueYear, forget };
+module.exports = { VOICE_TICK_MS, bump, atLeast, counter, createVoiceMeter, pickTop, pickTopN, topServers, topSupporters, viewerStats, percentiler, titleFor, buildAll, write, read, latestYear, dueYear, forget, TEST_MAX_PEOPLE, TEST_MAX_AHEAD_MS, setTest, popupFor, popupSeen };

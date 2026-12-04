@@ -1138,6 +1138,67 @@ function recapValue(data, key, kind) {
   if (kind === 'servers') return v.length ? v.map((s) => `${s.name} (+${s.gained.toLocaleString()})`).join(', ') : '—';
   return typeof v === 'number' ? v.toLocaleString() : String(v);
 }
+// Lines the recap popup up for picked accounts, now or at a set time, so it can be seen the way people will get it in January.
+function RecapPopupTest({ year }) {
+  const { say } = useAdm();
+  const [picked, setPicked] = useState([]);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  const [when, setWhen] = useState(''); // a datetime-local value, empty for right away
+  const [tests, setTests] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api('/admin/recap/popup-tests').then((r) => setTests(r.tests)).catch((e) => say(e.message, 'error')), [say]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!q.trim()) { setFound(null); return undefined; }
+    const id = setTimeout(() => api('/admin/users?q=' + encodeURIComponent(q.trim())).then((r) => setFound(r.users)).catch((e) => say(e.message, 'error')), 250);
+    return () => clearTimeout(id);
+  }, [q, say]);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const at = when ? new Date(when).getTime() : null;
+      setTests((await api('/admin/recap/popup-tests', { method: 'POST', body: { userIds: picked.map((u) => u.id), year, at } })).tests);
+      setPicked([]); say(at && at > Date.now() ? 'Popup scheduled' : 'Popup sent');
+    } catch (e) { say(e.message, 'error'); }
+    setBusy(false);
+  };
+  const remove = async (id) => {
+    try { setTests((await api('/admin/recap/popup-tests/' + encodeURIComponent(id), { method: 'DELETE' })).tests); } catch (e) { say(e.message, 'error'); }
+  };
+  return (
+    <div className="adm-card">
+      <h3>Test the popup</h3>
+      <p className="adm-muted">The people you pick get the {year} recap popup as it will look to them, built from the data Aduna has when it opens. An open app picks it up within about a minute.</p>
+      <input className="adm-input" type="search" placeholder="Search for people to add" value={q} onChange={(e) => setQ(e.target.value)} />
+      {found && !found.length && <p className="adm-muted">No one matches.</p>}
+      {found && found.map((u) => (
+        <div className="adm-row adm-line" key={u.id}>
+          <div className="adm-who"><Face u={u} /><div><b>{u.displayName}</b> <span className="adm-muted">@{u.username}</span></div></div>
+          <button type="button" className="adm-btn small" disabled={picked.some((p) => p.id === u.id)} onClick={() => setPicked((p) => [...p, u])}>Add</button>
+        </div>
+      ))}
+      {picked.map((u) => (
+        <div className="adm-row adm-line" key={u.id}>
+          <span>Picked: <b>{u.displayName}</b> <span className="adm-muted">@{u.username}</span></span>
+          <button type="button" className="adm-btn small" onClick={() => setPicked((p) => p.filter((x) => x.id !== u.id))}>Unpick</button>
+        </div>
+      ))}
+      <div className="adm-row">
+        <label className="adm-field"><span>When (empty for now)</span><input className="adm-input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
+        <button type="button" className="adm-btn primary" disabled={busy || !picked.length} onClick={send}>{when ? 'Schedule popup' : 'Send popup'}</button>
+        <button type="button" className="adm-btn" onClick={load}>Refresh</button>
+      </div>
+      {tests.map((t) => (
+        <div className="adm-row adm-line" key={t.user.id}>
+          <span><b>{t.user.displayName}</b> <span className="adm-muted">@{t.user.username} · {t.year} · {t.seenAt ? 'closed ' + new Date(t.seenAt).toLocaleString() : (t.at > Date.now() ? 'due ' : 'waiting since ') + new Date(t.at).toLocaleString()}</span></span>
+          <button type="button" className="adm-btn small" onClick={() => remove(t.user.id)}>Remove</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Recap() {
   const { me, say } = useAdm();
   const thisYear = new Date().getUTCFullYear();
@@ -1188,6 +1249,7 @@ function Recap() {
           </div>
         ))}
       </div>
+      <RecapPopupTest year={year} />
       {data && (
         <>
           <div className="adm-card">
