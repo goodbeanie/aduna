@@ -1147,5 +1147,14 @@
       { "title": "Recap popup", "text": "From January to March, people with a recap for the year that ended get a popup once with a button to watch it." },
       { "title": "Test the popup", "text": "In /admin > Recap, creator accounts can pick up to 25 people and send them the popup now or at a set time." }
     ]
+  },
+  {
+    "id": "2026.12.4",
+    "date": "2026-12-04",
+    "title": "Recap opens fullscreen",
+    "items": [
+      { "title": "Fullscreen recap", "text": "Watching the recap from the popup now fills the screen. The picture stays vertical and the sides show a blurred copy of its colours. Close, the Your year and Everyone tabs and the play controls no longer get cut off. Esc closes it." },
+      { "title": "Invite at the top", "text": "The \"your year is here\" popup is now a slim bar across the top of the page with a Watch button and an X, so it does not cover what you are doing." }
+    ]
   }
 ]

@@ -8,6 +8,7 @@ import './recapshare.css';
 const CHECK_MS = 60_000;
 
 // "Your year in review is here", shown once when the server says it is time: in January for the year that ended, or when a creator lined up a test.
+// First a slim bar across the top of the page (nothing is blocked); Watch opens the recap fullscreen.
 export default function RecapPopup({ me }) {
   const [popup, setPopup] = useState(null);
   const [watching, setWatching] = useState(false);
@@ -26,29 +27,45 @@ export default function RecapPopup({ me }) {
     return () => { dead = true; clearTimeout(first); clearInterval(every); document.removeEventListener('visibilitychange', check); };
   }, [waiting]);
 
-  if (!popup) return null;
   const close = () => {
+    if (!popup) return;
     api('/recap/popup/seen', { method: 'POST', body: { year: popup.year, test: popup.test, at: popup.at } }).catch(() => {});
     setPopup(null);
   };
 
+  // Escape closes the fullscreen recap
+  useEffect(() => {
+    if (!watching) return undefined;
+    const key = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!popup) return null;
+
+  if (!watching) {
+    return createPortal(
+      <div className="rp-bar" role="region" aria-label="Year in review">
+        <span className="rp-bar-ico" aria-hidden="true"><Icon name="play" size={16} /></span>
+        <span className="rp-bar-text">
+          <b>Your {popup.year} on Aduna is here</b>
+          <span className="rp-bar-sub"> See how your year went, and everyone's.</span>
+        </span>
+        <button type="button" className="btn primary rp-bar-watch" onClick={() => setWatching(true)}><Icon name="play" size={14} /> Watch</button>
+        <button type="button" className="icon-btn rp-bar-x" onClick={close} aria-label="Not now" title="Not now"><Icon name="close" size={16} /></button>
+      </div>,
+      document.body,
+    );
+  }
+
   return createPortal(
-    <div className="rs-back" role="dialog" aria-modal="true" aria-label="Year in review">
-      <div className="rs-panel">
-        {watching ? (
-          <>
-            <button type="button" className="btn ghost rs-exit" onClick={close}><Icon name="close" size={16} /> Close</button>
-            <RecapSettings me={me} recap={popup} />
-          </>
-        ) : (
-          <div className="rs-invite">
-            <h2>Your {popup.year} on Aduna is here</h2>
-            <p>See how your year went, and everyone's.</p>
-            <button type="button" className="btn primary" autoFocus onClick={() => setWatching(true)}><Icon name="play" size={16} /> Watch</button>
-            <button type="button" className="btn ghost" onClick={close}>Not now</button>
-          </div>
-        )}
-      </div>
+    <div className="rp-full" role="dialog" aria-modal="true" aria-label="Year in review">
+      <RecapSettings
+        me={me}
+        recap={popup}
+        immersive
+        header={<button type="button" className="btn ghost rp-close" onClick={close}><Icon name="close" size={16} /> Close</button>}
+      />
     </div>,
     document.body,
   );

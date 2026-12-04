@@ -203,7 +203,9 @@ function Scene({ s, ms, last, numRef, year }) {
 
 // received: a recap someone shared into a chat, shown over the chat (no Share button). autoPlay starts it as soon as it opens.
 // songs is up to four songs: one plays the whole video, more take turns and cross over (songWindows in recap.js).
-export function Player({ scenes, year, kind, look, songs, name, received = false, autoPlay = false }) {
+// immersive: the player fills a fullscreen overlay (the year-in-review popup). The 9:16 picture is sized to the screen's height and a blurred copy of
+// its gradient fills the sides. Everywhere else (Settings, admin, the chat viewer) it stays a card in its own column.
+export function Player({ scenes, year, kind, look, songs, name, received = false, autoPlay = false, immersive = false }) {
   const total = totalMs(kind);
   const tl = useMemo(() => timeline(scenes, total), [scenes, total]);
   // Each song plays from its start: a search pick is Apple's 30 second preview (the part chosen for the profile card is ignored here).
@@ -409,7 +411,10 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
   const playing = status === 'playing';
 
   return (
-    <div className="rc">
+    <div className={'rc' + (immersive ? ' immersive' : '')}>
+      {immersive && (
+        <div className="rc-backdrop" aria-hidden="true" style={{ backgroundImage: stageStyle.backgroundImage, backgroundSize: stageStyle.backgroundSize, backgroundPosition: stageStyle.backgroundPosition }} />
+      )}
       <div className="rc-frame">
         <div ref={stage} className={'rc-stage' + (status === 'idle' ? ' idle' : '') + (playing ? '' : ' halted')} style={stageStyle} role="group" aria-label={kind === 'mine' ? `Your ${year} on Aduna` : `Aduna in ${year}`}>
           <canvas ref={cv} className="rc-canvas" aria-hidden="true" />
@@ -446,7 +451,8 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
   );
 }
 
-export function RecapSettings({ me, recap }) {
+// immersive + header: the fullscreen popup. header (the Close button) sits in the top row, next to the Your year / Everyone tabs.
+export function RecapSettings({ me, recap, immersive = false, header = null }) {
   const { lang } = useLang();
   const themes = useProfileThemes();
   const hasMine = !!(recap && recap.mine);
@@ -466,16 +472,18 @@ export function RecapSettings({ me, recap }) {
     return Array.isArray(g.topSongs) && g.topSongs.length ? g.topSongs : g.topSong ? [g.topSong] : [];
   }, [view, mySong, recap]);
 
+  const tabs = hasMine && (
+    <div className="mode-pick rc-views">
+      <button type="button" className={view === 'mine' ? 'on' : ''} onClick={() => setView('mine')}>Your year</button>
+      <button type="button" className={view === 'global' ? 'on' : ''} onClick={() => setView('global')}>Everyone</button>
+    </div>
+  );
+
   return (
-    <div className="recap-settings">
-      {hasMine && (
-        <div className="mode-pick rc-views">
-          <button type="button" className={view === 'mine' ? 'on' : ''} onClick={() => setView('mine')}>Your year</button>
-          <button type="button" className={view === 'global' ? 'on' : ''} onClick={() => setView('global')}>Everyone</button>
-        </div>
-      )}
+    <div className={'recap-settings' + (immersive ? ' immersive' : '')}>
+      {immersive ? <div className="rc-head">{header}{tabs}</div> : tabs}
       {scenes
-        ? <Player key={view} scenes={scenes} year={recap.year} kind={view} look={look} songs={songs} name={me && (me.displayName || me.username)} />
+        ? <Player key={view} scenes={scenes} year={recap.year} kind={view} look={look} songs={songs} name={me && (me.displayName || me.username)} immersive={immersive} />
         : <p className="hint">There is nothing to show here yet.</p>}
     </div>
   );
