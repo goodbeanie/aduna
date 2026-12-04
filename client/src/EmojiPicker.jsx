@@ -25,7 +25,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: just don't remember */ } },
 };
 
-export default function EmojiPicker({ onPick, onCustom, onManage }) {
+export default function EmojiPicker({ onPick, onCustom, onManage, unicodeOnly }) {
   const { lib } = useEmoji();
   const [data, setData] = useState(null);
   const [codes, setCodes] = useState(null);
@@ -59,15 +59,15 @@ export default function EmojiPicker({ onPick, onCustom, onManage }) {
     const words = t.split(/\s+/);
     const hit = (it) => { const hay = (it[1] + ' ' + it[2] + (names.get(it[0]) || '')).toLowerCase(); return words.every((w) => hay.includes(w)); };
     const emoji = groups.flatMap((g) => g.items.filter(hit)).slice(0, 240);
-    const custom = lib.filter((c) => words.every((w) => c.name.includes(w)));
+    const custom = unicodeOnly ? [] : lib.filter((c) => words.every((w) => c.name.includes(w)));
     return { emoji, custom };
-  }, [q, groups, lib, names]);
+  }, [q, groups, lib, names, unicodeOnly]);
 
   // The row pinned under the search box: what you picked last (unicode and custom emoji), or a few quick picks until you have picked something.
   const quick = useMemo(() => {
     const list = recent.length ? recent : EMOJIS;
-    return list.filter((e) => !String(e).startsWith('c:') || lib.some((c) => c.id === e.slice(2))).slice(0, 9);
-  }, [recent, lib]);
+    return list.filter((e) => !String(e).startsWith('c:') || (!unicodeOnly && lib.some((c) => c.id === e.slice(2)))).slice(0, 9);
+  }, [recent, lib, unicodeOnly]);
 
   function remember(key) {
     const next = [key, ...recent.filter((x) => x !== key)].slice(0, 24);
@@ -90,7 +90,7 @@ export default function EmojiPicker({ onPick, onCustom, onManage }) {
     setActive((a) => (a === cur ? a : cur));
   }, []);
 
-  const hasCustom = lib.length > 0 || !!onManage;
+  const hasCustom = !unicodeOnly && (lib.length > 0 || !!onManage);
   const tabs = TABS.filter((t) => t.id !== 'custom' || hasCustom);
   const showHover = (label) => { if (hoverEl.current) hoverEl.current.textContent = label; };
 

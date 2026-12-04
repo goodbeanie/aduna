@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Select } from './Controls.jsx';
 import { api } from './api.js';
 import { Icon } from './ui.jsx';
+import EmojiPicker from './EmojiPicker.jsx';
+import { UEmoji } from './Emoji.jsx';
 import { askConfirm } from './Dialogs.jsx';
 import { layoutOf, moveChannel, moveCategory, saveLayout } from './layout.js';
 import { can, isOwner, belowMe, channelPerms, channelPermsFor } from './perms.js';
@@ -105,6 +107,7 @@ export function ChannelSettings({ server, channel, me, onChange, onClose }) {
 function Overview({ server, channel, onChange, onClose }) {
   const { err, busy, run } = useSave(onChange);
   const [name, setName] = useState(channel.name);
+  const [picking, setPicking] = useState(false);
   const base = `/servers/${server.id}`;
   const lay = layoutOf(server);
   const catId = lay.chans.find((x) => x.id === channel.id)?.categoryId || null;
@@ -113,6 +116,7 @@ function Overview({ server, channel, onChange, onClose }) {
   const move = (next) => run(() => saveLayout(api, server.id, next));
   const rename = (e) => { e.preventDefault(); if (name.trim()) run(() => api(`${base}/channels/${channel.id}`, { method: 'PATCH', body: { name } })); };
   const del = async () => { if (await run(() => api(`${base}/channels/${channel.id}`, { method: 'DELETE' }))) onClose(); };
+  const setEmoji = (emoji) => { setPicking(false); run(() => api(`${base}/channels/${channel.id}`, { method: 'PATCH', body: { emoji } })); };
   const cats = server.categories || [];
   return (
     <>
@@ -122,6 +126,14 @@ function Overview({ server, channel, onChange, onClose }) {
         <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} />
         <button className="btn primary" disabled={busy || !name.trim() || name === channel.name}>Rename</button>
       </form>
+      <label>EMOJI</label>
+      <p className="muted small hint">Shows next to the channel name instead of the #.</p>
+      <div className="upload-row">
+        <span className="chan-emoji-now">{channel.emoji ? <UEmoji e={channel.emoji} /> : '#'}</span>
+        <button type="button" className="btn" disabled={busy} onClick={() => setPicking(!picking)}>{channel.emoji ? 'Change emoji' : 'Add emoji'}</button>
+        {channel.emoji && <button type="button" className="btn" disabled={busy} onClick={() => setEmoji('')}>Remove</button>}
+      </div>
+      {picking && <div className="chan-emoji-box"><EmojiPicker unicodeOnly onPick={setEmoji} /></div>}
       {cats.length > 0 && (
         <>
           <label>CATEGORY</label>
