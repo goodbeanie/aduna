@@ -1109,7 +1109,7 @@ function Switches() {
 
 // ---------- yearly recap ----------
 // Creator accounts only (server/recap.js). Builds a recap from the live data to try it. Nothing is saved, so it cannot stand in for the real one that
-// is built in January. You see the global recap and one person's: your own, or any account you pick to try it as.
+// is built on 25 December at 00:00 Vancouver time. You see the global recap and one person's: your own, or any account you pick to try it as.
 const GLOBAL_ROWS = [
   ['Messages sent', 'messages'], ['Hours in voice', 'vcHours'], ['People', 'users'], ['Joined this year', 'joinedThisYear'], ['Credits earned', 'credits', 'counted'],
   ['Quests finished', 'quests', 'counted'], ['Busiest day', 'busiestDay'], ['Busiest hour (UTC)', 'busiestHour', 'hour'], ['Most-used emoji', 'topEmoji'],
@@ -1138,7 +1138,7 @@ function recapValue(data, key, kind) {
   if (kind === 'servers') return v.length ? v.map((s) => `${s.name} (+${s.gained.toLocaleString()})`).join(', ') : '—';
   return typeof v === 'number' ? v.toLocaleString() : String(v);
 }
-// Lines the recap popup up for picked accounts, now or at a set time, so it can be seen the way people will get it in January.
+// Lines the recap popup up for picked accounts, now or at a set time, so it can be seen the way people will get it on 25 December.
 function RecapPopupTest({ year }) {
   const { say } = useAdm();
   const [picked, setPicked] = useState([]);
@@ -1230,7 +1230,7 @@ function Recap() {
     <>
       <div className="adm-card">
         <h3>Generate a test recap</h3>
-        <p className="adm-muted">Builds the recap from the data Aduna has right now. Nothing is saved or shown to anyone else. The real one is built by itself in January.</p>
+        <p className="adm-muted">Builds the recap from the data Aduna has right now. Nothing is saved or shown to anyone else. The real one is built by itself on 25 December at 12:00 am Vancouver time.</p>
         <div className="adm-row">
           <label className="adm-field"><span>Year</span>
             <select value={year} onChange={(e) => setYear(Number(e.target.value))}>

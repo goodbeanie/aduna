@@ -140,7 +140,8 @@ const world = () => ({
   assert.strictEqual(g.busiestHour, 23);
   assert.strictEqual(g.credits, 300, 'only people who were counted add to it');
   assert.strictEqual(g.friendships, 1); assert.strictEqual(g.serversCreated, 1); assert.strictEqual(g.clips, 1);
-  assert.strictEqual(g.topSong.title.trim().toLowerCase(), 'low tide', 'the same title with different spacing and case is one song');
+  assert.strictEqual(g.topSong, null, 'a and b use uploaded clips, which are never one of everyone\'s songs');
+  assert.deepStrictEqual(g.topSongs, []);
   assert.strictEqual(g.topTheme, 'dusk', 'a custom gradient is not a theme to rank');
   assert.deepStrictEqual([g.wordle, g.contexto, g.puzzle], [7, 1, 7]);
   step('global: totals, busiest day and hour, most-used emoji, song and theme');
@@ -153,12 +154,15 @@ const world = () => ({
   assert.strictEqual(R.buildAll(withTrack, Y, () => 0).users.a.song, null, 'a preview from outside Apple is not kept');
   step('a song picked from the search keeps its preview address');
 
+  const track = (tid, title) => ({ kind: 'track', tid, title, artist: 'x', art: '', preview: `https://audio-ssl.itunes.apple.com/${tid}.m4a`, link: '' });
   const two = world();
-  two.users.c.song = { id: 'u'.repeat(32), title: 'Other One' };
+  two.users.a.song = track(1, 'Low Tide'); two.users.b.song = track(1, 'low tide '); two.users.c.song = track(2, 'Other One');
   const both = R.buildAll(two, Y, () => 0).global;
-  assert.deepStrictEqual(both.topSongs.map((s) => s.title), ['Low Tide', 'Other One'], 'the two most used songs, the most used first');
+  assert.deepStrictEqual(both.topSongs.map((s) => s.title), ['Low Tide', 'Other One'], 'the two most used songs, the most used first, the same title with different spacing and case is one song');
   assert.strictEqual(both.topSong.title, 'Low Tide');
-  assert.strictEqual(g.topSongs.length, 1, 'one song in use is one song');
+  const one = world();
+  one.users.a.song = track(1, 'Low Tide'); one.users.b.song = track(1, 'low tide ');
+  assert.strictEqual(R.buildAll(one, Y, () => 0).global.topSongs.length, 1, 'one song in use is one song');
   assert.deepStrictEqual(R.pickTopN(new Map([['a', 3], ['b', 2], ['c', 2]]), 2, () => 0), ['a', 'b']);
   assert.deepStrictEqual(R.pickTopN(new Map([['a', 3]]), 2), ['a']);
   assert.deepStrictEqual(R.pickTopN(new Map(), 2), []);
@@ -246,6 +250,47 @@ const world = () => ({
   assert.strictEqual(built.global.scrolls, 40);
   assert.strictEqual(R.buildAll({ users: { x: { id: 'x', username: 'x' } } }, Y).global.scrolls, null, 'nobody counted: null');
   step('viewer stats: posts viewed, liked, commented on and shared, and scrolls');
+}
+{
+  // everyone's recap only plays songs from Apple's search, never a clip somebody uploaded
+  const prev = 'https://audio-ssl.itunes.apple.com/x.m4a';
+  const track = (tid, title) => ({ kind: 'track', tid, title, artist: 'A', preview: prev });
+  const users = {};
+  const add = (id, song) => { users[id] = { id, username: id, createdAt: 1, song }; };
+  for (const id of ['u1', 'u2', 'u3', 'u4']) add(id, { id: 'c'.repeat(32), title: 'My own clip', mime: 'audio/mpeg' }); // four uploads: the most used of all
+  add('u5', track(1, 'Midnight City')); add('u6', track(2, 'Night Drive'));
+  const g = R.buildAll({ users }, Y, () => 0).global;
+  assert.deepStrictEqual(g.topSongs.map((s) => s.title), ['Midnight City', 'Night Drive'], 'an uploaded clip is never one of the songs, however many people use it');
+  assert.ok(g.topSongs.every((s) => s.kind === 'track' && s.tid && s.url), 'each one is an Apple preview');
+  assert.strictEqual(g.topSong.title, 'Midnight City');
+  const own = R.buildAll({ users }, Y, () => 0);
+  assert.strictEqual(own.global.topSongs.some((s) => s.id), false);
+  step('everyone\'s recap: only Apple songs, uploaded clips are left out');
+}
+{
+  // opens on 25 December at 00:00 Vancouver time = 07:00 UTC (British Columbia stays on UTC-7 all year since March 2026)
+  assert.strictEqual(R.releaseAt(Y), Date.UTC(Y, 11, 25, 7));
+  assert.strictEqual(new Date(R.releaseAt(Y)).toLocaleString('en-US', { timeZone: 'America/Vancouver', hourCycle: 'h23' }), '12/25/2026, 00:00:00', '25 December, midnight, in Vancouver');
+  const before = R.releaseAt(Y) - 1;
+  assert.strictEqual(R.openYear(before), null, 'not a second early');
+  assert.strictEqual(R.openYear(R.releaseAt(Y)), Y, 'open from the moment it is 25 December in Vancouver');
+  assert.strictEqual(R.openYear(Date.UTC(Y + 1, 2, 31)), Y, 'still open through March');
+  assert.strictEqual(R.openYear(Date.UTC(Y + 1, 3, 1)), null);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recap-'));
+  try {
+    assert.strictEqual(R.dueYear(dir, before), null, 'nothing is built before it opens');
+    assert.strictEqual(R.dueYear(dir, R.releaseAt(Y)), Y, 'it is built the moment it opens');
+    R.write(dir, Y, R.buildAll({ users: {} }, Y));
+    assert.strictEqual(R.dueYear(dir, R.releaseAt(Y) + 1000), null, 'and only once');
+    assert.strictEqual(R.latestYear(dir, Date.UTC(Y, 11, 26)), Y);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const u = {}, has = () => true;
+  assert.strictEqual(R.popupFor(u, Y, has, before), null, 'no popup before it opens');
+  assert.deepStrictEqual(R.popupFor(u, Y, has, R.releaseAt(Y)), { year: Y, test: false, at: null });
+  assert.strictEqual(R.popupSeen(u, { year: Y, test: false }, before), false, 'it cannot be marked seen before it opens');
+  assert.strictEqual(R.popupSeen(u, { year: Y, test: false }, R.releaseAt(Y) + 5000), true);
+  assert.strictEqual(R.popupFor(u, Y, has, R.releaseAt(Y) + 6000), null, 'shown once');
+  step('release: 25 December 00:00 Vancouver time, built and shown from that moment and not before');
 }
 {
   const jan = Date.UTC(Y + 1, 0, 10), dec = at(12, 3);
