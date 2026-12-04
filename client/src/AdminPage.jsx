@@ -1114,14 +1114,18 @@ const GLOBAL_ROWS = [
   ['Messages sent', 'messages'], ['Hours in voice', 'vcHours'], ['People', 'users'], ['Joined this year', 'joinedThisYear'], ['Credits earned', 'credits', 'counted'],
   ['Quests finished', 'quests', 'counted'], ['Busiest day', 'busiestDay'], ['Busiest hour (UTC)', 'busiestHour', 'hour'], ['Most-used emoji', 'topEmoji'],
   ['Most popular songs', 'topSongs', 'songs'], ['Fastest growing servers', 'topServers', 'servers'], ['Most-used theme', 'topTheme'], ['Friendships made', 'friendships'], ['Servers created', 'serversCreated'],
-  ['Files shared', 'files'], ['Wordle solves', 'wordle'], ['Contexto solves', 'contexto'], ['Puzzle solves', 'puzzle'],
+  ['Files shared', 'files'], ['Posts shared', 'posts'], ['Likes on posts', 'postLikes'], ['Comments on posts', 'postComments'], ['Views on posts', 'postViews'], ['People who viewed posts', 'postViewers'],
+  ['Scrolls through the feed', 'scrolls', 'counted'],
+  ['Wordle solves', 'wordle'], ['Contexto solves', 'contexto'], ['Puzzle solves', 'puzzle'],
   ['Badges earned', 'badges', 'counted'], ['Longest call (min)', 'longestCallMin'],
 ];
 const USER_ROWS = [
   ['Messages sent', 'messages'], ['Hours in voice', 'vcHours'], ['Credits earned', 'credits', 'counted'], ['Quests finished', 'quests', 'counted'], ['Busiest day', 'busiestDay'],
   ['Favourite hour (UTC)', 'favoriteHour', 'hour'], ['Title', 'title'], ['Most-used emoji', 'topEmoji'], ['Longest call (min)', 'longestCallMin'], ['Friends made', 'friends'],
-  ['Badges earned', 'badges', 'counted'], ['Badges held', 'badgesHeld'], ['Files shared', 'files'], ['Wordle solves', 'wordle'], ['Contexto solves', 'contexto'],
-  ['Puzzle solves', 'puzzle'], ['Best streak', 'bestStreak'], ['Top % in voice time', 'topPercent.vc', 'percent'], ['Top % in messages', 'topPercent.messages', 'percent'], ['Profile song', 'song', 'song'],
+  ['Badges earned', 'badges', 'counted'], ['Badges held', 'badgesHeld'], ['Files shared', 'files'], ['Posts shared', 'posts'], ['Likes on posts', 'postLikes'], ['Comments on posts', 'postComments'],
+  ['Views on posts', 'postViews'], ['People who viewed posts', 'postViewers'], ['Posts viewed', 'postsViewed'], ['Posts liked', 'postsLiked'], ['Comments left', 'postsCommented'],
+  ['Scrolls through the feed', 'scrolls', 'counted'], ['Wordle solves', 'wordle'], ['Contexto solves', 'contexto'],
+  ['Puzzle solves', 'puzzle'], ['Best streak', 'bestStreak'], ['Top % in voice time', 'topPercent.vc', 'percent'], ['Top % in messages', 'topPercent.messages', 'percent'], ['Profile song', 'song', 'song'], ['Song from a post', 'postSong', 'song'],
 ];
 function recapValue(data, key, kind) {
   const v = key.split('.').reduce((o, k) => (o ? o[k] : undefined), data);
@@ -1187,7 +1191,7 @@ function Recap() {
         <>
           <div className="adm-card">
             <h3>Watch it</h3>
-            <p className="adm-muted">The same video people get in Settings (30 seconds for a person, 60 for everyone), played from this test recap. Switch between {who ? `${who}'s` : 'your'} year and everyone's.</p>
+            <p className="adm-muted">The same video people get in Settings (a minute, for a person and for everyone), played from this test recap. Switch between {who ? `${who}'s` : 'your'} year and everyone's.</p>
             <RecapSettings key={built} me={data.user || profile || me} recap={data} />
           </div>
           <div className="adm-card">

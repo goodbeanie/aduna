@@ -6,19 +6,20 @@ import { useProfileThemes, userTheme, findProfileTheme, lightness } from './prof
 import { songUrl } from './ProfileSong.jsx';
 import ShareSheet from './ShareSheet.jsx';
 import { tossfaceUrl } from './tossface.js';
-import { DEFAULT_LOOK, SUPPORTER_TIERS, XFADE_MS, buildScenes, countText, fmtCount, inThird, recapToken, sceneAt, shareText, songGain, songWindows, timeline, totalMs } from './recap.js';
+import { DEFAULT_LOOK, SUPPORTER_TIERS, TOTAL_MS, XFADE_MS, buildScenes, countText, fmtCount, inThird, ownSongs, recapToken, sceneAt, shareText, songGain, songWindows, timeline } from './recap.js';
 import { imageUrl } from './image.js';
 import { serverInitials } from './ui.jsx';
 
-// Settings > Year in review. Two versions with the same kind of scenes: the global one (60 seconds, the same for everyone, painted with the most popular
-// profile theme and played over the two most popular songs) and the person's own (30 seconds, their theme, their profile song). What goes into the scenes,
-// and which stat is picked, is in recap.js. The numbers come from GET /api/recap and are counts only, apart from the names and pictures of the fastest growing public servers.
+// Settings > Year in review. Two versions with the same kind of scenes, both a minute long: the global one (the same for everyone, painted with the most popular
+// profile theme and played over the two most popular songs) and the person's own (their theme, their profile song and then a song from one of their posts
+// or the most popular profile song). What goes into the scenes, and which stat is picked, is in recap.js. The numbers come from GET /api/recap and are counts only,
+// apart from the names and pictures of the fastest growing public servers.
 
 const BG_POS = ['0% 0%', '100% 0%', '100% 100%', '0% 100%', '50% 50%', '0% 50%']; // the gradient drifts to a new corner each scene
 const FADE_IN_MS = 1500, FADE_OUT_MS = 2500;
 const gainAt = (t, total) => Math.max(0, Math.min(1, t / FADE_IN_MS, (total - t) / FADE_OUT_MS));
 
-// Where a song is at video time ms. In a person's own recap a song shorter than its stretch of the video starts over. In the global one it plays once.
+// Where a song is at video time ms. When a person's own recap has just one song, a song shorter than the video starts over. With two songs, and in the global one, each plays once.
 const spot = (a, ms, repeat) => (repeat && Number.isFinite(a.duration) && a.duration > 0 ? (ms / 1000) % a.duration : ms / 1000);
 function setVolume(g, a, v) {
   if (g && g.gain) g.gain.gain.value = v; else if (a) a.volume = v;
@@ -203,10 +204,10 @@ function Scene({ s, ms, last, numRef, year }) {
 // received: a recap someone shared into a chat, shown over the chat (no Share button). autoPlay starts it as soon as it opens.
 // songs is one or two songs: one plays the whole video, two cross over in the middle (songWindows in recap.js).
 export function Player({ scenes, year, kind, look, songs, name, received = false, autoPlay = false }) {
-  const total = totalMs(kind);
+  const total = TOTAL_MS;
   const tl = useMemo(() => timeline(scenes, total), [scenes, total]);
-  // Each song plays from its start: a search pick is Apple's 30 second preview (the part chosen for the profile card is ignored here),
-  // and in a person's own recap a song that is shorter than its stretch of the video starts over. The global recap plays each song once.
+  // Each song plays from its start: a search pick is Apple's 30 second preview (the part chosen for the profile card is ignored here).
+  // A person's own recap with only one song starts it over when it ends; with two songs, and in the global recap, each plays once.
   const tracks = useMemo(() => (songs || []).map((song) => ({ song, src: songUrl(song) })).filter((x) => x.src).slice(0, 2), [songs]);
   const wins = useMemo(() => songWindows(tracks.length, total), [tracks.length, total]);
   const hasSong = tracks.length > 0;
@@ -229,7 +230,7 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
   const audios = useRef([]), graphs = useRef([]); // one audio element and one Web Audio gain per song
   const rgbs = useMemo(() => look.colors.map(toRgb), [look]);
   const live = useRef({});
-  const repeat = kind === 'mine';
+  const repeat = kind === 'mine' && tracks.length < 2;
   live.current = { scenes, tl, wins, rgbs, reduce, total, repeat };
 
   const fail = useCallback(() => { badRef.current = true; setAudioBad(true); }, []);
@@ -456,10 +457,11 @@ export function RecapSettings({ me, recap }) {
   const look = useMemo(() => (theme && Array.isArray(theme.colors) && theme.colors.length >= 2
     ? { colors: theme.colors, angle: Number.isFinite(theme.angle) ? theme.angle : 135 }
     : DEFAULT_LOOK), [theme]);
-  // their song as it is now, falling back to the one the recap was built with; the global one has the two most popular songs
+  // their song as it is now, falling back to the one the recap was built with. Then a song from one of their posts, or the most popular profile song.
+  // The global one has the two most popular songs.
   const mySong = me && me.song && (me.song.id || me.song.url) ? me.song : recap.mine && recap.mine.song;
   const songs = useMemo(() => {
-    if (view === 'mine') return mySong ? [mySong] : [];
+    if (view === 'mine') return ownSongs(recap.mine, mySong, recap.global);
     const g = recap.global || {};
     return Array.isArray(g.topSongs) && g.topSongs.length ? g.topSongs : g.topSong ? [g.topSong] : [];
   }, [view, mySong, recap]);
