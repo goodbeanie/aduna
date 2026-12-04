@@ -2,13 +2,12 @@
 // The server sends counts only (server/recap.js) and any number can be null, which means "was not counted", not zero.
 // So a stat with no number, or a zero, is skipped and the next one in line takes its place.
 
-export const TOTAL_MS = 30000;        // someone's own recap: the video and the song are both exactly this long
-export const GLOBAL_TOTAL_MS = 60000; // the one for everyone has more to show
-export const totalMs = (kind) => (kind === 'global' ? GLOBAL_TOTAL_MS : TOTAL_MS);
+export const TOTAL_MS = 60000;        // a recap, a person's own or everyone's: the video is a minute long, with room for two songs
 export const ENTER_MS = 450;   // a scene settles for a moment before its number starts to climb
 export const COUNT_MS = 1500;  // 0 up to the value
-const MAX_STATS = 4;           // number scenes between the intro and the rest
-const MAX_STATS_GLOBAL = 6;
+const MAX_STATS = 6;           // number scenes between the intro and the rest
+const MAX_POST_STATS = 2;      // and up to two about posts after them (the creator side)
+const MAX_VIEWER_STATS = 3;    // then up to three about looking at other people's posts (the viewer side)
 export const MAX_SERVERS = 5;
 
 const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -51,7 +50,7 @@ const MINE = [
   { key: 'friends', get: (r) => r.friends, unit: ['friend made', 'friends made'], sub: () => 'New people to talk to.' },
   { key: 'badges', get: (r) => r.badges, unit: ['badge earned', 'badges earned'], sub: (r, l) => (ok(r.badgesHeld) ? `${fmtCount(r.badgesHeld, l)} in your collection now.` : 'Added to your collection.') },
 ];
-// Only used when fewer than three of the stats above exist, so the video still fills its 30 seconds.
+// Only used when the stats above do not fill the video.
 const MINE_SPARE = [
   { key: 'held', get: (r) => r.badgesHeld, unit: ['badge in your collection', 'badges in your collection'], sub: () => 'Every one is yours.' },
   { key: 'files', get: (r) => r.files, unit: ['file shared', 'files shared'], sub: () => 'Sent along the way.' },
@@ -71,6 +70,34 @@ const GLOBAL_SPARE = [
   { key: 'servers', get: (g) => g.serversCreated, unit: ['server created', 'servers created'], sub: () => 'Each one a new room.' },
   { key: 'files', get: (g) => g.files, unit: ['file shared', 'files shared'], sub: () => 'Sent along the way.' },
   { key: 'games', get: (g) => (g.wordle || 0) + (g.contexto || 0) + (g.puzzle || 0), unit: ['game won', 'games won'], sub: () => 'Wordle, Contexto and puzzles.' },
+];
+
+// Posts come after the other stats as a pair of their own: how many were shared (with the likes and comments on them) and how often they were looked at.
+const onPosts = (r, l, whose) => {
+  const bits = [];
+  if (ok(r.postLikes)) bits.push(`${fmtCount(r.postLikes, l)} ${plural(r.postLikes, 'like', 'likes')}`);
+  if (ok(r.postComments)) bits.push(`${fmtCount(r.postComments, l)} ${plural(r.postComments, 'comment', 'comments')}`);
+  return bits.length ? `${bits.join(' and ')} on ${whose}.` : 'Something to look back on.';
+};
+const seenBy = (r, l) => (ok(r.postViewers) ? `Seen by ${fmtCount(r.postViewers, l)} ${plural(r.postViewers, 'person', 'different people')}.` : '');
+const MINE_POSTS = [
+  { key: 'posts', get: (r) => r.posts, unit: ['post shared', 'posts shared'], sub: (r, l) => onPosts(r, l, 'your posts') },
+  { key: 'views', get: (r) => r.postViews, unit: ['view on your posts', 'views on your posts'], sub: seenBy },
+];
+const GLOBAL_POSTS = [
+  { key: 'posts', get: (g) => g.posts, unit: ['post shared', 'posts shared'], sub: (g, l) => onPosts(g, l, 'those posts') },
+  { key: 'views', get: (g) => g.postViews, unit: ['view on posts', 'views on posts'], sub: seenBy },
+];
+
+// And what they did as a viewer, after the creator side: the posts they looked at, the ones they liked and how far they scrolled. The lines never say "you", because
+// inThird() turns a recap into somebody else's and only knows "your". Everyone's recap only adds the scrolls, since its views and likes are the post numbers above.
+const MINE_VIEWER = [
+  { key: 'seen', get: (r) => r.postsViewed, unit: ['post viewed', 'posts viewed'], sub: (r, l) => (ok(r.postsLiked) ? `${fmtCount(r.postsLiked, l)} of them earned a like.` : 'Plenty to look at.') },
+  { key: 'liked', get: (r) => r.postsLiked, unit: ['post liked', 'posts liked'], sub: (r, l) => (ok(r.postsCommented) ? `Plus ${fmtCount(r.postsCommented, l)} ${plural(r.postsCommented, 'comment', 'comments')} left behind.` : 'Hearts, all year long.') },
+  { key: 'scrolls', get: (r) => r.scrolls, unit: ['scroll through the feed', 'scrolls through the feed'], sub: () => 'One swipe at a time.' },
+];
+const GLOBAL_VIEWER = [
+  { key: 'scrolls', get: (g) => g.scrolls, unit: ['scroll through the feed', 'scrolls through the feed'], sub: () => 'Across everyone on Aduna.' },
 ];
 
 function pickStats(rec, list, spare, lang, max = MAX_STATS) {
@@ -113,7 +140,7 @@ const SPOTS = ['tl', 'br', 'c', 'bl'];
 const EXTRA_SPOTS = ['tl', 'br', 'bl', 'c']; // 'tr' is kept for the scene after the stats
 
 // Messages, voice and credits keep their own corner. Any other stat that is filling in takes a spot that is still free,
-// so the stat scenes never sit in the same place. With more than four stats (the everyone recap) the spots are used again,
+// so the stat scenes never sit in the same place. With more than four stats the spots are used again,
 // never the same one twice in a row.
 function anchorStats(stats) {
   const free = SPOTS.filter((a) => !stats.some((s) => HOME[s.key] === a));
@@ -151,7 +178,7 @@ function supportersScene(g, lang) {
 }
 
 // kind is 'mine' or 'global'. Returns null when there is nothing to show.
-// Where each scene sits: the intro in the middle, then the stats (up to four for someone's own recap, up to six for everyone's: messages top left,
+// Where each scene sits: the intro in the middle, then the stats (up to six, then up to two about posts: messages top left,
 // voice bottom right, credits in the middle, the rest in the spots that are left), the servers list (global only) in the middle,
 // the fun ones top right (the global recap has three: busiest day, hour and emoji), the supporters (global only) filling the frame, the outro bottom left.
 // A missing fun stat or a short list of stats just means fewer scenes; the time is shared out by timeline().
@@ -162,7 +189,9 @@ export function buildScenes(data, kind, lang = 'en') {
   const year = data.year;
   const mine = kind === 'mine';
 
-  const stats = mine ? pickStats(rec, MINE, MINE_SPARE, lang) : pickStats(rec, GLOBAL, GLOBAL_SPARE, lang, MAX_STATS_GLOBAL);
+  const stats = mine
+    ? [...pickStats(rec, MINE, MINE_SPARE, lang), ...pickStats(rec, MINE_POSTS, [], lang, MAX_POST_STATS), ...pickStats(rec, MINE_VIEWER, [], lang, MAX_VIEWER_STATS)]
+    : [...pickStats(rec, GLOBAL, GLOBAL_SPARE, lang), ...pickStats(rec, GLOBAL_POSTS, [], lang, MAX_POST_STATS), ...pickStats(rec, GLOBAL_VIEWER, [], lang, 1)];
   const servers = mine ? null : serversScene(rec);
   if (servers) servers.main.lang = lang;
   const funs = mine ? [funMine(rec, lang)].filter(Boolean) : funGlobal(rec, lang);
@@ -211,7 +240,8 @@ export function sceneAt(tl, t) {
   return i < 0 ? tl.length - 1 : i;
 }
 
-// When each song is heard. One song runs the whole video (a person's own recap loops it if it is shorter, the global one plays it once). Two share it and cross over in the middle.
+// When each song is heard. One song runs the whole video (a person's own recap loops it if it is shorter, the global one plays it once). Two share it and cross over in the middle,
+// and each plays once.
 export const XFADE_MS = 3000;
 export function songWindows(count, total = TOTAL_MS) {
   if (count < 2) return [{ from: 0, to: total }];
@@ -224,6 +254,21 @@ export function songGain(win, t, total = TOTAL_MS) {
   const up = win.from > 0 ? (t - win.from) / XFADE_MS : 1;
   const down = win.to < total ? (win.to - t) / XFADE_MS : 1;
   return Math.max(0, Math.min(1, up, down));
+}
+
+// The songs for a person's own recap, at most two and never the same one twice: their profile song, then a song from one of their posts, then the most
+// popular profile songs on Aduna. With none of those the video has no sound.
+const sameSong = (a, b) => (a.id && a.id === b.id) || (a.tid && a.tid === b.tid) || (a.url && a.url === b.url)
+  || (!!a.title && String(a.title).trim().toLowerCase() === String(b.title || '').trim().toLowerCase());
+export function ownSongs(mine, profileSong, global) {
+  const popular = global ? [global.topSong, ...(Array.isArray(global.topSongs) ? global.topSongs : [])] : [];
+  const out = [];
+  for (const s of [profileSong, mine && mine.postSong, ...popular]) {
+    if (!s || !(s.id || s.url) || out.some((o) => sameSong(o, s))) continue;
+    out.push(s);
+    if (out.length === 2) break;
+  }
+  return out;
 }
 
 // What Share sends: the numbers and nothing else. It is only ever built when the person presses Share.

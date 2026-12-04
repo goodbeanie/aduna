@@ -95,6 +95,38 @@ function Feed({ query, empty, added, post, reels = false, focusId = null, onActi
     return () => io.disconnect();
   }, [reels, posts, onActive]);
 
+  // Scrolls, for the yearly recap: each time a different post becomes the one on screen in the reels view (the post you land on first is not one).
+  // They are added up here and one total is sent every half minute, when the tab is hidden and when the feed closes. Nothing about which posts they were.
+  const scrolled = useRef({ last: null, pending: 0 });
+  useEffect(() => {
+    if (!reels || !scroller.current || typeof IntersectionObserver === 'undefined') return undefined;
+    const st = scrolled.current;
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const id = e.isIntersecting ? e.target.dataset.post : null;
+        if (!id || id === st.last) continue;
+        if (st.last !== null) st.pending++;
+        st.last = id;
+      }
+    }, { root: scroller.current, threshold: 0.6 });
+    for (const el of scroller.current.children) if (el.dataset.post) io.observe(el);
+    return () => io.disconnect();
+  }, [reels, posts]);
+  useEffect(() => {
+    if (!reels) return undefined;
+    const st = scrolled.current;
+    const flush = () => {
+      const n = st.pending;
+      if (n < 1) return;
+      st.pending = 0;
+      api('/posts/scrolls', { method: 'POST', body: { n } }).catch(() => { st.pending += n; }); // kept for the next time if it did not get through
+    };
+    const hide = () => { if (document.visibilityState === 'hidden') flush(); };
+    const timer = setInterval(flush, 30000);
+    document.addEventListener('visibilitychange', hide);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', hide); flush(); };
+  }, [reels]);
+
   useEffect(() => { // a post you just made goes on top, and the reels view jumps up to it
     if (!added) return;
     setPosts((l) => (l.some((x) => x.id === added.id) ? l : [added, ...l]));

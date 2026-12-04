@@ -12,6 +12,7 @@
 const express = require('express');
 const security = require('./security');
 const posts = require('./posts');
+const recap = require('./recap');
 const follows = require('./follows');
 const avif = require('./avif');
 const { sniffImage, trimImage } = require('./images');
@@ -20,6 +21,7 @@ const PENDING_MS = 3600_000;
 const MAX_PENDING = posts.LIMITS.images; // uploaded pictures waiting for their post: one post's worth
 const MAX_SIDE_IN = 16000; // the longest side of a picture we will even try to decode
 const VIEW_GAP_MS = 30 * 60_000; // the same person's repeat views of one post inside this time count once
+const SCROLL_MAX = 100; // the most scrolls one report can add
 
 function create(deps) {
   const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, shop, appropriate, linkDomains, safetyHeader } = deps;
@@ -32,6 +34,7 @@ function create(deps) {
   const likeHits = new security.RateWindow(120, 60_000);
   const shareHits = new security.RateWindow(60, 60_000);
   const viewHits = new security.RateWindow(300, 60_000);
+  const scrollHits = new security.RateWindow(6, 60_000); // the app sends one total every half minute
   const followHits = new security.RateWindow(60, 3600_000);
   const reportHits = new security.RateWindow(20, 3600_000);
   const uploadHits = new security.RateWindow(20, 60_000); // ten pictures for one post, and a retry
@@ -242,6 +245,16 @@ function create(deps) {
         viewSeen.set(key, t);
         if (posts.markViewed(p, req.user.id, t)) store.save();
       }
+      res.json({ ok: true });
+    });
+
+    // Scrolls, for the yearly recap only: how many posts someone moved past in the reels feed. The app adds them up and sends one total every so often
+    // ({ n }, at most SCROLL_MAX each time). It is a counter on the person, not on any post, and it says nothing about which posts they were.
+    app.post('/api/posts/scrolls', ...gate, (req, res) => {
+      if (!scrollHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
+      const n = Math.floor(Number(req.body && req.body.n));
+      const u = db().users[req.user.id];
+      if (u && Number.isFinite(n) && n > 0) { recap.bump(u, 'scrolls', Math.min(n, SCROLL_MAX), now()); store.save(); }
       res.json({ ok: true });
     });
 

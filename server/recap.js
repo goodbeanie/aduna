@@ -4,8 +4,9 @@
 // server message is read and the text is dropped right after (DMs and group chats are encrypted, so they only count as messages).
 // Pure, no Express and no database (recap-test.js). index.js runs it in the first weeks of the year and keeps one small file per person.
 //
-// What the server already knew: messages, dms, gmsgs, calllog, friendships, clips, servers, wordle, contexto, puzzle, user.badges.
-// What it did not, so it is counted on the user from now on (u.recap[year]): credits earned, quests completed, badges earned, and time in server
+// What the server already knew: messages, dms, gmsgs, calllog, friendships, clips, servers, posts, wordle, contexto, puzzle, user.badges.
+// What it did not, so it is counted on the user from now on (u.recap[year]): credits earned, quests completed, badges earned, scrolls through the posts feed
+// (the app sends them in batches: POST /api/posts/scrolls), and time in server
 // voice channels and group calls (each person's own stay, from when someone else was there). Calls in a DM come from the call log, which keeps the
 // newest 200 per conversation. Day and hour are UTC. Friendships use the day they were accepted (older ones only have the day of the request).
 // A badge count of null means nothing was counted yet; badgesHeld is how many the person holds today.
@@ -147,10 +148,48 @@ function songOf(u) {
   return s.id ? { id: s.id, title: String(s.title || '') } : null;
 }
 
+// What people did with the posts made in the year. A post's likes and views carry no date, so they are the totals on those posts, and the author's own
+// likes and comments do not count. A post under review (hidden) is left out. song is the one from the post people reacted to most (the newest on a tie).
+function postStats(posts, users, year) {
+  const per = new Map();
+  for (const p of Object.values(posts)) {
+    if (!p || !users[p.authorId] || users[p.authorId].bot || p.hidden === true || !inYear(p.createdAt, year)) continue;
+    const likes = (Array.isArray(p.likes) ? p.likes : []).filter((x) => x !== p.authorId).length;
+    const comments = (Array.isArray(p.comments) ? p.comments : []).filter((c) => c && c.by !== p.authorId).length;
+    const s = per.get(p.authorId) || { posts: 0, likes: 0, comments: 0, views: 0, viewers: new Set(), song: null, songScore: -1, songAt: 0 };
+    s.posts++; s.likes += likes; s.comments += comments;
+    s.views += Number.isInteger(p.views) && p.views > 0 ? p.views : 0;
+    for (const v of Array.isArray(p.viewers) ? p.viewers : []) s.viewers.add(v);
+    const song = music.trackView(p.song), score = likes + comments;
+    if (song && (score > s.songScore || (score === s.songScore && p.createdAt > s.songAt))) { s.song = song; s.songScore = score; s.songAt = p.createdAt; }
+    per.set(p.authorId, s);
+  }
+  return per;
+}
+
+// What people did as the viewer of posts made in the year: how many different posts they looked at, liked, commented on and shared. Worked out from the lists
+// each post already keeps (viewers, likes, comments, shares), so nothing extra is counted for it. Like the numbers above, these are about the posts made in the
+// year, since a view or a like carries no date. A person's own posts never count for them, and a hidden post is left out.
+function viewerStats(posts, users, year) {
+  const per = new Map();
+  const of = (uid) => { let s = per.get(uid); if (!s) per.set(uid, (s = { viewed: 0, liked: 0, commented: 0, shared: 0 })); return s; };
+  for (const p of Object.values(posts)) {
+    if (!p || !users[p.authorId] || users[p.authorId].bot || p.hidden === true || !inYear(p.createdAt, year)) continue;
+    const once = (list, key) => {
+      for (const uid of new Set(Array.isArray(list) ? list : [])) if (uid !== p.authorId && users[uid] && !users[uid].bot) of(uid)[key]++;
+    };
+    once(p.viewers, 'viewed');
+    once(p.likes, 'liked');
+    once((Array.isArray(p.comments) ? p.comments : []).map((c) => c && c.by), 'commented');
+    once(p.shares, 'shared');
+  }
+  return per;
+}
+
 // db: the collections of the main database. Returns { global, users: { [id]: recap } }; people with nothing to show are left out.
 // opts.skipServer is the id of the official server, which is left out of the fastest growing ones; opts.listed says which servers may be named.
 function buildAll(db, year, rng = Math.random, opts = {}) {
-  const { users = {}, messages = {}, dms = {}, gmsgs = {}, calllog = {}, friendships = {}, clips = {}, servers = {}, wordle = {}, contexto = {}, puzzle = {} } = db;
+  const { users = {}, messages = {}, dms = {}, gmsgs = {}, calllog = {}, friendships = {}, clips = {}, servers = {}, posts = {}, wordle = {}, contexto = {}, puzzle = {} } = db;
   const per = new Map();
   const of = (uid) => { let p = per.get(uid); if (!p) per.set(uid, (p = blank())); return p; };
 
@@ -178,29 +217,33 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
     for (const uid of [f.from, f.to]) if (users[uid]) of(uid).friends++;
   }
   for (const c of Object.values(clips)) if (CLIP_STATES.has(c.state) && inYear(c.createdAt, year) && users[c.owner]) of(c.owner).clips++;
+  const postsBy = postStats(posts, users, year);
+  const viewsBy = viewerStats(posts, users, year);
 
   const people = Object.values(users).filter((u) => !u.bot && !u.deleted);
   const rows = people.map((u) => {
     const p = per.get(u.id) || blank();
     const vcSeconds = (counter(u, year, 'vcSeconds') || 0) + p.callSeconds;
     const longest = Math.max(counter(u, year, 'vcLongest') || 0, p.longestCall);
-    return { u, p, vcSeconds, longest, credits: counter(u, year, 'credits'), quests: counter(u, year, 'quests'), badges: counter(u, year, 'badges') };
+    return { u, p, vcSeconds, longest, credits: counter(u, year, 'credits'), quests: counter(u, year, 'quests'), badges: counter(u, year, 'badges'), scrolls: counter(u, year, 'scrolls') };
   });
   const topVc = percentiler(rows.map((r) => r.vcSeconds)), topMsgs = percentiler(rows.map((r) => r.p.messages));
 
   const out = {};
-  for (const { u, p, vcSeconds, longest, credits, quests, badges } of rows) {
+  for (const { u, p, vcSeconds, longest, credits, quests, badges, scrolls } of rows) {
     const wordleWins = gameTotals(wordle[u.id], 'won'), contextoWins = gameTotals(contexto[u.id], 'won'), puzzleWins = gameTotals(puzzle[u.id], 'solved');
-    const msgTop = topMsgs(p.messages), hour = pickTop(p.hours, rng);
+    const msgTop = topMsgs(p.messages), hour = pickTop(p.hours, rng), mp = postsBy.get(u.id), vw = viewsBy.get(u.id);
     const recap = {
       userId: u.id, year, messages: p.messages, files: p.files, clips: p.clips, vcHours: Math.round(vcSeconds / 3600), credits, quests,
+      posts: mp ? mp.posts : 0, postLikes: mp ? mp.likes : 0, postComments: mp ? mp.comments : 0, postViews: mp ? mp.views : 0, postViewers: mp ? mp.viewers.size : 0,
+      postsViewed: vw ? vw.viewed : 0, postsLiked: vw ? vw.liked : 0, postsCommented: vw ? vw.commented : 0, postsShared: vw ? vw.shared : 0, scrolls,
       busiestDay: pickTop(p.days, rng), favoriteHour: hour, title: titleFor(hour, msgTop), topEmoji: pickTop(p.emoji, rng),
       longestCallMin: Math.round(longest / 60), friends: p.friends, badges, badgesHeld: Array.isArray(u.badges) ? u.badges.length : 0,
       wordle: wordleWins, contexto: contextoWins, puzzle: puzzleWins, bestStreak: gameBest(wordle[u.id], contexto[u.id], puzzle[u.id]),
       topPercent: { vc: topVc(vcSeconds), messages: msgTop },
-      song: songOf(u),
+      song: songOf(u), postSong: mp ? mp.song : null,
     };
-    if (recap.messages || vcSeconds || recap.friends || recap.clips || credits || quests || wordleWins || contextoWins || puzzleWins) out[u.id] = recap;
+    if (recap.messages || vcSeconds || recap.friends || recap.clips || recap.posts || credits || quests || wordleWins || contextoWins || puzzleWins || recap.postsViewed || recap.postsLiked || scrolls) out[u.id] = recap;
   }
 
   const hours = new Map(), days = new Map(), emoji = new Map(), songs = new Map(), themes = new Map(), sample = new Map();
@@ -214,10 +257,15 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
   }
   const sum = (f) => rows.reduce((s, r) => s + f(r), 0);
   const tracked = (k) => (rows.some((r) => r[k] !== null) ? sum((r) => r[k] || 0) : null);
+  const postSum = (k) => sum((r) => (postsBy.get(r.u.id) || {})[k] || 0);
+  const postViewers = new Set();
+  for (const { u } of rows) for (const v of (postsBy.get(u.id) || { viewers: [] }).viewers) postViewers.add(v);
   const topSongs = pickTopN(songs, 2, rng).map((k) => sample.get(k)).filter(Boolean);
   const global = {
     year, users: people.length, joinedThisYear: people.filter((u) => inYear(u.createdAt, year)).length,
     messages: sum((r) => r.p.messages), files: sum((r) => r.p.files), clips: sum((r) => r.p.clips),
+    posts: postSum('posts'), postLikes: postSum('likes'), postComments: postSum('comments'), postViews: postSum('views'), postViewers: postViewers.size,
+    scrolls: tracked('scrolls'),
     vcHours: Math.round(sum((r) => r.vcSeconds) / 3600), credits: tracked('credits'), quests: tracked('quests'),
     busiestDay: pickTop(days, rng), busiestHour: pickTop(hours, rng), topEmoji: pickTop(emoji, rng),
     topSong: topSongs[0] || null, topSongs, topTheme: pickTop(themes, rng),
@@ -265,4 +313,4 @@ function forget(dir, uid) {
   for (const y of years) { try { fs.unlinkSync(path.join(dir, y, 'users', uid + '.json')); } catch { /* not there */ } }
 }
 
-module.exports = { VOICE_TICK_MS, bump, atLeast, counter, createVoiceMeter, pickTop, pickTopN, topServers, topSupporters, percentiler, titleFor, buildAll, write, read, latestYear, dueYear, forget };
+module.exports = { VOICE_TICK_MS, bump, atLeast, counter, createVoiceMeter, pickTop, pickTopN, topServers, topSupporters, viewerStats, percentiler, titleFor, buildAll, write, read, latestYear, dueYear, forget };

@@ -210,6 +210,32 @@ const world = () => ({
   step('an empty server builds an empty recap');
 }
 {
+  // viewer side of posts: worked out from each post's own lists; scrolls are a counter on the person
+  const users = { a: { id: 'a', username: 'a' }, b: { id: 'b', username: 'b' }, c: { id: 'c', username: 'c' }, bot: { id: 'bot', username: 'bot', bot: true } };
+  R.bump(users.b, 'scrolls', 30, at(5, 1)); R.bump(users.b, 'scrolls', 10, at(5, 2)); R.bump(users.b, 'scrolls', 99, Date.UTC(2027, 0, 1));
+  const post = (id, o) => ({ id, authorId: 'a', createdAt: at(4, 1), likes: [], comments: [], shares: [], viewers: [], ...o });
+  const posts = {
+    p1: post('p1', { viewers: ['b', 'a', 'bot'], likes: ['b', 'a'], comments: [{ by: 'b' }, { by: 'b' }, { by: 'a' }], shares: ['b'] }),
+    p2: post('p2', { viewers: ['b'] }),
+    hidden: post('hidden', { hidden: true, viewers: ['b'], likes: ['b'] }),
+    old: post('old', { createdAt: Date.UTC(2025, 5, 1), viewers: ['b'], likes: ['b'] }),
+  };
+  const vs = R.viewerStats(posts, users, Y);
+  assert.deepStrictEqual(vs.get('b'), { viewed: 2, liked: 1, commented: 1, shared: 1 }, 'different posts, each once; hidden posts and other years are left out');
+  assert.strictEqual(vs.get('a'), undefined, 'the author looking at or liking their own post is not a viewer');
+  assert.strictEqual(vs.get('bot'), undefined, 'and neither is a bot');
+  const built = R.buildAll({ users, posts }, Y, () => 0);
+  const b = built.users.b;
+  assert.deepStrictEqual([b.postsViewed, b.postsLiked, b.postsCommented, b.postsShared, b.scrolls], [2, 1, 1, 1, 40], 'scrolls add up inside the year only');
+  assert.strictEqual(built.users.a.postsViewed, 0);
+  assert.strictEqual(built.users.a.scrolls, null, 'not counted is null, not zero');
+  assert.ok(built.users.b, 'someone who only looked at posts still gets a recap');
+  assert.strictEqual(built.users.c, undefined, 'and someone who did nothing does not');
+  assert.strictEqual(built.global.scrolls, 40);
+  assert.strictEqual(R.buildAll({ users: { x: { id: 'x', username: 'x' } } }, Y).global.scrolls, null, 'nobody counted: null');
+  step('viewer stats: posts viewed, liked, commented on and shared, and scrolls');
+}
+{
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recap-'));
   try {
     assert.strictEqual(R.latestYear(dir, at(1, 5)), null);
