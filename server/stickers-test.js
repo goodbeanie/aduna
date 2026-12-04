@@ -108,15 +108,15 @@ assert.strictEqual(A.cleanItem({ kind: 'stickers', name: 'Cats', price: 100 }).o
 const live = pack({ id: 'live', status: 'approved', stickers: [sticker(1), sticker(2), sticker(3)] });
 const row = shop.view({ badges: [] }, { live }).find((i) => i.id === 'live');
 assert.deepStrictEqual([row.kind, row.stickers.length, row.image], ['stickers', 3, null], 'the shop shows the stickers');
-// 12 ordinary badges held: a pack can still be bought
-const twelve = {}; const held = [];
-for (let i = 0; i < 12; i++) { twelve['b' + i] = { id: 'b' + i, name: 'B' + i, price: 10, kind: 'badge' }; held.push('b' + i); }
+// a full set of ordinary badges held: a pack can still be bought
+const full = shop.MAX_HELD, twelve = {}; const held = [];
+for (let i = 0; i < full; i++) { twelve['b' + i] = { id: 'b' + i, name: 'B' + i, price: 10, kind: 'badge' }; held.push('b' + i); }
 twelve.live = live;
 const buyer = { badges: held };
-assert.ok(shop.buy(buyer, 'live', () => true, { badges: twelve }).ok, 'packs do not count against the 12-badge limit');
-assert.strictEqual(buyer.badges.length, 13);
+assert.ok(shop.buy(buyer, 'live', () => true, { badges: twelve }).ok, 'packs do not count against the badge limit');
+assert.strictEqual(buyer.badges.length, full + 1);
 twelve.more = { id: 'more', name: 'More', price: 10, kind: 'badge' };
-assert.strictEqual(shop.buy(buyer, 'more', () => true, { badges: twelve }).status, 400, 'and do not use up room either: 12 badges are still 12');
+assert.strictEqual(shop.buy(buyer, 'more', () => true, { badges: twelve }).status, 400, 'and do not use up room either: a full set is still full');
 step('packs in artists.js and shop.js');
 
 console.log('\nstickers-test: all passed');

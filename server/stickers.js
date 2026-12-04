@@ -10,7 +10,7 @@
 // GET /api/images/:id (add ?still=1 for the first frame of an animated one) and nothing else has to be looked up to draw it.
 //
 // Buying a pack puts its id in the buyer's `u.badges`, exactly like a frame, but a pack is not worn: it never shows next to a name and does not
-// count against the 12 badges a person can hold (shop.js, index.js allBadgeViews).
+// count against the badge limit (shop.js, index.js allBadgeViews).
 //
 // Sending: a sticker is a message whose whole text is the token `<stk:ID>` (the same idea as `<:name:id>` for custom emoji). In a server channel
 // the server checks that the sender owns the pack. Direct messages and group chats are end-to-end encrypted, so the server cannot read the token:
