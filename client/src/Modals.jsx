@@ -324,12 +324,13 @@ function EdHead({ id, title, note }) {
   );
 }
 
+const MAX_WORN_BADGES = 6; // the server holds the same limit
 // "Shown" / "Hidden" switch for a badge: the state is written out, not only coloured.
-function Switch({ on, label, onChange }) {
+function Switch({ on, label, onChange, disabled }) {
   return (
     <span className="sw-wrap">
       <span className="sw-text" aria-hidden="true">{on ? 'Shown' : 'Hidden'}</span>
-      <button type="button" role="switch" aria-checked={on} aria-label={label} className={'sw' + (on ? ' on' : '')} onClick={onChange}><i /></button>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} className={'sw' + (on ? ' on' : '')} disabled={disabled} title={disabled ? 'Hide another badge first' : undefined} onClick={onChange}><i /></button>
     </span>
   );
 }
@@ -384,7 +385,12 @@ export function ProfileEditor({ me, onClose, onSaved, onLogout }) {
   // Badges: everything the person owns, each worn or taken off. Saved with the rest of the profile; the preview card follows the toggles.
   const ownedBadges = Array.isArray(me.ownedBadges) ? me.ownedBadges : [];
   const [hidden, setHidden] = useState(() => new Set(ownedBadges.filter((b) => b.worn === false).map((b) => b.id)));
-  const toggleBadge = (id) => setHidden((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const wornCount = ownedBadges.filter((b) => !hidden.has(b.id)).length;
+  const toggleBadge = (id) => setHidden((s) => {
+    const n = new Set(s);
+    if (n.has(id)) { if (ownedBadges.length - n.size >= MAX_WORN_BADGES) return s; n.delete(id); } else n.add(id);
+    return n;
+  });
 
   // Frames: the rings around the profile picture that the person owns; one is worn at a time ('' = none).
   const ownedFrames = Array.isArray(me.ownedFrames) ? me.ownedFrames : [];
@@ -800,12 +806,12 @@ export function ProfileEditor({ me, onClose, onSaved, onLogout }) {
                     <div key={b.id} className={'badge-wear-row' + (on ? ' on' : '')}>
                       <BadgeIcons user={{ badges: [b] }} size={28} />
                       <span className="grow">{b.name}</span>
-                      <Switch on={on} label={`Show the ${b.name} badge`} onChange={() => toggleBadge(b.id)} />
+                      <Switch on={on} label={`Show the ${b.name} badge`} disabled={!on && wornCount >= MAX_WORN_BADGES} onChange={() => toggleBadge(b.id)} />
                     </div>
                   );
                 })}
               </div>
-              <p className="muted small hint">A hidden badge disappears from your profile and from next to your name. You still own it and can show it again any time.</p>
+              <p className="muted small hint">You can show up to {MAX_WORN_BADGES} badges ({wornCount} shown). A hidden badge disappears from your profile and from next to your name. You still own it and can show it again any time.</p>
             </>
           )}
           {ownedFrames.length > 0 && (

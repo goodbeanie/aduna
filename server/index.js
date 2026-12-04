@@ -292,15 +292,17 @@ function allBadgeViews(u) {
   return out;
 }
 // A person can take badges off (Settings > Profile): u.hiddenBadges holds the ids they are not wearing. Everyone else only ever sees what is worn.
+// At most MAX_WORN are worn at once; any beyond that stay owned but unworn, first come first served.
+const MAX_WORN = 6;
 const hiddenBadgeIds = (u) => new Set(Array.isArray(u.hiddenBadges) ? u.hiddenBadges : []);
 function badgeViews(u) {
   const hide = hiddenBadgeIds(u), all = allBadgeViews(u);
-  return hide.size ? all.filter((b) => !hide.has(b.id)) : all;
+  return (hide.size ? all.filter((b) => !hide.has(b.id)) : all).slice(0, MAX_WORN);
 }
 // What the owner sees in Settings: everything they own, each marked worn or not.
 function ownedBadgeViews(u) {
-  const hide = hiddenBadgeIds(u);
-  return allBadgeViews(u).map((b) => ({ ...b, worn: !hide.has(b.id) }));
+  const worn = new Set(badgeViews(u).map((b) => b.id));
+  return allBadgeViews(u).map((b) => ({ ...b, worn: worn.has(b.id) }));
 }
 // A profile frame (an artist's ring around the avatar) is bought like a badge (its id is in u.badges) and worn one at a time (u.frame).
 // What everybody sees is the picture id of the worn frame, or null when none is worn or it is not valid any more.
@@ -1595,8 +1597,9 @@ app.patch('/api/me', authAny, async (req, res) => {
   let newHidden; // the badges the person is not wearing: only ids they really own are kept
   if (b.hiddenBadges !== undefined) {
     if (!Array.isArray(b.hiddenBadges) || b.hiddenBadges.length > 500) return res.status(400).json({ error: 'Badges must be a list' });
-    const mine = new Set(allBadgeViews(u).map((x) => x.id));
-    newHidden = [...new Set(b.hiddenBadges.filter((id) => typeof id === 'string' && mine.has(id)))];
+    const mine = allBadgeViews(u).map((x) => x.id);
+    newHidden = [...new Set(b.hiddenBadges.filter((id) => typeof id === 'string' && mine.includes(id)))];
+    if (mine.length - newHidden.length > MAX_WORN) return res.status(400).json({ error: `You can wear up to ${MAX_WORN} badges. Hide one to show another.` });
   }
   let newFrame; // wear one of the profile frames the person owns (null or '' = take it off)
   if (b.frame !== undefined) {
@@ -3804,7 +3807,7 @@ app.delete('/api/bots/:id/banner', auth, developerOnly, ah(async (req, res) => {
 // ----- badges (creator accounts only) -----
 // A creator makes badges (a name plus a picture, or an emoji on a colour) and gives them to people by username. The Creator badge itself is automatic.
 const creatorOnly = (req, res, next) => (isCreator(req.user) ? next() : res.status(403).json({ error: 'Only the creator account can manage badges', code: 'not_creator' }));
-const BADGE_LIMITS = { name: 24, total: 200, perUser: 12, desc: 80 };
+const BADGE_LIMITS = { name: 24, total: 200, perUser: 100, desc: 80 };
 const badgeOwnView = (b) => ({
   id: b.id, name: b.name, emoji: b.emoji || '', color: b.color || '#8c6b4f', image: b.image || null,
   desc: b.desc || '', price: Number.isInteger(b.price) && b.price > 0 ? b.price : null, // a price puts the badge on sale in the credits shop

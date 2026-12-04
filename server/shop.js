@@ -18,7 +18,7 @@
 const MAX_PRICE = 1_000_000;
 const stickers = require('./stickers'); // sticker packs are shop items too (see stickers.js)
 const recap = require('./recap');       // a badge bought or given this year counts for the yearly recap
-const MAX_HELD = 12; // the most badges one person can hold (the same limit as creators giving them away)
+const MAX_HELD = 100; // the most badges one person can own (the same limit as creators giving them away); how many are worn is a separate limit in index.js
 
 // The seven badges the shop used to sell. They are NOT for sale any more, but people who already bought one keep it (u.shopBadges).
 // Not `builtin` on purpose: the client draws `builtin` badges with the Creator picture.
