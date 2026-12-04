@@ -1104,5 +1104,14 @@
       { "title": "Own more badges", "text": "You can now own up to 100 badges. The limit used to be 12." },
       { "title": "Wear up to 6", "text": "Up to 6 badges show next to your name and on your profile. Pick which ones in Settings > Profile. If you own more than 6, only the first 6 show until you choose, and the rest stay yours." }
     ]
+  },
+  {
+    "id": "2026.12.3.5",
+    "date": "2026-12-03",
+    "title": "Phone bottom bar",
+    "items": [
+      { "title": "One bottom bar on phones", "text": "The bar at the bottom of the phone is now the Shortcuts section, so there is no separate tab bar next to it. It shows Servers, DMs, Posts, Search and You, and you can change the order, spacing and what shows in Settings > Appearance > Layout." },
+      { "title": "Posts shortcut", "text": "Posts is a new shortcut, for accounts that have Posts. It is on in the phone bar by default and can be added to the Shortcuts bar on a computer too." }
+    ]
   }
 ]
