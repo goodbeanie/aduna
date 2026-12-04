@@ -11,6 +11,8 @@
 // And the Guard keeps the budget: events per minute per bot per server, messages, reactions and fetches per minute, CPU time per bot, and a pause after
 // repeated timeouts (each timeout costs the host a worker restart, so a bot that keeps timing out is switched off for a while).
 
+const chanPerms = require('./channelperms');
+
 const LIMITS = {
   perServer: 10,            // bots in one server
   eventsPerMin: 30,         // events delivered to one bot in one server per minute
@@ -25,8 +27,10 @@ const LIMITS = {
 };
 
 const typeOf = (c) => (c && c.type) || 'text';
-// A bot reads and writes only plain text channels, and only the ones its install allows.
-const channelAllowed = (install, channel) => !!channel && typeOf(channel) === 'text' && (!Array.isArray(install?.channels) || install.channels.includes(channel.id));
+// A bot reads and writes only plain text channels, only the ones its install allows, and only where its channel permissions let it.
+const channelAllowed = (install, channel, server, perm = 'viewChannel') => !!channel && typeOf(channel) === 'text'
+  && (!Array.isArray(install?.channels) || install.channels.includes(channel.id))
+  && (!channel.overwrites || chanPerms.allows(server, channel, install?.userId, perm));
 
 const MENTION_TOKEN = /<@([0-9a-f]{16})>/g;
 
@@ -70,7 +74,7 @@ function fetchPayload({ server, install, request, result }) {
     channels: writableChannels(server, install),
   };
 }
-const writableChannels = (server, install) => (server.channels || []).filter((c) => channelAllowed(install, c)).slice(0, LIMITS.channelsInPayload).map((c) => ({ id: c.id, name: c.name }));
+const writableChannels = (server, install) => (server.channels || []).filter((c) => channelAllowed(install, c, server, 'sendMessages')).slice(0, LIMITS.channelsInPayload).map((c) => ({ id: c.id, name: c.name }));
 
 // webhook: something a webhook of this server received (see webhooks.js) and handed to this bot. data is already cleaned there:
 //   github: { source: 'github', event, action, repo, sender, number, title, url, branch, commits: [{ id, message, author }], text }
@@ -98,7 +102,7 @@ function planActions({ actions, server, install, mentionUserId, replyOk, maxText
     const channel = (server.channels || []).find((c) => c.id === a.channelId);
     if (!channel) { dropped.push('unknown channel'); continue; }
     if (typeOf(channel) !== 'text') { dropped.push(`#${channel.name} is not a text channel`); continue; }
-    if (!channelAllowed(install, channel)) { dropped.push(`not allowed in #${channel.name}`); continue; }
+    if (!channelAllowed(install, channel, server, 'sendMessages')) { dropped.push(`not allowed in #${channel.name}`); continue; }
     const text = String(a.text || '').slice(0, maxText);
     if (!text.trim()) { dropped.push('empty message'); continue; }
     const replyTo = a.replyTo && replyOk ? replyOk(channel.id, a.replyTo) : null;
@@ -118,7 +122,7 @@ function planReactions({ actions, server, install, messageOf, emojiOk }) {
     const msg = messageOf(a.messageId);
     const channel = msg && (server.channels || []).find((c) => c.id === msg.channelId);
     if (!msg || !channel || msg.serverId !== server.id) { dropped.push('reaction: unknown message'); continue; }
-    if (!channelAllowed(install, channel)) { dropped.push(`reaction: not allowed in #${channel.name}`); continue; }
+    if (!channelAllowed(install, channel, server, 'addReactions')) { dropped.push(`reaction: not allowed in #${channel.name}`); continue; }
     if (!emojiOk(a.emoji)) { dropped.push(`reaction: "${String(a.emoji).slice(0, 12)}" is not an emoji`); continue; }
     const key = msg.id + '|' + a.emoji;
     if (seen.has(key)) continue; seen.add(key);

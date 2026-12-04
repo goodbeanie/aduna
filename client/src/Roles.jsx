@@ -9,7 +9,7 @@ import { PERMS, can, permsOf, rankOf, belowMe, heldRoles, isOwner as ownerOrCo, 
 const COLORS = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6', '#e91e63', '#95a5a6'];
 const sameList = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
-// Roles: a list (highest first, with @everyone at the end) and an editor for the one you pick. Like the Channels tab,
+// Roles: a list (highest first, with @everyone at the end) and an editor for the one you pick. Like the channel settings window,
 // changes apply when you press the role's own Save button, not the page's Save.
 export function RolesTab({ server, me, onChange }) {
   const [sel, setSel] = useState(null); // role id | 'everyone' | null

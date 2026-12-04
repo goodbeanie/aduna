@@ -66,6 +66,7 @@ const regionsLib = require('./regions'); // where Aduna sells and in which curre
 const loungeLib = require('./lounge'); // a server's info page: template, look and widgets, validated here (see lounge.js)
 const automodLib = require('./automod'); // per-server word bans, link/invite/caps/mention/repeat rules, and the strikes and timeouts they lead to (see automod.js)
 const templatesLib = require('./templates'); // what a new server starts with: standard, business, community, chill (see templates.js)
+const chanPerms = require('./channelperms'); // per-channel role permissions
 const todoLib = require('./todo'); // the to-do channel: tasks that roles can add, assign and tick off (see todo.js)
 const goalsLib = require('./goals'); // the goals channel: goals the owner writes and updates by hand (see goals.js)
 const botsLib = require('./bots');
@@ -227,13 +228,13 @@ const roleIndex = (s, id) => (s.roles || []).findIndex((r) => r.id === id);
 const MENTION_TOKEN = /<@([0-9a-f]{16})>/g;
 const EVERYONE = /(?<![\w<@])@everyone(?![\w])/;
 const MAX_MENTIONS = 50;
-function parseMentions(content, server, authorId) {
+function parseMentions(content, server, authorId, channel) {
   const found = new Set();
   for (const m of content.matchAll(MENTION_TOKEN)) {
     if (server.members.includes(m[1])) found.add(m[1]);
     if (found.size >= MAX_MENTIONS) break;
   }
-  return { mentions: [...found], everyone: can(server, authorId, 'mentionEveryone') && EVERYONE.test(content) };
+  return { mentions: [...found], everyone: chanPerms.allows(server, channel, authorId, 'mentionEveryone') && EVERYONE.test(content) };
 }
 
 // ----- the creator account and badges -----
@@ -424,7 +425,26 @@ function startSession(req, res, u) {
   return req.get('x-session') === 'cookie' ? undefined : token;
 }
 
-function serverView(s) {
+// What one member gets: channels they cannot see are left out, along with events pointing at them.
+function scopeView(s, view, uid) {
+  const channels = s.channels.filter((c) => chanPerms.canView(s, c, uid));
+  if (channels.length === s.channels.length) return view;
+  const seen = new Set(channels.map((c) => c.id));
+  const gatherings = (view.gatherings || []).map((g) => (g.channelId && !seen.has(g.channelId) ? { ...g, channelId: null } : g));
+  return { ...view, channels, gatherings };
+}
+const serverView = (s, uid) => scopeView(s, fullServerView(s), uid);
+
+// Sends the server to its members and brings their rooms in line with who may see what. Returns `viewer`'s copy.
+function broadcastServer(s, viewer) {
+  syncAccess(s);
+  const full = fullServerView(s);
+  if (!chanPerms.restrictsView(s)) io.to('server:' + s.id).emit('server:update', full);
+  else for (const uid of s.members) if (isOnline(uid)) io.to('user:' + uid).emit('server:update', scopeView(s, full, uid));
+  return scopeView(s, full, viewer);
+}
+
+function fullServerView(s) {
   return {
     id: s.id,
     name: s.name,
@@ -854,7 +874,7 @@ function joinDefaultServer(user) {
   if (dflt && !dflt.members.includes(user.id)) {
     dflt.members.push(user.id);
     (dflt.joinedAt = dflt.joinedAt || {})[user.id] = Date.now();
-    io.to('server:' + dflt.id).emit('server:update', serverView(dflt));
+    broadcastServer(dflt);
   }
 }
 
@@ -2061,8 +2081,8 @@ function fileLimiter(req, res, next) {
 // scope string a user may upload to / read from, or null
 function fileScope(uid, kind, target) {
   if (kind === 'channel') {
-    const f = findChannel(target);
-    return f && f.server.members.includes(uid) ? 'channel:' + f.channel.id : null;
+    const f = channelFor(target, uid, 'attachFiles');
+    return f && chanPerms.allows(f.server, f.channel, uid, 'sendMessages') ? 'channel:' + f.channel.id : null;
   }
   if (kind === 'dm') return db().users[target] && target !== uid && canDm(uid, target) ? 'dm:' + convoKey(uid, target) : null;
   if (kind === 'group') { const g = groups.memberOf(target, uid); return g ? 'group:' + g.id : null; }
@@ -2070,7 +2090,7 @@ function fileScope(uid, kind, target) {
 }
 function canReadScope(uid, scope) {
   const [kind, rest] = String(scope).split(/:(.*)/s);
-  if (kind === 'channel') { const f = findChannel(rest); return !!f && f.server.members.includes(uid); }
+  if (kind === 'channel') return !!channelFor(rest, uid);
   if (kind === 'dm') return rest.split(':').includes(uid);
   if (kind === 'group') return !!groups.memberOf(rest, uid);
   return false;
@@ -2334,7 +2354,7 @@ app.delete('/api/dm-mutes/:id', auth, (req, res) => {
 // ----- servers & channels -----
 const myServers = (uid) => Object.values(db().servers).filter((s) => s.members.includes(uid));
 
-app.get('/api/servers', auth, (req, res) => res.json({ servers: myServers(req.user.id).map(serverView) }));
+app.get('/api/servers', auth, (req, res) => res.json({ servers: myServers(req.user.id).map((s) => serverView(s, req.user.id)) }));
 
 app.post('/api/servers', auth, (req, res) => {
   const named = cleanName(req.body?.name, 40, 'Server name');
@@ -2356,7 +2376,7 @@ app.post('/api/servers', auth, (req, res) => {
   db().servers[s.id] = s;
   store.save();
   joinRooms(req.user.id);
-  res.json({ server: serverView(s) });
+  res.json({ server: serverView(s, req.user.id) });
 });
 
 // Publishing: a server must have enough channels before it can pick a visibility.
@@ -2391,12 +2411,12 @@ app.post('/api/servers/join', inviteLimiter, auth, (req, res) => {
     if (s.onboarded) delete s.onboarded[req.user.id]; // coming back means answering again
     store.save();
     joinRooms(req.user.id);
-    io.to('server:' + s.id).emit('server:update', serverView(s));
+    broadcastServer(s);
     for (const m of s.members) introduce(req.user.id, m);
     broadcastPresence(req.user.id);
     dispatchBots(s, 'memberJoin', { user: req.user });
   }
-  res.json({ server: serverView(s) });
+  res.json({ server: serverView(s, req.user.id) });
 });
 
 // Channel presets. Channels saved before presets existed have no type and count as text.
@@ -2427,8 +2447,8 @@ app.post('/api/servers/:id/channels', auth, (req, res) => {
   s.channels.push(channel);
   store.save();
   s.members.forEach(joinRooms); // members' open sockets must join the new channel's room or they miss its live messages
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, req.user.id) });
 });
 
 // Rules channel: a list the owner builds up with +. Stored on the channel and sent with the server.
@@ -2436,14 +2456,14 @@ function rulesChannel(req, res) {
   const s = db().servers[req.params.id];
   if (!s || !can(s, req.user.id, 'manageChannels')) { res.status(403).json({ error: 'You need the Manage channels permission to edit rules' }); return null; }
   const c = s.channels.find((x) => x.id === req.params.cid);
-  if (!c || typeOf(c) !== 'rules') { res.status(404).json({ error: 'Rules channel not found' }); return null; }
+  if (!c || typeOf(c) !== 'rules' || !chanPerms.canView(s, c, req.user.id)) { res.status(404).json({ error: 'Rules channel not found' }); return null; }
   c.rules = c.rules || [];
   return { s, c };
 }
 function rulesDone(s, res) {
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, res.req.user.id) });
 }
 app.post('/api/servers/:id/channels/:cid/rules', auth, (req, res) => {
   const f = rulesChannel(req, res); if (!f) return;
@@ -2478,7 +2498,7 @@ function listChannel(req, res, type, label) { // a member's view of a channel of
   const s = db().servers[req.params.id];
   if (!s || !s.members.includes(req.user.id)) { res.status(404).json({ error: 'Not found' }); return null; }
   const c = s.channels.find((x) => x.id === req.params.cid);
-  if (!c || typeOf(c) !== type) { res.status(404).json({ error: `${label} not found` }); return null; }
+  if (!c || typeOf(c) !== type || !chanPerms.canView(s, c, req.user.id)) { res.status(404).json({ error: `${label} not found` }); return null; }
   return { s, c };
 }
 const todoChannel = (req, res) => { const f = listChannel(req, res, 'todo', 'To-do channel'); if (f) { f.c.todos = f.c.todos || []; f.c.addRoles = f.c.addRoles || []; } return f; };
@@ -2571,8 +2591,8 @@ app.post('/api/servers/:id/categories', auth, (req, res) => {
   if (s.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'You already have a category with that name' });
   s.categories.push({ id: store.id(), name });
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, req.user.id) });
 });
 
 // ----- edit / delete / reorder channels and categories (Manage channels) -----
@@ -2591,11 +2611,25 @@ function permOf(perm, what) {
 }
 const channelsOf = permOf('manageChannels', 'Manage channels');
 const cleanChannelName = (v) => clip(v, 30).toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '');
-const pushServer = (s, res) => { store.save(); io.to('server:' + s.id).emit('server:update', serverView(s)); res.json({ server: serverView(s) }); };
+const pushServer = (s, res) => { store.save(); res.json({ server: broadcastServer(s, res.req.user.id) }); };
+
+const visibleChannel = (s, req) => s.channels.find((x) => x.id === req.params.cid && chanPerms.canView(s, x, req.user.id));
+
+// One target's overwrite (a role id or 'everyone'). Empty lists clear it.
+app.put('/api/servers/:id/channels/:cid/permissions/:target', auth, (req, res) => {
+  const s = rolesOf(req, res); if (!s) return;
+  const c = visibleChannel(s, req);
+  if (!c) return res.status(404).json({ error: 'Channel not found' });
+  const uid = req.user.id;
+  const r = chanPerms.change(s, c, req.params.target, req.body, { uid, owner: isOwner(s, uid), belowMe: (id) => belowMe(s, uid, id) });
+  if (r.error) return res.status(r.status).json({ error: r.error });
+  if (r.value) c.overwrites = r.value; else delete c.overwrites;
+  pushServer(s, res);
+});
 
 app.patch('/api/servers/:id/channels/:cid', auth, (req, res) => {
   const s = channelsOf(req, res); if (!s) return;
-  const c = s.channels.find((x) => x.id === req.params.cid);
+  const c = visibleChannel(s, req);
   if (!c) return res.status(404).json({ error: 'Channel not found' });
   const name = cleanChannelName(req.body?.name);
   if (!name) return res.status(400).json({ error: 'Invalid channel name' });
@@ -2607,7 +2641,7 @@ app.patch('/api/servers/:id/channels/:cid', auth, (req, res) => {
 
 app.delete('/api/servers/:id/channels/:cid', auth, (req, res) => {
   const s = channelsOf(req, res); if (!s) return;
-  const c = s.channels.find((x) => x.id === req.params.cid);
+  const c = visibleChannel(s, req);
   if (!c) return res.status(404).json({ error: 'Channel not found' });
   if (s.channels.length <= 1) return res.status(400).json({ error: 'A server needs at least one channel' });
   if (s.visibility) { // a published server must keep meeting the publish requirements
@@ -2658,10 +2692,11 @@ app.put('/api/servers/:id/layout', auth, (req, res) => {
   const cats = req.body?.categories, chans = req.body?.channels;
   const same = (given, have) => Array.isArray(given) && given.length === have.length && new Set(given).size === given.length && have.every((x) => given.includes(x));
   if (!same(cats, (s.categories || []).map((c) => c.id))) return res.status(400).json({ error: 'Category list is out of date, reload and try again' });
-  if (!Array.isArray(chans) || !same(chans.map((c) => c?.id), s.channels.map((c) => c.id))) return res.status(400).json({ error: 'Channel list is out of date, reload and try again' });
+  const visible = new Set(s.channels.filter((c) => chanPerms.canView(s, c, req.user.id)).map((c) => c.id));
+  if (!Array.isArray(chans) || !same(chans.map((c) => c?.id), [...visible])) return res.status(400).json({ error: 'Channel list is out of date, reload and try again' });
   if (chans.some((c) => c.categoryId !== null && !cats.includes(c.categoryId))) return res.status(400).json({ error: 'That category does not exist' });
   const byId = new Map(s.channels.map((c) => [c.id, c]));
-  s.channels = chans.map((x) => { const c = byId.get(x.id); if (x.categoryId) c.categoryId = x.categoryId; else delete c.categoryId; return c; });
+  s.channels = chanPerms.mergeLayout(s.channels, visible, chans).map((x) => { const c = byId.get(x.id); if (x.categoryId) c.categoryId = x.categoryId; else delete c.categoryId; return c; });
   const catById = new Map((s.categories || []).map((c) => [c.id, c]));
   s.categories = cats.map((id) => catById.get(id));
   pushServer(s, res);
@@ -2787,15 +2822,16 @@ function gatheringSweep() {
     for (const rm of reminders) {
       const g = gatheringsLib.find(s, rm.gatheringId);
       if (!g) continue;
-      const ch = g.channelId ? (s.channels || []).find((c) => c.id === g.channelId && c.type === 'voice') : null;
-      const text = gatheringsLib.reminderText(g, rm.kind, ch ? ch.name : '');
+      const voiceChannel = g.channelId ? (s.channels || []).find((c) => c.id === g.channelId && c.type === 'voice') : null;
       for (const uid of rm.to) {
         if (!db().users[uid]) continue;
+        const ch = voiceChannel && chanPerms.canView(s, voiceChannel, uid) ? voiceChannel : null;
+        const text = gatheringsLib.reminderText(g, rm.kind, ch ? ch.name : '');
         io.to('user:' + uid).emit('gathering:reminder', { serverId: s.id, gatheringId: g.id, kind: rm.kind, title: g.title, text, serverName: s.name, channelId: ch ? ch.id : null, startsAt: g.startsAt });
         if (!isOnline(uid)) pushSafe(uid, 'announcement', { title: g.title, body: `${s.name} \u00b7 ${text}`, url: `/app?n=${ch ? `v:${s.id}:${ch.id}` : `e:${s.id}`}`, tag: `ev:${g.id}:${rm.kind}`, sender: s.name, icon: imgPath(s.iconImage), theme: s.theme || undefined });
       }
     }
-    if (gatheringsLib.prune(s, t)) { dirty = true; io.to('server:' + s.id).emit('server:update', serverView(s)); }
+    if (gatheringsLib.prune(s, t)) { dirty = true; broadcastServer(s); }
   }
   if (dirty) store.save();
 }
@@ -2834,9 +2870,9 @@ app.put('/api/servers/:id/publish', auth, (req, res) => {
     s.publishedAt = s.publishedAt || now();
   }
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
+  broadcastServer(s);
   refreshTagWearers(s); // going private or public changes whether the tag shows
-  res.json({ publish: publishView(s), server: serverView(s) });
+  res.json({ publish: publishView(s), server: serverView(s, req.user.id) });
 });
 app.post('/api/servers/:id/publish/allowed', auth, (req, res) => {
   const s = ownerOf(req, res); if (!s) return;
@@ -2919,6 +2955,7 @@ app.delete('/api/servers/:id/roles/:rid', auth, (req, res) => {
   s.roles = s.roles.filter((x) => x.id !== r.id);
   if (s.soundboard && Array.isArray(s.soundboard.roles)) s.soundboard.roles = s.soundboard.roles.filter((id) => id !== r.id); // a deleted role cannot stay on the soundboard's list
   for (const q of s.onboarding?.questions || []) for (const o of q.options) o.roles = o.roles.filter((id) => id !== r.id);
+  for (const c of s.channels) chanPerms.dropRole(c, r.id);
   for (const c of s.channels) if (typeOf(c) === 'todo') todoLib.dropRole(c, r.id); // a deleted role cannot stay an adder, and its tasks become unassigned
   for (const uid of Object.keys(s.memberRoles || {})) {
     s.memberRoles[uid] = s.memberRoles[uid].filter((id) => id !== r.id);
@@ -3007,11 +3044,10 @@ app.post('/api/servers/:id/members/:uid/kick', auth, (req, res) => {
 // Config lives on the server record: s.onboarding = { enabled, required, welcome, startedAt, questions: [{ id, title, multi, required,
 // options: [{ id, label, emoji, roles: [roleId] }] }] }. What each member answered lives in s.onboarded[userId] = { at, skipped, answers, granted }
 // (granted = the roles the answers gave them, so a retake can take back exactly those and leave roles given by hand alone).
-// Anyone can pick any answer, so an answer may only hand out roles that carry no permissions (a look-and-channel-access role, never power).
+// Anyone can pick any answer, so an answer may only hand out roles that carry no permissions, here or in any channel (access is fine, power is not).
 // "Required" only holds back people who joined after it was switched on (s.joinedAt); existing members are asked but may skip.
-// Nothing hides channels yet: until per-channel permissions exist the roles are for colour, grouping and later channel access.
 const ONB = { questions: 5, options: 8, roles: 5, title: 120, label: 60, welcome: 500 };
-const plainRole = (s, id) => { const r = roleById(s, id); return !!r && r.perms.length === 0; };
+const plainRole = (s, id) => { const r = roleById(s, id); return !!r && r.perms.length === 0 && !chanPerms.grantsPower(s, id); };
 const hexId = /^[0-9a-f]{16}$/;
 
 function cleanOnboarding(s, uid, b) {
@@ -3240,7 +3276,7 @@ function automodAnnounce(server, channel, uid, entry, step) {
 function automodGate(server, channel, uid, content, names = []) {
   const cfg = server.automod;
   if (!cfg || !cfg.enabled || db().users[uid]?.bot) return null;
-  if (can(server, uid, 'manageMessages') || cfg.exemptChannels.includes(channel.id)) return null;
+  if (chanPerms.allows(server, channel, uid, 'manageMessages') || cfg.exemptChannels.includes(channel.id)) return null;
   if (heldRoleIds(server, uid).some((id) => cfg.exemptRoles.includes(id))) return null;
   const t = now();
   const timedOut = automodLib.timeoutLeft(server, uid, t);
@@ -3300,7 +3336,7 @@ app.post('/api/servers/:id/onboarding/answers', auth, (req, res) => {
     if (onbBlocking(s, uid)) return res.status(400).json({ error: 'The owner requires you to answer these first' });
     s.onboarded[uid] = { at: Date.now(), skipped: true, answers: {}, granted: s.onboarded[uid]?.granted || [] };
     store.save();
-    return res.json({ ...onbState(s, uid), server: serverView(s) });
+    return res.json({ ...onbState(s, uid), server: serverView(s, req.user.id) });
   }
   const given = req.body?.answers;
   if (!given || typeof given !== 'object' || Array.isArray(given)) return res.status(400).json({ error: 'Send your answers' });
@@ -3327,8 +3363,8 @@ app.post('/api/servers/:id/onboarding/answers', auth, (req, res) => {
   }
   s.onboarded[uid] = { at: Date.now(), skipped: false, answers, granted: isOwner(s, uid) ? [] : granted };
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ ...onbState(s, uid), server: serverView(s) });
+  broadcastServer(s);
+  res.json({ ...onbState(s, uid), server: serverView(s, req.user.id) });
 });
 
 // Removes a server and everything that belongs to it: messages, uploaded files, icon + banner, voice rooms, every member's settings and
@@ -3384,7 +3420,7 @@ app.post('/api/servers/:id/leave', auth, (req, res) => {
   forgetNotes(req.user, s);
   store.save();
   for (const sock of userSockets(req.user.id)) { voiceLeave(req.user.id, sock.id); sock.leave('server:' + s.id); s.channels.forEach((c) => sock.leave('channel:' + c.id)); } // voiceLeave: someone who leaves must not stay in the server's voice call (kick already did this)
-  io.to('server:' + s.id).emit('server:update', serverView(s));
+  broadcastServer(s);
   if (req.user.serverTag === s.id) { delete req.user.serverTag; store.save(); io.to('server:' + s.id).emit('user:update', publicUser(req.user)); emitUserUpdate(req.user); } // they no longer wear this server's tag: the people still here and their own devices hear it
   res.json({ ok: true });
   dispatchBots(s, 'memberLeave', { user: req.user, reason: 'left' });
@@ -3422,8 +3458,8 @@ app.post('/api/servers/:id/transfer', auth, ah(async (req, res) => {
     if (!s.allowed.includes(old)) s.allowed.push(old);
   }
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, req.user.id) });
 }));
 
 // Co-owners: the owner can name other members who share the running of the server (POST/DELETE .../co-owners).
@@ -3443,7 +3479,7 @@ app.post('/api/servers/:id/co-owners', auth, (req, res) => {
   s.coOwners.push(target);
   if (s.memberRoles) delete s.memberRoles[target]; // like the owner, a co-owner holds no roles: they have every permission
   store.save();
-  res.json({ server: broadcastServer(s) });
+  res.json({ server: broadcastServer(s, req.user.id) });
 });
 app.delete('/api/servers/:id/co-owners/:uid', auth, (req, res) => {
   const s = db().servers[req.params.id];
@@ -3452,7 +3488,7 @@ app.delete('/api/servers/:id/co-owners/:uid', auth, (req, res) => {
   if (!(s.coOwners || []).includes(req.params.uid)) return res.status(404).json({ error: 'That person is not a co-owner' });
   s.coOwners = s.coOwners.filter((id) => id !== req.params.uid);
   store.save();
-  res.json({ server: broadcastServer(s) });
+  res.json({ server: broadcastServer(s, req.user.id) });
 });
 
 app.delete('/api/servers/:id', auth, ah(async (req, res) => {
@@ -3480,7 +3516,6 @@ const ownedServer = (req, res) => {
   if (!can(s, req.user.id, 'manageServer')) { res.status(403).json({ error: 'You need the Manage server permission to change server settings' }); return null; }
   return s;
 };
-const broadcastServer = (s) => { const view = serverView(s); io.to('server:' + s.id).emit('server:update', view); return view; };
 
 // Custom invite codes: 3-32 letters, numbers, - or _, stored lowercase and unique across all servers.
 const INVITE_RE = /^[a-z0-9_-]{3,32}$/;
@@ -3598,7 +3633,7 @@ app.post('/api/admin/servers/:id/listing', auth, reviewOnly, (req, res) => {
   else return res.status(400).json({ error: 'action must be restore, dismiss or remove' });
   store.save();
   adminLogAdd(req.user, action + ' server reports', s.name, '');
-  io.to('server:' + s.id).emit('server:update', serverView(s));
+  broadcastServer(s);
   if (action === 'remove') refreshTagWearers(s);
   res.json({ ok: true, hold: s.listingHold || null });
 });
@@ -3667,7 +3702,7 @@ app.patch('/api/bots/:id', auth, developerOnly, (req, res) => {
   if (wasPublic && b.visibility === 'private') removeEverywhere(b, (sv) => can(sv, b.ownerId, 'manageServer'));
   // the prefix and commands are part of each server's view (the chat box popup reads them): tell the servers that still have the bot
   if (popupBefore !== JSON.stringify([b.prefix || null, b.commands || []])) {
-    for (const sid of b.installs || []) { const sv = db().servers[sid]; if (sv && installOf(sv, b.id)) io.to('server:' + sv.id).emit('server:update', serverView(sv)); }
+    for (const sid of b.installs || []) { const sv = db().servers[sid]; if (sv && installOf(sv, b.id)) broadcastServer(sv); }
   }
   store.save();
   res.json({ bot: ownBotView(b, req.user.id) });
@@ -4541,8 +4576,8 @@ app.post('/api/users/:id/report', auth, (req, res) => {
 });
 app.post('/api/messages/:id/report', auth, (req, res) => {
   const m = db().messages[req.params.id];
-  const f = m && m.channelId ? findChannel(m.channelId) : null;
-  if (!f || !f.server.members.includes(req.user.id)) return res.status(404).json({ error: 'Not found' }); // only a message you can see
+  const f = m && m.channelId ? channelFor(m.channelId, req.user.id) : null;
+  if (!f) return res.status(404).json({ error: 'Not found' }); // only a message you can see
   if (m.authorId === req.user.id) return res.status(400).json({ error: 'You cannot report your own message' });
   const author = db().users[m.authorId];
   if (!author) return res.status(404).json({ error: 'Not found' });
@@ -4908,7 +4943,7 @@ async function deleteAccount(u, { purge }) {
     if (s.memberRoles) delete s.memberRoles[id];
     if (s.onboarded) delete s.onboarded[id];
     if (s.joinedAt) delete s.joinedAt[id];
-    io.to('server:' + s.id).emit('server:update', serverView(s));
+    broadcastServer(s);
   }
   for (const [k, f] of Object.entries(db().friendships)) {
     if (f.from === id || f.to === id) { delete db().friendships[k]; notifyFriends(f.from, f.to); }
@@ -4963,7 +4998,7 @@ function cleanServerParts() {
     for (const c of s.channels || []) if (appropriate.problem(c.name, 'channel')) { c.name = 'channel-' + String(c.id).slice(-4).toLowerCase().replace(/[^a-z0-9]/g, 'x'); hit = true; }
     for (const c of s.categories || []) if (appropriate.problem(c.name, 'category')) { c.name = 'Category ' + String(c.id).slice(-4); hit = true; }
     for (const r of s.roles || []) if (appropriate.problem(r.name, 'role')) { r.name = 'role-' + String(r.id).slice(-4); hit = true; }
-    if (hit) { changed++; io.to('server:' + s.id).emit('server:update', serverView(s)); }
+    if (hit) { changed++; broadcastServer(s); }
   }
   if (changed) store.save();
   return changed;
@@ -5246,8 +5281,8 @@ app.delete('/api/admin/links/:domain', auth, adminOnly, needCreator, (req, res) 
 // ciphertext for those, so they are not sent anywhere. Nothing here stores or logs the text (translate.js keeps recent answers in memory only).
 const translateHits = new security.RateWindow(60, 60_000);
 app.post('/api/channels/:id/translate', auth, ah(async (req, res) => {
-  const f = findChannel(req.params.id);
-  if (!f || !f.server.members.includes(req.user.id)) return res.status(403).json({ error: 'Forbidden' });
+  const f = channelFor(req.params.id, req.user.id);
+  if (!f) return res.status(403).json({ error: 'Forbidden' });
   if (!translator.enabled) return res.json({ ok: false, reason: 'off', results: {} });
   if (!translateHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
   const lang = LANGS.includes(req.body && req.body.lang) ? req.body.lang : cleanLang(req.user.lang);
@@ -5414,7 +5449,7 @@ function removeEverywhere(b, keep = () => false) {
     if (!inst) { b.installs = b.installs.filter((id) => id !== sid); continue; }
     if (keep(s)) continue;
     removeInstall(s, inst);
-    io.to('server:' + s.id).emit('server:update', serverView(s));
+    broadcastServer(s);
   }
 }
 const runnable = (b) => !!b && !(b.listingHold && b.listingHold.state === 'removed');
@@ -5450,8 +5485,8 @@ app.post('/api/servers/:id/bots', auth, (req, res) => {
   (s.installedBots = s.installedBots || []).push({ botId: b.id, userId: u.id, by: req.user.id, at: now(), channels });
   b.installs = [...new Set([...(b.installs || []), s.id])];
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, req.user.id) });
   botHost.dispatchTo(s, installOf(s, b.id), 'install', { by: req.user }); // after the answer: the bot's first run never slows the install down
 });
 app.patch('/api/servers/:id/bots/:botId', auth, (req, res) => {
@@ -5462,8 +5497,8 @@ app.patch('/api/servers/:id/bots/:botId', auth, (req, res) => {
   if (channels === false) return res.status(400).json({ error: 'Pick text channels of this server' });
   inst.channels = channels;
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, req.user.id) });
 });
 app.delete('/api/servers/:id/bots/:botId', auth, (req, res) => {
   const s = manageServerOf(req, res); if (!s) return;
@@ -5471,8 +5506,8 @@ app.delete('/api/servers/:id/bots/:botId', auth, (req, res) => {
   if (!inst) return res.status(404).json({ error: 'That bot is not in this server' });
   removeInstall(s, inst);
   store.save();
-  io.to('server:' + s.id).emit('server:update', serverView(s));
-  res.json({ server: serverView(s) });
+  broadcastServer(s);
+  res.json({ server: serverView(s, req.user.id) });
 });
 
 // ---------- webhooks ----------
@@ -5491,9 +5526,11 @@ const hookRate = new security.RateWindow(webhooksLib.LIMITS.perMin, 60_000);    
 const hookSeen = new webhooksLib.RecentIds();
 const hookOf = (s, id) => (s.webhooks || []).find((h) => h.id === String(id));
 const hookBotIds = (s) => (s.installedBots || []).map((i) => i.botId);
-// aiming a webhook at an announcements channel takes the same permission as posting there, so "manage server" alone is not a way around it
-const hookBarred = (s, uid, channelId) => { const c = channelId && s.channels.find((x) => x.id === channelId); return !!c && typeOf(c) === 'announcements' && !can(s, uid, 'postAnnouncements'); };
-const HOOK_NO_ANNOUNCE = 'You need the permission to post announcements to point a webhook at an announcements channel';
+// aiming a webhook at a channel takes the same permission as posting there, so "manage server" alone is not a way around it
+const hookBarred = (s, uid, channelId) => { const c = channelId && s.channels.find((x) => x.id === channelId); return !!c && !chanPerms.allows(s, c, uid, 'sendMessages'); };
+const hookBarredReason = (s, channelId) => (typeOf(s.channels.find((c) => c.id === channelId)) === 'announcements'
+  ? 'You need the permission to post announcements to point a webhook at an announcements channel'
+  : 'You cannot post in that channel, so you cannot point a webhook at it');
 const hookUrl = (req, s, h, token) => `${security.siteOrigin({ protocol: req.protocol, host: req.get('host') })}/api/hooks/${s.id}/${h.id}/${token}`;
 function viewHook(h, s) {
   const v = webhooksLib.hookView(h, s);
@@ -5516,7 +5553,7 @@ app.post('/api/servers/:id/webhooks', auth, (req, res) => {
   if ((s.webhooks || []).length >= webhooksLib.LIMITS.perServer) return res.status(400).json({ error: `A server can have up to ${webhooksLib.LIMITS.perServer} webhooks` });
   const c = webhooksLib.checkHook(req.body, { server: s, botIds: hookBotIds(s) });
   if (c.error) return res.status(400).json({ error: c.error });
-  if (hookBarred(s, req.user.id, c.value.channelId)) return res.status(403).json({ error: HOOK_NO_ANNOUNCE });
+  if (hookBarred(s, req.user.id, c.value.channelId)) return res.status(403).json({ error: hookBarredReason(s, c.value.channelId) });
   if (!hookWrites.allow(req.user.id)) return res.status(429).json({ error: 'You are changing webhooks too fast. Try again later.' });
   const token = webhooksLib.newToken();
   const h = { id: store.id(), ...c.value, tokenHash: webhooksLib.tokenHash(token), userId: req.user.id, by: clip(req.user.displayName || req.user.username, 40), createdAt: now(), lastUsedAt: null, uses: 0 };
@@ -5531,7 +5568,7 @@ app.patch('/api/servers/:id/webhooks/:hookId', auth, (req, res) => {
   if (!h) return res.status(404).json({ error: 'Webhook not found' });
   const c = webhooksLib.checkHook(req.body, { server: s, current: h, botIds: hookBotIds(s) });
   if (c.error) return res.status(400).json({ error: c.error });
-  if (c.value.channelId !== undefined && c.value.channelId !== h.channelId && hookBarred(s, req.user.id, c.value.channelId)) return res.status(403).json({ error: HOOK_NO_ANNOUNCE });
+  if (c.value.channelId !== undefined && c.value.channelId !== h.channelId && hookBarred(s, req.user.id, c.value.channelId)) return res.status(403).json({ error: hookBarredReason(s, c.value.channelId) });
   if (!hookWrites.allow(req.user.id)) return res.status(429).json({ error: 'You are changing webhooks too fast. Try again later.' });
   Object.assign(h, c.value);
   store.save();
@@ -5777,7 +5814,7 @@ app.patch('/api/servers/:id', auth, (req, res) => {
   if (newCode) s.inviteCode = newCode;
   if (db().users[s.ownerId]) settleNameWarning(db().users[s.ownerId]); // renaming a flagged server can end its owner's warning
   store.save();
-  res.json({ server: broadcastServer(s) });
+  res.json({ server: broadcastServer(s, req.user.id) });
 });
 
 // ----- server tag (Manage server): the 4-character badge members can choose to wear (server/servertag.js) -----
@@ -5802,7 +5839,7 @@ app.put('/api/servers/:id/tag', auth, (req, res) => {
     s.serverTag = t.value;
   } else delete s.serverTag;
   store.save();
-  const view = broadcastServer(s);
+  const view = broadcastServer(s, req.user.id);
   refreshTagWearers(s);
   res.json({ server: view });
 });
@@ -5811,13 +5848,13 @@ app.delete('/api/servers/:id/tag', auth, (req, res) => {
   if (!s) return;
   delete s.serverTag;
   store.save();
-  const view = broadcastServer(s);
+  const view = broadcastServer(s, req.user.id);
   refreshTagWearers(s); // they no longer show a tag (the check in wornView), and their own pickers drop it
   res.json({ server: view });
 });
 
 // A new (or removed) still picture also drops the animated copy of the old one, like setProfileImage does for people.
-async function setServerImage(s, field, buf) {
+async function setServerImage(s, field, buf, viewer) {
   const old = s[field];
   const rule = Object.values(SERVER_IMAGE_RULES).find((r) => r.field === field);
   const oldAnim = rule ? s[rule.animField] : null;
@@ -5826,15 +5863,15 @@ async function setServerImage(s, field, buf) {
   await store.flush(); // the server must point at the new image before the old one is deleted
   await store.deleteImage(old);
   await store.deleteImage(oldAnim);
-  return broadcastServer(s);
+  return broadcastServer(s, viewer);
 }
 
-async function setServerAnim(s, rule, buf) {
+async function setServerAnim(s, rule, buf, viewer) {
   const old = s[rule.animField];
   if (buf) s[rule.animField] = await store.putImage(buf); else delete s[rule.animField];
   await store.flush();
   await store.deleteImage(old);
-  return broadcastServer(s);
+  return broadcastServer(s, viewer);
 }
 
 for (const [kind, rule] of Object.entries(SERVER_IMAGE_RULES)) {
@@ -5845,13 +5882,13 @@ for (const [kind, rule] of Object.entries(SERVER_IMAGE_RULES)) {
     let out;
     try { out = await animated.makeAnimated(req.body, rule.animSize, cropOf(req.query)); }
     catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
-    if (!out) return res.json({ server: serverView(s) }); // a GIF with one frame: the still picture is all there is
-    res.json({ server: await setServerAnim(s, rule, out.buf) });
+    if (!out) return res.json({ server: serverView(s, req.user.id) }); // a GIF with one frame: the still picture is all there is
+    res.json({ server: await setServerAnim(s, rule, out.buf, req.user.id) });
   }));
   app.delete(`/api/servers/:id/${kind}/animated`, auth, ah(async (req, res) => {
     const s = ownedServer(req, res);
     if (!s) return;
-    res.json({ server: await setServerAnim(s, rule, null) });
+    res.json({ server: await setServerAnim(s, rule, null, req.user.id) });
   }));
 }
 
@@ -5864,12 +5901,12 @@ for (const [kind, rule] of Object.entries(SERVER_IMAGE_RULES)) {
     const info = sniffImage(buf);
     if (!info) return res.status(400).json({ error: 'That file is not a valid PNG, JPEG or WebP image' });
     if (info.width > rule.maxDim || info.height > rule.maxDim) return res.status(400).json({ error: `Image is too large (max ${rule.maxDim}px per side)` });
-    res.json({ server: await setServerImage(s, rule.field, buf) });
+    res.json({ server: await setServerImage(s, rule.field, buf, req.user.id) });
   }));
   app.delete(`/api/servers/:id/${kind}`, auth, ah(async (req, res) => {
     const s = ownedServer(req, res);
     if (!s) return;
-    res.json({ server: await setServerImage(s, rule.field, null) });
+    res.json({ server: await setServerImage(s, rule.field, null, req.user.id) });
   }));
 }
 
@@ -5880,6 +5917,12 @@ function findChannel(channelId) {
     if (c) return { server: s, channel: c };
   }
   return null;
+}
+
+// the channel, when this person is a member who may see it and holds `perm` there
+function channelFor(channelId, uid, perm = 'viewChannel') {
+  const f = findChannel(channelId);
+  return f && f.server.members.includes(uid) && chanPerms.allows(f.server, f.channel, uid, perm) ? f : null;
 }
 
 // ---------- server notification settings, read positions, persisted unread / @ counts ----------
@@ -5893,7 +5936,7 @@ function noteCounts(u, servers) {
   const t = now(), info = new Map();
   for (const s of servers) {
     const sp = serverPrefsOf(u, s.id);
-    for (const c of s.channels) info.set(c.id, { sp, pos: np.readPosition(u, c.id, s.joinedAt?.[u.id]), msgs: [] });
+    for (const c of s.channels) if (chanPerms.canView(s, c, u.id)) info.set(c.id, { sp, pos: np.readPosition(u, c.id, s.joinedAt?.[u.id]), msgs: [] });
   }
   const blocked = new Set(socialIds(u, 'blocked')); // messages from people you blocked are hidden, so they never count as unread or as a mention
   for (const m of Object.values(db().messages)) {
@@ -5963,8 +6006,8 @@ function setRead(u, channelId, at) {
 }
 
 app.post('/api/channels/:id/read', auth, (req, res) => {
-  const f = findChannel(req.params.id);
-  if (!f || !f.server.members.includes(req.user.id)) return res.status(404).json({ error: 'Not found' });
+  const f = channelFor(req.params.id, req.user.id);
+  if (!f) return res.status(404).json({ error: 'Not found' });
   const at = setRead(req.user, f.channel.id, Number(req.body?.at));
   store.save();
   io.to('user:' + req.user.id).emit('notif:read', { channelIds: [f.channel.id], at });
@@ -5975,15 +6018,16 @@ app.post('/api/channels/:id/read', auth, (req, res) => {
 // service worker cannot provide (attachments, the typing proof for credits, per-socket flood control: this has its own limit instead).
 const quickReplies = new security.RateWindow(10, 60_000);
 app.post('/api/channels/:id/quick-reply', auth, (req, res) => {
-  const f = findChannel(req.params.id);
-  if (!f || !f.server.members.includes(req.user.id)) return res.status(404).json({ error: 'Not found' });
+  const f = channelFor(req.params.id, req.user.id);
+  if (!f) return res.status(404).json({ error: 'Not found' });
   if (typeOf(f.channel) !== 'text') return res.status(400).json({ error: 'You can only reply in a text channel' });
+  if (!chanPerms.allows(f.server, f.channel, req.user.id, 'sendMessages')) return res.status(403).json({ error: 'You do not have permission to post in this channel' });
   const content = clip(req.body?.content, maxChars(req.user)).trim();
   if (!content) return res.status(400).json({ error: 'Nothing to send' });
   if (stickersLib.idOf(content) || stickersLib.mixed(content)) return res.status(400).json({ error: 'Stickers can only be sent from the app' });
   if (!quickReplies.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
   const replyTo = typeof req.body?.replyTo === 'string' ? db().messages[req.body.replyTo] : null;
-  const ping = parseMentions(content, f.server, req.user.id);
+  const ping = parseMentions(content, f.server, req.user.id, f.channel);
   const msg = {
     id: store.id(), channelId: f.channel.id, serverId: f.server.id, authorId: req.user.id, content, attachments: [],
     mentions: ping.mentions, everyone: ping.everyone,
@@ -6011,8 +6055,8 @@ app.post('/api/servers/:id/read', auth, (req, res) => { // "Mark all as read"
 });
 
 app.get('/api/channels/:id/messages', auth, (req, res) => {
-  const f = findChannel(req.params.id);
-  if (!f || !f.server.members.includes(req.user.id)) return res.status(403).json({ error: 'Forbidden' });
+  const f = channelFor(req.params.id, req.user.id);
+  if (!f) return res.status(403).json({ error: 'Forbidden' });
   const blocked = new Set(socialIds(req.user, 'blocked')); // what people you blocked wrote in this server is not sent to you
   const list = store.messagesIn(f.channel.id).filter((m) => !blocked.has(m.authorId)).sort((a, b) => a.createdAt - b.createdAt).slice(-100);
   res.json({ messages: list });
@@ -6020,8 +6064,8 @@ app.get('/api/channels/:id/messages', auth, (req, res) => {
 
 // Pinned messages of a channel, newest pin first. A separate list because a pin can be older than the last 100 messages the history sends.
 app.get('/api/channels/:id/pins', auth, (req, res) => {
-  const f = findChannel(req.params.id);
-  if (!f || !f.server.members.includes(req.user.id)) return res.status(403).json({ error: 'Forbidden' });
+  const f = channelFor(req.params.id, req.user.id);
+  if (!f) return res.status(403).json({ error: 'Forbidden' });
   const blocked = new Set(socialIds(req.user, 'blocked'));
   const pins = store.messagesIn(f.channel.id).filter((m) => m.pinnedAt && !blocked.has(m.authorId)).sort((a, b) => b.pinnedAt - a.pinnedAt);
   res.json({ messages: pins });
@@ -6388,8 +6432,32 @@ function joinRooms(uid) {
     sock.join('user:' + uid);
     for (const s of myServers(uid)) {
       sock.join('server:' + s.id);
-      s.channels.forEach((c) => sock.join('channel:' + c.id));
+      joinChannelRooms(sock, s);
     }
+  }
+}
+
+// A socket sits in a channel's room only while its user may see the channel.
+function joinChannelRooms(sock, s) {
+  for (const c of s.channels) {
+    const room = 'channel:' + c.id;
+    if (!chanPerms.canView(s, c, sock.data.uid)) { sock.leave(room); continue; }
+    if (!sock.rooms.has(room) && voice.has(c.id)) sock.emit('voice:state', { channelId: c.id, users: voiceUsers(c.id) });
+    sock.join(room);
+  }
+}
+
+function syncAccess(s) {
+  for (const sock of io.sockets.sockets.values()) if (s.members.includes(sock.data.uid)) joinChannelRooms(sock, s);
+  for (const c of s.channels) {
+    const room = voice.get(c.id);
+    if (!room) continue;
+    const out = [...room].filter(([uid]) => !chanPerms.allows(s, c, uid, 'connect'));
+    if (!out.length) continue;
+    for (const [uid, sid] of out) { room.delete(uid); io.to(sid).emit('voice:kicked', { channelId: c.id }); }
+    for (const [uid] of out) for (const peer of room.values()) io.to(peer).emit('voice:left', { channelId: c.id, userId: uid });
+    if (!room.size) voice.delete(c.id);
+    voiceBroadcast(c.id);
   }
 }
 
@@ -6473,7 +6541,7 @@ const MAX_VOICE = 8;
 const voice = new Map(); // channelId -> Map(userId -> socketId)
 const soundPlays = new Map(); // userId -> the times of their recent soundboard plays (only a flood is refused, see soundboard.js)
 const voiceUsers = (cid) => [...(voice.get(cid)?.keys() || [])];
-const voiceBroadcast = (cid) => { const f = findChannel(cid); if (f) io.to('server:' + f.server.id).emit('voice:state', { channelId: cid, users: voiceUsers(cid) }); };
+const voiceBroadcast = (cid) => { if (findChannel(cid)) io.to('channel:' + cid).emit('voice:state', { channelId: cid, users: voiceUsers(cid) }); };
 function voiceLeave(uid, sid) {
   for (const [cid, room] of voice) {
     if (room.get(uid) !== sid) continue;
@@ -6516,7 +6584,7 @@ function pushChannelMessage(f, msg, kind, uid) {
   };
   // Each person's own settings for this server decide whether it may alert them (mute, mentions only, @everyone off, ...).
   const to = (id, k, how, what) => {
-    if (sent.has(id) || !f.server.members.includes(id)) return;
+    if (sent.has(id) || !f.server.members.includes(id) || !chanPerms.canView(f.server, f.channel, id)) return;
     if (hasBlocked(db().users[id], uid)) return; // they blocked the author: no alert for anything this person writes
     if (!np.decide(uidPrefs(id, f.server.id), f.channel.id, how, now()).alert) return;
     sent.add(id); pushSafe(id, k, { title: who, body: `${where}${what}\n${preview}`, url, tag: 'm:' + msg.id, ...look });
@@ -6562,9 +6630,6 @@ io.on('connection', (socket) => {
   // a call that is still ringing is shown again if this device connects (or reconnects) after it started
   const ringing = [...calls.values()].find((c) => c.b === uid && c.state === 'ringing');
   if (ringing) socket.emit('call:incoming', { callId: ringing.id, from: ringing.a, video: ringing.video });
-
-  // everyone sees who is in which voice channel
-  for (const [cid] of voice) { const f = findChannel(cid); if (f && f.server.members.includes(uid)) socket.emit('voice:state', { channelId: cid, users: voiceUsers(cid) }); }
 
   // flood control: 8 events / 5s
   let bucket = [];
@@ -6613,11 +6678,13 @@ io.on('connection', (socket) => {
     if (!allowed()) return reply({ error: 'Slow down' });
     const blocked = sendBlocked(); if (blocked) return reply({ error: blocked });
     const content = clip(p?.content, maxChars(db().users[uid])).trim();
-    const f = findChannel(p?.channelId);
-    if (!f || !f.server.members.includes(uid)) return reply({ error: 'Cannot send' });
+    const f = channelFor(p?.channelId, uid);
+    if (!f) return reply({ error: 'Cannot send' });
     const kind = typeOf(f.channel);
     if (kind === 'voice' || kind === 'rules' || kind === 'todo' || kind === 'goals') return reply({ error: 'You cannot send messages in this channel' });
-    if (kind === 'announcements' && !can(f.server, uid, 'postAnnouncements')) return reply({ error: 'You do not have permission to post announcements' });
+    const mine = chanPerms.channelPerms(f.server, f.channel, uid);
+    if (!mine.has('sendMessages')) return reply({ error: kind === 'announcements' ? 'You do not have permission to post announcements' : 'You do not have permission to post in this channel' });
+    if (!mine.has('attachFiles') && [].concat(p.attachments || []).some((a) => !a?.gif)) return reply({ error: 'You do not have permission to attach files here' });
     const held = automodGate(f.server, f.channel, uid, content, attachmentNames(p?.attachments));
     if (held) return reply({ error: held });
     let atts;
@@ -6642,7 +6709,7 @@ io.on('connection', (socket) => {
     const stkErr = stickerProblem(uid, content, { hasAtts: atts.length > 0, hasPoll: !!poll || !!wheel });
     if (stkErr) return reply({ error: stkErr });
     try { await store.markAttached(atts.map((a) => a.id).filter(Boolean)); } catch (e) { console.error(e); return reply({ error: 'Cannot send' }); }
-    const ping = parseMentions(content, f.server, uid);
+    const ping = parseMentions(content, f.server, uid, f.channel);
     const msg = {
       id: store.id(), channelId: f.channel.id, serverId: f.server.id, authorId: uid, content, attachments: atts,
       mentions: ping.mentions, everyone: ping.everyone, ...(poll ? { poll } : {}), ...(wheel ? { wheel } : {}),
@@ -6658,7 +6725,7 @@ io.on('connection', (socket) => {
     if (earned.ok) io.to('user:' + uid).emit('credits:update', { balance: earned.balance, delta: earned.amount, reason: 'message' });
     io.to('channel:' + f.channel.id).emit('message:new', msg);
     // Announcements notify everyone in the server, whichever channel they are looking at.
-    if (kind === 'announcements') io.to('server:' + f.server.id).emit('announcement:new', { serverId: f.server.id, channelId: f.channel.id, messageId: msg.id, authorId: uid });
+    if (kind === 'announcements') io.to('channel:' + f.channel.id).emit('announcement:new', { serverId: f.server.id, channelId: f.channel.id, messageId: msg.id, authorId: uid });
     pushChannelMessage(f, msg, kind, uid);
     reply({ ok: true });
     if (kind === 'text') dispatchBots(f.server, 'message', { channel: f.channel, msg, author: db().users[uid] }); // after the ack: bots never slow a send down
@@ -6723,8 +6790,9 @@ io.on('connection', (socket) => {
     let msg, rooms;
     if (p.kind === 'channel') {
       msg = db().messages[p.messageId];
-      const f = msg && findChannel(msg.channelId);
-      if (!f || !f.server.members.includes(uid)) return reply({ error: 'Forbidden' });
+      const f = msg && channelFor(msg.channelId, uid);
+      if (!f) return reply({ error: 'Forbidden' });
+      if (!msg.reactions[emoji]?.includes?.(uid) && !chanPerms.allows(f.server, f.channel, uid, 'addReactions')) return reply({ error: 'You do not have permission to react here' });
       rooms = ['channel:' + msg.channelId];
     } else if (p.kind === 'group') {
       const t = groups.actions.reactionTarget(uid, p.messageId);
@@ -6761,14 +6829,14 @@ io.on('connection', (socket) => {
     if (!allowed()) return reply({ error: 'Slow down' });
     if (p?.kind === 'channel') {
       const msg = db().messages[p.messageId];
-      const f = msg && findChannel(msg.channelId);
-      if (!f || !f.server.members.includes(uid) || msg.authorId !== uid) return reply({ error: 'Forbidden' });
+      const f = msg && channelFor(msg.channelId, uid, 'sendMessages');
+      if (!f || msg.authorId !== uid) return reply({ error: 'Forbidden' });
       const content = clip(p.content, maxChars(db().users[uid])).trim();
       if (!content && !msg.attachments?.length && !msg.poll && !msg.wheel) return reply({ error: 'Message cannot be empty' });
       if (content !== msg.content) { const held = automodGate(f.server, f.channel, uid, content); if (held) return reply({ error: held }); }
       if (content !== msg.content) { const stkErr = stickerProblem(uid, content, { hasAtts: !!msg.attachments?.length, hasPoll: !!msg.poll || !!msg.wheel }); if (stkErr) return reply({ error: stkErr }); }
       msg.content = content;
-      Object.assign(msg, parseMentions(content, f.server, uid)); // an edit refreshes the highlight but never pings again
+      Object.assign(msg, parseMentions(content, f.server, uid, f.channel)); // an edit refreshes the highlight but never pings again
       msg.editedAt = now();
       store.save();
       io.to('channel:' + msg.channelId).emit('message:edited', { kind: 'channel', message: msg });
@@ -6796,8 +6864,8 @@ io.on('connection', (socket) => {
   // Vote: `options` is the full list of option ids you choose now (empty = take your vote back). Everyone in the channel gets the new tallies.
   const pollOf = (id) => {
     const msg = typeof id === 'string' ? db().messages[id] : null;
-    const f = msg && msg.poll && findChannel(msg.channelId);
-    return f && f.server.members.includes(uid) ? { msg, f } : null;
+    const f = msg && msg.poll && channelFor(msg.channelId, uid);
+    return f ? { msg, f } : null;
   };
   socket.on('poll:vote', (p, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
@@ -6815,7 +6883,7 @@ io.on('connection', (socket) => {
     const reply = typeof ack === 'function' ? ack : () => {};
     if (!allowed()) return reply({ error: 'Slow down' });
     const hit = pollOf(p?.messageId);
-    if (!hit || (hit.msg.authorId !== uid && !can(hit.f.server, uid, 'manageMessages'))) return reply({ error: 'Forbidden' });
+    if (!hit || (hit.msg.authorId !== uid && !chanPerms.allows(hit.f.server, hit.f.channel, uid, 'manageMessages'))) return reply({ error: 'Forbidden' });
     const r = polls.closePoll(hit.msg.poll, uid, now());
     if (r.error) return reply({ error: r.error });
     store.save();
@@ -6829,8 +6897,8 @@ io.on('connection', (socket) => {
     const reply = typeof ack === 'function' ? ack : () => {};
     if (!allowed()) return reply({ error: 'Slow down' });
     const msg = typeof p?.messageId === 'string' ? db().messages[p.messageId] : null;
-    const f = msg && findChannel(msg.channelId);
-    if (!f || !f.server.members.includes(uid) || !can(f.server, uid, 'manageMessages')) return reply({ error: 'Forbidden' });
+    const f = msg && channelFor(msg.channelId, uid, 'manageMessages');
+    if (!f) return reply({ error: 'Forbidden' });
     if (p.pinned === true) {
       if (msg.pinnedAt) return reply({ ok: true });
       const count = store.messagesIn(msg.channelId).filter((m) => m.pinnedAt).length;
@@ -6850,9 +6918,9 @@ io.on('connection', (socket) => {
     if (!allowed()) return reply({ error: 'Slow down' });
     if (p?.kind === 'channel') {
       const msg = db().messages[p.messageId];
-      const f = msg && findChannel(msg.channelId);
-      if (!f || !f.server.members.includes(uid)) return reply({ error: 'Forbidden' });
-      if (msg.authorId !== uid && !can(f.server, uid, 'manageMessages')) return reply({ error: 'Forbidden' });
+      const f = msg && channelFor(msg.channelId, uid);
+      if (!f) return reply({ error: 'Forbidden' });
+      if (msg.authorId !== uid && !chanPerms.allows(f.server, f.channel, uid, 'manageMessages')) return reply({ error: 'Forbidden' });
       delete db().messages[msg.id];
       store.save();
       store.deleteFiles((msg.attachments || []).map((a) => a.id).filter(Boolean)).catch((e) => console.error(e));
@@ -6938,8 +7006,8 @@ io.on('connection', (socket) => {
 
   socket.on('typing', (p) => {
     if (p?.channelId) {
-      const f = findChannel(p.channelId);
-      if (f && f.server.members.includes(uid)) socket.to('channel:' + f.channel.id).emit('typing', { channelId: f.channel.id, userId: uid });
+      const f = channelFor(p.channelId, uid, 'sendMessages');
+      if (f) socket.to('channel:' + f.channel.id).emit('typing', { channelId: f.channel.id, userId: uid });
     } else if (p?.to && areFriends(uid, p.to)) {
       io.to('user:' + p.to).emit('typing', { dmWith: uid, userId: uid });
     }
@@ -6947,8 +7015,8 @@ io.on('connection', (socket) => {
 
   socket.on('voice:join', (p, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
-    const f = findChannel(p?.channelId);
-    if (!f || !f.server.members.includes(uid) || typeOf(f.channel) !== 'voice') return reply({ error: 'Cannot join' });
+    const f = channelFor(p?.channelId, uid, 'connect');
+    if (!f || typeOf(f.channel) !== 'voice') return reply({ error: 'Cannot join' });
     const cid = f.channel.id;
     voiceLeave(uid, socket.id);
     for (const [other, room] of voice) if (other !== cid && room.has(uid)) { // one voice channel at a time, even across tabs

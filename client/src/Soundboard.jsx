@@ -46,7 +46,7 @@ export function SoundBar({ server, me, play }) {
 }
 
 // Server settings > Soundboard. People with Manage server add and remove sounds; only the owner turns the soundboard on or off and chooses who may play.
-// Like the Channels tab, everything here applies at once (there is no Save button).
+// Like the channel settings window, everything here applies at once (there is no Save button).
 export function SoundboardTab({ server, me, onChange }) {
   const isOwner = ownerOrCo(server, me.id); // the owner or a co-owner
   const cfg = settingsOf(server);

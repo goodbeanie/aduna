@@ -11,6 +11,7 @@ import { imageUrl } from './image.js';
 import { applyTheme, loadTheme, setServerTheme } from './themes.js';
 import { forceSeason, forcedSeason } from './ringtones.js';
 import { ServerSettings } from './ServerSettings.jsx';
+import { ChannelSettings, CategorySettings } from './ChannelSettings.jsx';
 import { ServerModal, ChannelModal, CategoryModal, InviteModal, NewDmModal, UserCard, ProfileEditor, SafetyModal, KickModal } from './Modals.jsx';
 import { api, connectSocket, emitAck, markSignedIn, endSession, adoptLegacyToken } from './api.js';
 import { SettingsScreen } from './Settings.jsx';
@@ -21,7 +22,7 @@ import { ServerTagChip } from './ServerTag.jsx';
 import { InviteContext, INVITE_CODE_RE, InvitePage } from './Invite.jsx';
 import * as np from './notifprefs.js';
 import { ServerNotifications } from './ServerNotifications.jsx';
-import { can, canManageAny, roleColorOf, rankOf, heldRoles, memberGroups, isOwner as ownerOrCo, isCoOwner } from './perms.js';
+import { can, canManageAny, channelPerms, roleColorOf, rankOf, heldRoles, memberGroups, isOwner as ownerOrCo, isCoOwner } from './perms.js';
 import { EmojiProvider, useEmoji } from './Emoji.jsx';
 import { CallUI, CallStage, CallDock, inCall, useCall } from './Call.jsx';
 import { useVoice, VoiceUI, VoicePanel, SHARE_FEATURE } from './Voice.jsx';
@@ -453,7 +454,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       addUsers(conversations.map((c) => c.user));
       setConvos(conversations.map((c) => c.user.id));
       const first = sv.find((x) => x.id === firstOpen.current) || sv[0];
-      if (first) setView({ kind: 'server', serverId: first.id, channelId: first.channels[0].id });
+      if (first) setView({ kind: 'server', serverId: first.id, channelId: first.channels[0]?.id });
       else setView({ kind: 'dm', userId: null });
       if (payReturn.current) { // back from Stripe Checkout: show the Shop (where credits are bought)
         setView({ kind: 'dm', userId: null, shop: true }); setShowList(false);
@@ -464,7 +465,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       if (sponsorReturn.current) { // back from a sponsored server's Checkout: open that server's Publish tab
         const { result, serverId } = sponsorReturn.current;
         const back = sv.find((x) => x.id === serverId);
-        if (back) { setView({ kind: 'server', serverId: back.id, channelId: back.channels[0].id }); setModal({ type: 'serverSettings', tab: 'publish' }); }
+        if (back) { setView({ kind: 'server', serverId: back.id, channelId: back.channels[0]?.id }); setModal({ type: 'serverSettings', tab: 'publish' }); }
         showToast(result === 'paid' ? 'Payment received. Your server will show as sponsored in a moment.' : 'Checkout cancelled. You were not charged.');
         history.replaceState(null, '', '/app');
         sponsorReturn.current = null;
@@ -731,7 +732,7 @@ function Main({ me, setMe, privKey, openServerId }) {
     } else if (kind === 'e') { // 'e:<serverId>' the Events page of that server
       const sv = serversRef.current.find((x) => x.id === a);
       if (!sv) return;
-      const cid = lastChan.current[sv.id] && sv.channels.some((c) => c.id === lastChan.current[sv.id]) ? lastChan.current[sv.id] : sv.channels[0].id;
+      const cid = lastChan.current[sv.id] && sv.channels.some((c) => c.id === lastChan.current[sv.id]) ? lastChan.current[sv.id] : sv.channels[0]?.id;
       setView({ kind: 'server', serverId: sv.id, channelId: cid, events: true }); setShowList(false); setMembersOpen(false);
     } else if (kind === 'd' && /^[0-9a-f]{16}$/.test(a || '')) {
       let u = usersRef.current[a];
@@ -843,7 +844,7 @@ function Main({ me, setMe, privKey, openServerId }) {
   const typingNames = Object.entries(typing[typingKey] || {}).filter(([uid, t]) => uid !== me.id && t > Date.now()).map(([uid]) => users[uid]?.displayName || 'Someone');
 
   const openServer = (s) => {
-    const cid = lastChan.current[s.id] && s.channels.some((c) => c.id === lastChan.current[s.id]) ? lastChan.current[s.id] : s.channels[0].id;
+    const cid = lastChan.current[s.id] && s.channels.some((c) => c.id === lastChan.current[s.id]) ? lastChan.current[s.id] : s.channels[0]?.id;
     setView({ kind: 'server', serverId: s.id, channelId: cid });
     setShowList(true); setMembersOpen(false);
   };
@@ -897,13 +898,28 @@ function Main({ me, setMe, privKey, openServerId }) {
       ],
     });
   };
-  const channelMenu = (e, c) => ctxMenu.open(e, {
-    items: [
-      { label: 'Mark all as read', icon: 'check', onClick: () => markServerRead(server) },
-      { label: 'Notification settings', icon: 'bell', onClick: () => setModal({ type: 'notes', channelId: c.id }) },
-      { label: 'Copy channel name', icon: 'copy', onClick: () => ctxMenu.copy(c.name) },
-    ],
-  });
+  const channelMenu = (e, c) => {
+    const arranges = can(server, me.id, 'manageChannels');
+    ctxMenu.open(e, {
+      items: [
+        { label: 'Mark all as read', icon: 'check', onClick: () => markServerRead(server) },
+        { label: 'Notification settings', icon: 'bell', onClick: () => setModal({ type: 'notes', channelId: c.id }) },
+        { label: 'Copy channel name', icon: 'copy', onClick: () => ctxMenu.copy(c.name) },
+        'sep',
+        (arranges || can(server, me.id, 'manageRoles')) && { label: 'Channel settings', icon: 'gear', onClick: () => setModal({ type: 'channelSettings', serverId: server.id, id: c.id }) },
+        arranges && { label: 'Create channel', icon: 'plus', onClick: () => setModal({ type: 'channel', categoryId: c.categoryId }) },
+      ],
+    });
+  };
+  const categoryMenu = (e, cat) => {
+    if (!can(server, me.id, 'manageChannels')) return;
+    ctxMenu.open(e, {
+      items: [
+        { label: 'Category settings', icon: 'gear', onClick: () => setModal({ type: 'categorySettings', serverId: server.id, id: cat.id }) },
+        { label: 'Create channel', icon: 'plus', onClick: () => setModal({ type: 'channel', categoryId: cat.id }) },
+      ],
+    });
+  };
 
   // ---------- actions ----------
   const sendMsg = async (text, replyTo, atts = [], typing) => {
@@ -1222,7 +1238,7 @@ function Main({ me, setMe, privKey, openServerId }) {
                       const shown = folded ? items.filter((c) => c.id === view.channelId || unread['c:' + c.id]) : items; // a folded category still shows where you are and what is unread
                       return (
                         <div key={cat.id} className="cat">
-                          <div className={'cat-head' + markClass('cat', cat.id)} {...headDnd(cat, isOwner)}>
+                          <div className={'cat-head' + markClass('cat', cat.id)} onContextMenu={(e) => categoryMenu(e, cat)} {...headDnd(cat, isOwner)}>
                             <button className={'cat-name' + (folded ? ' folded' : '')} aria-expanded={!folded} onClick={() => setCollapsed((p) => ({ ...p, [cat.id]: !p[cat.id] }))}>
                               <Icon name="chevron" size={12} /><span>{cat.name}</span>
                             </button>
@@ -1295,7 +1311,7 @@ function Main({ me, setMe, privKey, openServerId }) {
             const s = servers.find((x) => x.channels.some((c) => c.name === 'general')) || servers[0];
             if (!s) return;
             const c = s.channels.find((x) => x.name === 'general') || s.channels.find((x) => !x.type || x.type === 'text') || s.channels[0];
-            lastChan.current[s.id] = c.id; setView({ kind: 'server', serverId: s.id, channelId: c.id }); setShowList(false); setMembersOpen(false);
+            lastChan.current[s.id] = c?.id; setView({ kind: 'server', serverId: s.id, channelId: c?.id }); setShowList(false); setMembersOpen(false);
           }}
           onFriend={() => { setView({ kind: 'dm', userId: null }); setShowList(false); setMembersOpen(false); }}
           onServer={() => setModal({ type: 'server' })} />
@@ -1462,7 +1478,7 @@ function Main({ me, setMe, privKey, openServerId }) {
             <span className="ev-toast-text"><b>{evToast.title}</b>{evToast.text}</span>
             {ch
               ? <button className="btn primary" onClick={() => { setEvToast(null); joinEventVoice(sv, ch); }}>Join voice</button>
-              : <button className="btn" onClick={() => { setEvToast(null); setView({ kind: 'server', serverId: sv.id, channelId: view.serverId === sv.id ? view.channelId : sv.channels[0].id, events: true }); setShowList(false); }}>View</button>}
+              : <button className="btn" onClick={() => { setEvToast(null); setView({ kind: 'server', serverId: sv.id, channelId: view.serverId === sv.id ? view.channelId : sv.channels[0]?.id, events: true }); setShowList(false); }}>View</button>}
             <button className="icon-btn" title="Dismiss" aria-label="Dismiss" onClick={() => setEvToast(null)}><Icon name="close" size={16} /></button>
           </div>
         );
@@ -1487,6 +1503,14 @@ function Main({ me, setMe, privKey, openServerId }) {
       {modal?.type === 'category' && server && <CategoryModal server={server} onClose={() => setModal(null)} onDone={(s) => { setServers((p) => p.map((x) => (x.id === s.id ? s : x))); setModal(null); }} />}
       {modal?.type === 'serverSettings' && server && canManageAny(server, me.id) && (
         <ServerSettings key={server.id} server={server} me={me} startTab={modal.tab} onClose={() => setModal(null)} onSaved={(sv) => setServers((p) => p.map((x) => (x.id === sv.id ? sv : x)))} />
+      )}
+      {modal?.type === 'channelSettings' && server && server.id === modal.serverId && server.channels.some((c) => c.id === modal.id) && (
+        <ChannelSettings key={modal.id} server={server} channel={server.channels.find((c) => c.id === modal.id)} me={me} onClose={() => setModal(null)}
+          onChange={(sv) => setServers((p) => p.map((x) => (x.id === sv.id ? sv : x)))} />
+      )}
+      {modal?.type === 'categorySettings' && server && server.id === modal.serverId && (server.categories || []).some((c) => c.id === modal.id) && (
+        <CategorySettings key={modal.id} server={server} category={server.categories.find((c) => c.id === modal.id)} onClose={() => setModal(null)}
+          onChange={(sv) => setServers((p) => p.map((x) => (x.id === sv.id ? sv : x)))} />
       )}
       {modal?.type === 'onboarding' && server && server.id === modal.serverId && server.onboarding?.enabled && (
         <OnboardingFlow key={server.id} server={server} state={modal.state} onClose={() => setModal(null)}

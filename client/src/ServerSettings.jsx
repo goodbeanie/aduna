@@ -4,7 +4,6 @@ import { api } from './api.js';
 import { Avatar, Icon, Modal, ServerIcon } from './ui.jsx';
 import { PanelSkeleton } from './ShellBits.jsx';
 import { askConfirm } from './Dialogs.jsx';
-import { layoutOf, moveChannel, moveCategory, saveLayout } from './layout.js';
 import { uploadImage, uploadAnimated, checkImageFile, imageUrl, ACCEPT_ATTR, SERVER_ICON_SIZE, SERVER_BANNER_SIZE } from './image.js';
 import Cropper from './Cropper.jsx';
 import { t as tr } from './i18n.js';
@@ -25,7 +24,6 @@ import { SponsorPanel } from './Sponsored.jsx';
 const TABS = [
   ['overview', 'Overview', 'users', (sv, uid) => can(sv, uid, 'manageServer')],
   ['servertag', 'Server tag', 'shield', (sv, uid) => can(sv, uid, 'manageServer')],
-  ['channels', 'Channels', 'hash', (sv, uid) => can(sv, uid, 'manageChannels')],
   ['roles', 'Roles', 'shield', (sv, uid) => can(sv, uid, 'manageRoles')],
   ['automod', 'Automod', 'shield', (sv, uid) => can(sv, uid, 'manageServer')],
   ['onboarding', 'Onboarding', 'hand', (sv, uid) => can(sv, uid, 'manageServer')],
@@ -37,7 +35,6 @@ const TABS = [
   ['ownership', 'Ownership', 'crown', (sv, uid) => sv.ownerId === uid],
   ['theme', 'Server theme', 'palette', (sv, uid) => can(sv, uid, 'manageServer')],
 ];
-const CH_ICON = { voice: 'speaker', rules: 'rules', announcements: 'megaphone', todo: 'todo', goals: 'goal' };
 const seedOf = (t) => ({ dark: t.dark, bg: t.bg, accent: t.accent });
 const sameSeed = (a, b) => a.dark === b.dark && a.bg.toLowerCase() === b.bg.toLowerCase() && a.accent.toLowerCase() === b.accent.toLowerCase();
 
@@ -257,7 +254,6 @@ export function ServerSettings({ server, me, onClose, onSaved, startTab }) {
             </>
           )}
 
-          {tab === 'channels' && <ChannelsTab server={server} onChange={onSaved} />}
           {tab === 'servertag' && <ServerTagTab key={server.id} server={server} onChange={onSaved} />}
           {tab === 'roles' && <RolesTab server={server} me={me} onChange={onSaved} />}
           {tab === 'automod' && <AutomodTab key={server.id} server={server} />}
@@ -267,7 +263,7 @@ export function ServerSettings({ server, me, onClose, onSaved, startTab }) {
           {tab === 'soundboard' && <SoundboardTab key={server.id} server={server} me={me} onChange={onSaved} />}
           {tab === 'members' && <MembersTab server={server} me={me} onChange={onSaved} />}
           {tab === 'ownership' && <OwnershipTab server={server} me={me} onChange={onSaved} onClose={onClose} />}
-          {tab === 'publish' && <PublishTab server={server} me={me} onChange={onSaved} goChannels={() => setTab('channels')} />}
+          {tab === 'publish' && <PublishTab server={server} me={me} onChange={onSaved} />}
 
           {(tab === 'overview' || tab === 'theme') && err && <div className="error">{err}</div>}
           {(tab === 'overview' || tab === 'theme') && <div className="settings-foot">
@@ -279,113 +275,6 @@ export function ServerSettings({ server, me, onClose, onSaved, startTab }) {
   );
 }
 
-// Edit, delete and reorder channels and categories. Unlike the other tabs these apply immediately (no Save button).
-function ChannelsTab({ server, onChange }) {
-  const [editing, setEditing] = useState(null); // { kind: 'chan' | 'cat', id, text }
-  const [confirm, setConfirm] = useState(null); // { kind, item }
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const lay = layoutOf(server);
-  const cats = server.categories || [];
-  const chanById = new Map(server.channels.map((c) => [c.id, c]));
-  const run = async (fn) => {
-    setErr(''); setBusy(true);
-    try { const { server: sv } = await fn(); onChange(sv); return true; }
-    catch (e) { setErr(e.message); return false; }
-    finally { setBusy(false); }
-  };
-  const base = `/servers/${server.id}`;
-  const saveName = async (e) => {
-    e.preventDefault();
-    if (!editing.text.trim()) return;
-    const url = editing.kind === 'chan' ? `${base}/channels/${editing.id}` : `${base}/categories/${editing.id}`;
-    if (await run(() => api(url, { method: 'PATCH', body: { name: editing.text } }))) setEditing(null);
-  };
-  const doDelete = async () => {
-    const { kind, item } = confirm;
-    if (await run(() => api(kind === 'chan' ? `${base}/channels/${item.id}` : `${base}/categories/${item.id}`, { method: 'DELETE' }))) setConfirm(null);
-  };
-  const nameCell = (kind, item, icon) => (editing?.kind === kind && editing.id === item.id ? (
-    <form className="ch-edit" onSubmit={saveName}>
-      <input autoFocus value={editing.text} maxLength={30} onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(null); } }} />
-      <button className="btn primary" disabled={busy}>Save</button>
-      <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
-    </form>
-  ) : (
-    <>
-      <span className="ch-name">{icon}{item.name}</span>
-      <button className="icon-btn" title="Rename" aria-label={`Rename ${item.name}`} onClick={() => setEditing({ kind, id: item.id, text: item.name })}><Icon name="edit" size={16} /></button>
-    </>
-  ));
-  const arrows = (up, down, label) => (
-    <>
-      <button className="icon-btn ch-up" title="Move up" aria-label={`Move ${label} up`} disabled={!up || busy} onClick={up}><Icon name="chevron" size={16} /></button>
-      <button className="icon-btn" title="Move down" aria-label={`Move ${label} down`} disabled={!down || busy} onClick={down}><Icon name="chevron" size={16} /></button>
-    </>
-  );
-  const move = (next) => run(() => saveLayout(api, server.id, next));
-
-  const chanRow = (c, group) => {
-    const i = group.findIndex((x) => x.id === c.id), prev = group[i - 1], next = group[i + 1];
-    const catId = lay.chans.find((x) => x.id === c.id).categoryId;
-    return (
-      <div className="ch-row" key={c.id}>
-        {nameCell('chan', c, <span className="hash">{CH_ICON[c.type] ? <Icon name={CH_ICON[c.type]} size={16} /> : '#'}</span>)}
-        <div className="grow" />
-        {cats.length > 0 && (
-          <Select className="ch-cat" value={catId || ''} aria-label={`Category of ${c.name}`} disabled={busy} onChange={(e) => move(moveChannel(lay, c.id, e.target.value || null, null))}>
-            <option value="">No category</option>
-            {cats.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-          </Select>
-        )}
-        {arrows(prev && (() => move(moveChannel(lay, c.id, catId, prev.id))), next && (() => move(moveChannel(lay, c.id, catId, group[i + 2]?.id || null))), c.name)}
-        <button className="icon-btn" title="Delete channel" aria-label={`Delete ${c.name}`} disabled={server.channels.length <= 1} onClick={() => setConfirm({ kind: 'chan', item: c })}><Icon name="trash" size={16} /></button>
-      </div>
-    );
-  };
-  const groupOf = (catId) => lay.chans.filter((x) => (x.categoryId || null) === catId).map((x) => chanById.get(x.id));
-  const loose = groupOf(null);
-
-  return (
-    <>
-      <h1>Channels</h1>
-      <p className="muted">Changes here apply right away. You can also drag channels and categories in the channel list to reorder them.</p>
-      {err && <div className="error">{err}</div>}
-      {loose.length > 0 && <div className="ch-group"><div className="ch-head"><span>NO CATEGORY</span></div>{loose.map((c) => chanRow(c, loose))}</div>}
-      {cats.map((cat, ci) => {
-        const items = groupOf(cat.id);
-        return (
-          <div className="ch-group" key={cat.id}>
-            <div className="ch-head">
-              {nameCell('cat', cat, null)}
-              <div className="grow" />
-              {arrows(ci > 0 && (() => move(moveCategory(lay, cat.id, lay.cats[ci - 1]))), ci < cats.length - 1 && (() => move(moveCategory(lay, cat.id, lay.cats[ci + 2] || null))), cat.name)}
-              <button className="icon-btn" title="Delete category" aria-label={`Delete category ${cat.name}`} onClick={() => setConfirm({ kind: 'cat', item: cat })}><Icon name="trash" size={16} /></button>
-            </div>
-            {items.length === 0 && <p className="muted small ch-empty">No channels in this category.</p>}
-            {items.map((c) => chanRow(c, items))}
-          </div>
-        );
-      })}
-      {server.channels.length <= 1 && <p className="muted small hint">A server needs at least one channel, so the last one cannot be deleted.</p>}
-      {confirm && (
-        <Modal title={confirm.kind === 'chan' ? 'Delete channel' : 'Delete category'} onClose={() => setConfirm(null)}>
-          <p className="muted">
-            {confirm.kind === 'chan'
-              ? <>This permanently deletes <b>#{confirm.item.name}</b> with all its messages and files for everyone. This cannot be undone.</>
-              : <>This deletes the category <b>{confirm.item.name}</b>. Its channels are kept and move to the top of the list.</>}
-          </p>
-          {err && <div className="error">{err}</div>}
-          <div className="modal-foot">
-            <button className="btn" onClick={() => setConfirm(null)}>Cancel</button>
-            <button className="btn primary danger-fill" autoFocus disabled={busy} onClick={doDelete}>Delete</button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
-}
-
 const VIS = [
   { id: 'private', icon: 'lock', title: 'Private', desc: 'Only the people you list can join, even with the invite code.' },
   { id: 'unlisted', icon: 'link', title: 'Unlisted', desc: 'Anyone with your invite code can join. It is not listed anywhere.' },
@@ -393,7 +282,7 @@ const VIS = [
 ];
 // Publishing: the server must first have enough channels, then the owner picks who can find and join it.
 // Applies immediately (no Save button). Private servers also get a list of who is allowed in.
-function PublishTab({ server, me, onChange, goChannels }) {
+function PublishTab({ server, me, onChange }) {
   const [info, setInfo] = useState(null);
   const [pick, setPick] = useState(null);
   const [desc, setDesc] = useState(server.description || '');
@@ -447,7 +336,7 @@ function PublishTab({ server, me, onChange, goChannels }) {
           );
         })}
       </div>
-      {!info.metPublic && <p className="muted small hint">{info.met ? 'Public servers also need a rules channel and an announcements channel. ' : ''}Add the missing channels in the <button className="link-btn" onClick={goChannels}>Channels</button> list (the + in the channel list, or any category), then come back here.</p>}
+      {!info.metPublic && <p className="muted small hint">{info.met ? 'Public servers also need a rules channel and an announcements channel. ' : ''}Close settings, add the missing channels with the + in the channel list or on any category, then come back here.</p>}
 
       <label>VISIBILITY{current ? '' : ' (NOT PUBLISHED YET)'}</label>
       <div className={'vis-grid' + (info.met ? '' : ' locked')} role="radiogroup" aria-label="Visibility">

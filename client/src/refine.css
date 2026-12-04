@@ -121,7 +121,7 @@
 .credit-num, .pack-amt, .checkout-line.total, .quest-main b, .reward, .shop-main b, .shop-tile-main b, .shop-price, .shop-chip,
 .addbadge label, .event-test, .door-n, .door.ready .door-r, .door.opened .door-r, .credit-count, .credit-chip, .credit-gain,
 .bot-help summary, .sim-mention, .bot-tag, .explore-tab.on,
-.mode-pick button.on, .jump-btn.fresh, .voice-rate, .rec-time, .who-name, .ch-head .ch-name, .live-tag, .badge.at, .badge-art { font-weight: 400; }
+.mode-pick button.on, .jump-btn.fresh, .voice-rate, .rec-time, .who-name, .live-tag, .badge.at, .badge-art { font-weight: 400; }
 .credit-num { letter-spacing: .01em; }
 .shop-price, .shop-chip, .event-test, .bot-tag { letter-spacing: .04em; }
 

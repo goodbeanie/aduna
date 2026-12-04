@@ -6,7 +6,7 @@ label:not(.check-row):not(.keep-case):not(.daily-check):not(.ma-check) { text-tr
 label:not(.check-row):not(.keep-case):not(.daily-check):not(.ma-check)::first-letter { text-transform: uppercase; }
 
 /* small headings in menus and pickers: quiet sentence case instead of spaced capitals */
-.menu-label, .ic-label, .ch-head .ch-name { text-transform: none; letter-spacing: 0; }
+.menu-label, .ic-label { text-transform: none; letter-spacing: 0; }
 .menu-label, .ic-label { font-size: 12px; }
 .side-label, .pop-label, .ep-label, .cat-name { letter-spacing: .01em; }
 
