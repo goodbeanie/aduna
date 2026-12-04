@@ -1086,5 +1086,14 @@
       { "title": "Profile card", "text": "The stats and the Follow button no longer show on the profile card of someone with no posts." },
       { "title": "Landing page", "text": "The landing page has a new look: a black page with a tan accent and three frosted feature boards that shift with the mouse." }
     ]
+  },
+  {
+    "id": "2026.12.3.3",
+    "date": "2026-12-03",
+    "title": "Channel emoji, hidden categories",
+    "items": [
+      { "title": "Channel emoji", "text": "In Channel settings, Overview, you can add an emoji to a channel. It shows instead of the # in the channel list and at the top of the chat. Remove it to go back to the #." },
+      { "title": "Empty categories", "text": "A category no longer shows up for members who cannot see any of its channels. People who manage channels still see it." }
+    ]
   }
 ]
