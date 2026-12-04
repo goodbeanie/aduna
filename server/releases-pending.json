@@ -1124,5 +1124,17 @@
       { "title": "Scrolls for everyone", "text": "The recap for everyone now includes the total scrolls through the Posts feed. Scrolls are counted from now on, so they show up once people have used the feed." },
       { "title": "Totals only", "text": "Only a total is kept for scrolls. Aduna does not remember which posts you scrolled past." }
     ]
+  },
+  {
+    "id": "2026.12.3.7",
+    "date": "2026-12-03",
+    "title": "Recap: a full minute, post stats and two songs",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Your recap is a minute long", "text": "Your own year in review now runs 60 seconds, the same as the one for everyone, and shows up to six stats before the ones about posts." },
+      { "title": "Stats about your posts", "text": "Both recaps can now show posts shared, with their likes and comments, and how many views they got." },
+      { "title": "A second song", "text": "Your recap plays your profile song and then a song from one of your posts, or a popular profile song if there is none. With two songs each plays once." },
+      { "title": "Admin Recap tab", "text": "The tables in /admin > Recap now list the post stats, scrolls and the song taken from a post." }
+    ]
   }
 ]
