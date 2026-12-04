@@ -6,12 +6,12 @@ import { useProfileThemes, userTheme, findProfileTheme, lightness } from './prof
 import { songUrl } from './ProfileSong.jsx';
 import ShareSheet from './ShareSheet.jsx';
 import { tossfaceUrl } from './tossface.js';
-import { DEFAULT_LOOK, SUPPORTER_TIERS, TOTAL_MS, XFADE_MS, buildScenes, countText, fmtCount, inThird, ownSongs, recapToken, sceneAt, shareText, songGain, songWindows, timeline } from './recap.js';
+import { DEFAULT_LOOK, MAX_SONGS, SUPPORTER_TIERS, XFADE_MS, buildScenes, countText, fmtCount, inThird, ownSongs, recapToken, sceneAt, shareText, songGain, songWindows, timeline, totalMs } from './recap.js';
 import { imageUrl } from './image.js';
 import { serverInitials } from './ui.jsx';
 
-// Settings > Year in review. Two versions with the same kind of scenes, both a minute long: the global one (the same for everyone, painted with the most popular
-// profile theme and played over the two most popular songs) and the person's own (their theme, their profile song and then a song from one of their posts
+// Settings > Year in review. Two versions with the same kind of scenes: the global one (two minutes, the same for everyone, painted with the most popular
+// profile theme and played over up to four popular songs) and the person's own (a minute, their theme, their profile song and then a song from one of their posts
 // or the most popular profile song). What goes into the scenes, and which stat is picked, is in recap.js. The numbers come from GET /api/recap and are counts only,
 // apart from the names and pictures of the fastest growing public servers.
 
@@ -202,13 +202,13 @@ function Scene({ s, ms, last, numRef, year }) {
 }
 
 // received: a recap someone shared into a chat, shown over the chat (no Share button). autoPlay starts it as soon as it opens.
-// songs is one or two songs: one plays the whole video, two cross over in the middle (songWindows in recap.js).
+// songs is up to four songs: one plays the whole video, more take turns and cross over (songWindows in recap.js).
 export function Player({ scenes, year, kind, look, songs, name, received = false, autoPlay = false }) {
-  const total = TOTAL_MS;
+  const total = totalMs(kind);
   const tl = useMemo(() => timeline(scenes, total), [scenes, total]);
   // Each song plays from its start: a search pick is Apple's 30 second preview (the part chosen for the profile card is ignored here).
   // A person's own recap with only one song starts it over when it ends; with two songs, and in the global recap, each plays once.
-  const tracks = useMemo(() => (songs || []).map((song) => ({ song, src: songUrl(song) })).filter((x) => x.src).slice(0, 2), [songs]);
+  const tracks = useMemo(() => (songs || []).map((song) => ({ song, src: songUrl(song) })).filter((x) => x.src).slice(0, MAX_SONGS), [songs]);
   const wins = useMemo(() => songWindows(tracks.length, total), [tracks.length, total]);
   const hasSong = tracks.length > 0;
   const [status, setStatus] = useState('idle'); // idle (poster, nothing has played), playing, paused, ended
@@ -458,7 +458,7 @@ export function RecapSettings({ me, recap }) {
     ? { colors: theme.colors, angle: Number.isFinite(theme.angle) ? theme.angle : 135 }
     : DEFAULT_LOOK), [theme]);
   // their song as it is now, falling back to the one the recap was built with. Then a song from one of their posts, or the most popular profile song.
-  // The global one has the two most popular songs.
+  // The global one has up to four popular songs.
   const mySong = me && me.song && (me.song.id || me.song.url) ? me.song : recap.mine && recap.mine.song;
   const songs = useMemo(() => {
     if (view === 'mine') return ownSongs(recap.mine, mySong, recap.global);

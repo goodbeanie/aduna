@@ -2,7 +2,10 @@
 // The server sends counts only (server/recap.js) and any number can be null, which means "was not counted", not zero.
 // So a stat with no number, or a zero, is skipped and the next one in line takes its place.
 
-export const TOTAL_MS = 60000;        // a recap, a person's own or everyone's: the video is a minute long, with room for two songs
+export const TOTAL_MS = 60000;        // someone's own recap is a minute long, with room for two songs
+export const GLOBAL_TOTAL_MS = 120000; // the one for everyone is two minutes, with room for four
+export const totalMs = (kind) => (kind === 'global' ? GLOBAL_TOTAL_MS : TOTAL_MS);
+export const MAX_SONGS = 4;
 export const ENTER_MS = 450;   // a scene settles for a moment before its number starts to climb
 export const COUNT_MS = 1500;  // 0 up to the value
 const MAX_STATS = 6;           // number scenes between the intro and the rest
@@ -65,12 +68,22 @@ const GLOBAL = [
   { key: 'friends', get: (g) => g.friendships, unit: ['friendship made', 'friendships made'], sub: () => 'New friends, all year.' },
   { key: 'badges', get: (g) => g.badges, unit: ['badge earned', 'badges earned'], sub: () => 'Collected across Aduna.' },
 ];
-const GLOBAL_SPARE = [
+// Everyone's recap has two minutes, so it also shows each of these that has a number.
+const GLOBAL_MORE = [
   { key: 'joined', get: (g) => g.joinedThisYear, unit: ['person joined', 'people joined'], sub: () => 'Welcome, all of you.' },
-  { key: 'servers', get: (g) => g.serversCreated, unit: ['server created', 'servers created'], sub: () => 'Each one a new room.' },
+  { key: 'active', get: (g) => g.activePeople, unit: ['person chatting', 'people chatting'], sub: () => 'Sent at least one message.' },
+  { key: 'created', get: (g) => g.serversCreated, unit: ['server created', 'servers created'], sub: () => 'Each one a new room.' },
+  { key: 'reactions', get: (g) => g.reactions, unit: ['reaction added', 'reactions added'], sub: () => 'Sometimes one emoji says it.' },
+  { key: 'private', get: (g) => g.privateMessages, unit: ['private message', 'private messages'], sub: () => 'In DMs and group chats.' },
   { key: 'files', get: (g) => g.files, unit: ['file shared', 'files shared'], sub: () => 'Sent along the way.' },
-  { key: 'games', get: (g) => (g.wordle || 0) + (g.contexto || 0) + (g.puzzle || 0), unit: ['game won', 'games won'], sub: () => 'Wordle, Contexto and puzzles.' },
+  { key: 'polls', get: (g) => g.polls, unit: ['poll started', 'polls started'], sub: (g, l) => (ok(g.pollVotes) ? `${fmtCount(g.pollVotes, l)} ${plural(g.pollVotes, 'vote', 'votes')} cast.` : 'Questions for the room.') },
+  { key: 'wheels', get: (g) => g.wheels, unit: ['wheel made', 'wheels made'], sub: () => 'Left to chance.' },
+  { key: 'wordle', get: (g) => g.wordle, unit: ['Wordle solved', 'Wordles solved'], sub: () => 'Five letters at a time.' },
+  { key: 'contexto', get: (g) => g.contexto, unit: ['Contexto solve', 'Contexto solves'], sub: () => 'Closer with every guess.' },
+  { key: 'puzzle', get: (g) => g.puzzle, unit: ['chess puzzle solved', 'chess puzzles solved'], sub: () => 'Checkmate.' },
 ];
+// a recap shared in a chat has to fit in one message, so these are the scenes it can leave out, last first
+const EXTRA_KEYS = new Set(GLOBAL_MORE.map((s) => s.key));
 
 // Posts come after the other stats as a pair of their own: how many were shared (with the likes and comments on them) and how often they were looked at.
 const onPosts = (r, l, whose) => {
@@ -178,7 +191,7 @@ function supportersScene(g, lang) {
 }
 
 // kind is 'mine' or 'global'. Returns null when there is nothing to show.
-// Where each scene sits: the intro in the middle, then the stats (up to six, then up to two about posts: messages top left,
+// Where each scene sits: the intro in the middle, then the stats (up to six, the extra ones for everyone, then up to two about posts: messages top left,
 // voice bottom right, credits in the middle, the rest in the spots that are left), the servers list (global only) in the middle,
 // the fun ones top right (the global recap has three: busiest day, hour and emoji), the supporters (global only) filling the frame, the outro bottom left.
 // A missing fun stat or a short list of stats just means fewer scenes; the time is shared out by timeline().
@@ -191,7 +204,7 @@ export function buildScenes(data, kind, lang = 'en') {
 
   const stats = mine
     ? [...pickStats(rec, MINE, MINE_SPARE, lang), ...pickStats(rec, MINE_POSTS, [], lang, MAX_POST_STATS), ...pickStats(rec, MINE_VIEWER, [], lang, MAX_VIEWER_STATS)]
-    : [...pickStats(rec, GLOBAL, GLOBAL_SPARE, lang), ...pickStats(rec, GLOBAL_POSTS, [], lang, MAX_POST_STATS), ...pickStats(rec, GLOBAL_VIEWER, [], lang, 1)];
+    : [...pickStats(rec, GLOBAL, [], lang), ...pickStats(rec, GLOBAL_MORE, [], lang, GLOBAL_MORE.length), ...pickStats(rec, GLOBAL_POSTS, [], lang, MAX_POST_STATS), ...pickStats(rec, GLOBAL_VIEWER, [], lang, 1)];
   const servers = mine ? null : serversScene(rec);
   if (servers) servers.main.lang = lang;
   const funs = mine ? [funMine(rec, lang)].filter(Boolean) : funGlobal(rec, lang);
@@ -240,13 +253,15 @@ export function sceneAt(tl, t) {
   return i < 0 ? tl.length - 1 : i;
 }
 
-// When each song is heard. One song runs the whole video (a person's own recap loops it if it is shorter, the global one plays it once). Two share it and cross over in the middle,
-// and each plays once.
+// When each song is heard. One song runs the whole video (a person's own recap loops it if it is shorter, the global one plays it once). More than one share it
+// equally, cross over where they meet, and each plays once.
 export const XFADE_MS = 3000;
 export function songWindows(count, total = TOTAL_MS) {
-  if (count < 2) return [{ from: 0, to: total }];
-  const mid = total / 2;
-  return [{ from: 0, to: mid + XFADE_MS / 2 }, { from: mid - XFADE_MS / 2, to: total }];
+  const n = Math.max(1, count), part = total / n;
+  return Array.from({ length: n }, (_, i) => ({
+    from: i === 0 ? 0 : i * part - XFADE_MS / 2,
+    to: i === n - 1 ? total : (i + 1) * part + XFADE_MS / 2,
+  }));
 }
 // 0 to 1. The ends that meet the start or the end of the video are left to the fade in and out of the whole video.
 export function songGain(win, t, total = TOTAL_MS) {
@@ -295,7 +310,7 @@ export function inThird(scenes, name) {
 
 // Share in a chat sends the video as one message, recap:1:<scenes as base64url JSON>. The chat draws it as a card with a play button and plays it
 // there, so nothing is rendered or stored on the server and DMs stay end-to-end encrypted. A server channel keeps 2000 characters of a message,
-// so the token drops the songs, then the small print, then the server pictures until it fits under SHARE_MAX.
+// so the token drops songs past two, then the extra stats, then the other songs, the small print and the server pictures until it fits under SHARE_MAX.
 const SHARE_RE = /^recap:1:([A-Za-z0-9_-]{20,3600})$/;
 const ANCHORS = ['c', 'tl', 'tr', 'bl', 'br'];
 export const SHARE_MAX = 1800;
@@ -313,20 +328,26 @@ const packMain = (m, withIcons = true) => (m.logo ? 1 : m.list ? m.list.map((i) 
 export function recapToken(all, { kind, year, look, songs }) {
   const scenes = all.filter((s) => s.key !== 'supporters');
   const l = look || DEFAULT_LOOK;
-  const so = (songs || []).filter((s) => s && (s.id || s.url)).slice(0, 2)
+  const so = (songs || []).filter((s) => s && (s.id || s.url)).slice(0, MAX_SONGS)
     .map((s) => ({ ...(s.id ? { i: String(s.id) } : {}), ...(s.url && String(s.url).length <= 300 ? { u: String(s.url) } : {}), t: String(s.title || '').slice(0, 60) }));
-  const pack = (withSongs, withSub, withIcons) => 'recap:1:' + toB64(JSON.stringify({
-    k: kind === 'mine' ? 'm' : 'g', y: year, c: l.colors.slice(0, 4), a: Math.round(l.angle) || 0,
-    s: scenes.map((s) => [s.key, packMain(s.main, withIcons), s.unit || '', withSub ? s.sub || '' : '', s.anchor]),
-    ...(withSongs > 0 ? { o: withSongs === 1 ? so[0] : so.slice(0, withSongs) } : {}),
-  }));
-  // songs go first when it is too long, then the small print, then the server pictures
+  const extras = kind === 'mine' ? [] : scenes.filter((s) => EXTRA_KEYS.has(s.key));
+  const pack = (withSongs, dropped, withSub, withIcons) => {
+    const gone = new Set(extras.slice(extras.length - dropped));
+    return 'recap:1:' + toB64(JSON.stringify({
+      k: kind === 'mine' ? 'm' : 'g', y: year, c: l.colors.slice(0, 4), a: Math.round(l.angle) || 0,
+      s: scenes.filter((s) => !gone.has(s)).map((s) => [s.key, packMain(s.main, withIcons), s.unit || '', withSub ? s.sub || '' : '', s.anchor]),
+      ...(withSongs > 0 ? { o: withSongs === 1 ? so[0] : so.slice(0, withSongs) } : {}),
+    }));
+  };
+  const two = Math.min(2, so.length), most = extras.length;
   const tries = [];
-  for (let n = so.length; n >= 0; n--) tries.push([n, true, true]);
-  tries.push([0, false, true], [0, false, false]);
-  for (const [withSongs, withSub, withIcons] of tries) {
-    const t = pack(withSongs, withSub, withIcons);
-    if (t.length <= SHARE_MAX) return t;
+  for (let n = so.length; n >= two; n--) tries.push([n, 0, true, true]);
+  for (let d = 1; d <= most; d++) tries.push([two, d, true, true]);
+  for (let n = two - 1; n >= 0; n--) tries.push([n, most, true, true]);
+  tries.push([0, most, false, true], [0, most, false, false]);
+  for (const t of tries) {
+    const token = pack(...t);
+    if (token.length <= SHARE_MAX) return token;
   }
   return null;
 }
@@ -354,12 +375,12 @@ export function parseRecapShare(content) {
   if (!m) return null;
   let d;
   try { d = JSON.parse(fromB64(m[1])); } catch { return null; }
-  if (!d || (d.k !== 'm' && d.k !== 'g') || !Number.isInteger(d.y) || d.y < 2000 || d.y > 2200 || !Array.isArray(d.s) || d.s.length < 2 || d.s.length > 16) return null;
+  if (!d || (d.k !== 'm' && d.k !== 'g') || !Number.isInteger(d.y) || d.y < 2000 || d.y > 2200 || !Array.isArray(d.s) || d.s.length < 2 || d.s.length > 32) return null;
   const scenes = d.s.map(unpackScene);
   if (scenes.some((s) => !s)) return null;
   const colors = Array.isArray(d.c) ? d.c.filter((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).slice(0, 4) : [];
   const look = colors.length >= 2 ? { colors, angle: Number.isFinite(d.a) && d.a >= 0 && d.a <= 360 ? d.a : 135 } : null;
-  const songs = (Array.isArray(d.o) ? d.o : d.o ? [d.o] : []).slice(0, 2).map(unpackSong).filter(Boolean); // one song is an object, two are a list
+  const songs = (Array.isArray(d.o) ? d.o : d.o ? [d.o] : []).slice(0, MAX_SONGS).map(unpackSong).filter(Boolean); // one song is an object, more are a list
   return { kind: d.k === 'm' ? 'mine' : 'global', year: d.y, scenes, look, songs };
 }
 function unpackSong(o) {

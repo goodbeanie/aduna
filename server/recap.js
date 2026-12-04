@@ -186,6 +186,39 @@ function viewerStats(posts, users, year) {
   return per;
 }
 
+// Reactions, polls and wheels on this year's messages, and how many of those messages were private ones. Bots do not count.
+function chatStats(messages, dms, gmsgs, users, year) {
+  const person = (uid) => !!users[uid] && !users[uid].bot;
+  const out = { privateMessages: 0, reactions: 0, polls: 0, pollVotes: 0, wheels: 0 };
+  const read = (m, author, isPrivate) => {
+    if (!inYear(m.createdAt, year)) return;
+    for (const list of Object.values(m.reactions || {})) out.reactions += (Array.isArray(list) ? list : []).filter(person).length;
+    if (!person(author)) return;
+    if (isPrivate) out.privateMessages++;
+    if (m.poll) {
+      out.polls++;
+      out.pollVotes += new Set((m.poll.options || []).flatMap((o) => o.votes || []).filter(person)).size;
+    }
+    if (m.wheel) out.wheels++;
+  };
+  for (const m of Object.values(messages)) read(m, m.authorId, false);
+  for (const m of [...Object.values(dms), ...Object.values(gmsgs)]) read(m, m.from, true);
+  return out;
+}
+
+// The songs for everyone's recap: the most used profile songs, then each author's best post song, most reacted first, no title twice.
+const GLOBAL_SONGS = 4;
+function globalSongs(counts, sample, postsBy, rng) {
+  const out = pickTopN(counts, GLOBAL_SONGS, rng).map((k) => sample.get(k)).filter(Boolean);
+  const title = (s) => String(s.title || '').trim().toLowerCase();
+  const fromPosts = [...postsBy.values()].filter((s) => s.song).sort((a, b) => b.songScore - a.songScore || b.songAt - a.songAt);
+  for (const { song } of fromPosts) {
+    if (out.length === GLOBAL_SONGS) break;
+    if (title(song) && !out.some((s) => title(s) === title(song))) out.push(song);
+  }
+  return out;
+}
+
 // db: the collections of the main database. Returns { global, users: { [id]: recap } }; people with nothing to show are left out.
 // opts.skipServer is the id of the official server, which is left out of the fastest growing ones; opts.listed says which servers may be named.
 function buildAll(db, year, rng = Math.random, opts = {}) {
@@ -260,12 +293,13 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
   const postSum = (k) => sum((r) => (postsBy.get(r.u.id) || {})[k] || 0);
   const postViewers = new Set();
   for (const { u } of rows) for (const v of (postsBy.get(u.id) || { viewers: [] }).viewers) postViewers.add(v);
-  const topSongs = pickTopN(songs, 2, rng).map((k) => sample.get(k)).filter(Boolean);
+  const topSongs = globalSongs(songs, sample, postsBy, rng);
   const global = {
     year, users: people.length, joinedThisYear: people.filter((u) => inYear(u.createdAt, year)).length,
     messages: sum((r) => r.p.messages), files: sum((r) => r.p.files), clips: sum((r) => r.p.clips),
     posts: postSum('posts'), postLikes: postSum('likes'), postComments: postSum('comments'), postViews: postSum('views'), postViewers: postViewers.size,
     scrolls: tracked('scrolls'),
+    activePeople: rows.filter((r) => r.p.messages > 0).length, ...chatStats(messages, dms, gmsgs, users, year),
     vcHours: Math.round(sum((r) => r.vcSeconds) / 3600), credits: tracked('credits'), quests: tracked('quests'),
     busiestDay: pickTop(days, rng), busiestHour: pickTop(hours, rng), topEmoji: pickTop(emoji, rng),
     topSong: topSongs[0] || null, topSongs, topTheme: pickTop(themes, rng),
