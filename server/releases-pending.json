@@ -1166,5 +1166,15 @@
       { "title": "Fullscreen on phones", "text": "On a phone the recap fills the screen like a post, in Settings and when you open one from a post or a chat. Settings shows a small poster that opens it." },
       { "title": "Recaps in the feed", "text": "A recap post shows as a full screen poster in the reels view and as a card in the list. Tap it to watch." }
     ]
+  },
+  {
+    "id": "2026.12.4.3",
+    "date": "2026-12-04",
+    "title": "Glass recap",
+    "items": [
+      { "title": "Glass panels", "text": "The numbers, the line under them and the top servers list in the recap now sit on frosted glass that blurs the colours behind it." },
+      { "title": "Blur in and out", "text": "Each panel fades in with its text coming into focus, a light streak crosses it once, and it fades away at the end of the scene. A few glass orbs drift behind." },
+      { "title": "Reduced motion", "text": "With reduced motion on, the panels stay still and the scenes just cut." }
+    ]
   }
 ]
