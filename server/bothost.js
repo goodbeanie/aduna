@@ -117,12 +117,12 @@ function createBotHost({ db, store, io, sandbox, fetcher, postMessage, emojiOk, 
   function payloadFor(s, inst, event, a) {
     const { channel, msg, author, user, reason, by, hook, data, emoji } = a;
     if (event === 'message' || event === 'messageEdit') {
-      if (!author || author.bot || !botrun.channelAllowed(inst, channel)) return null;
+      if (!author || author.bot || !botrun.channelAllowed(inst, channel, s)) return null;
       const args = { msg, author, botUserId: inst.userId };
       return { payload: event === 'message' ? botrun.messagePayload(args) : botrun.editPayload(args), trigger: author.id };
     }
     if (event === 'reactionAdd') { // people only, in a channel this install may read
-      if (!user || user.bot || !msg || !emoji || !botrun.channelAllowed(inst, channel)) return null;
+      if (!user || user.bot || !msg || !emoji || !botrun.channelAllowed(inst, channel, s)) return null;
       return { payload: botrun.reactionPayload({ msg, user, emoji, install: inst }), trigger: user.id };
     }
     if (event === 'webhook') return hook && data ? { payload: botrun.webhookPayload({ server: s, install: inst, hook, data }), trigger: null } : null; // a webhook never pings anyone through the bot
