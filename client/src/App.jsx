@@ -1353,13 +1353,13 @@ function Main({ me, setMe, privKey, openServerId }) {
       )}
       {server && !loungeOpen && !eventsOpen && channel && !['voice', 'rules', 'todo', 'goals'].includes(channel.type) && (
         <Chat title={channel.name} draftKey={'c:' + channel.id} loading={!loadedKeys['c:' + channel.id]} unreadCount={unread['c:' + channel.id] || 0} unreadExact={unreadCountsAll(server, channel)} onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
-          onSend={send} onPoll={!channel.type || channel.type === 'text' || channel.type === 'announcements' ? sendPoll : undefined} onVote={votePoll} onClosePoll={closePoll}
-          onWheel={!channel.type || channel.type === 'text' || channel.type === 'announcements' ? sendWheel : undefined}
+          onSend={send} onPoll={(!channel.type || channel.type === 'text' || channel.type === 'announcements') && channelPerms(server, channel, me.id).has('createPolls') ? sendPoll : undefined} onVote={votePoll} onClosePoll={closePoll}
+          onWheel={(!channel.type || channel.type === 'text' || channel.type === 'announcements') && channelPerms(server, channel, me.id).has('createPolls') ? sendWheel : undefined}
           wordle={{ scopes: [{ id: 'global', label: 'Aduna daily' }, { id: server.id, label: server.name }] }}
           onReact={react} onEdit={editMsg} onDelete={deleteMsg} canModerate={can(server, me.id, 'manageMessages')} canPin={can(server, me.id, 'manageMessages')} onPin={pinMsg} pinsFor={channel.id}
           bell={{ muted: np.effective(notePrefs[server.id], channel.id, Date.now()).muted, onClick: () => setModal({ type: 'notes', channelId: channel.id }) }} roleColors={roleColors} boosters={boosters} onTyping={onTyping} typingNames={typingNames} onUser={showUser} onUserMenu={userMenu}
-          files={{ scope: { kind: 'channel', target: channel.id }, dm: null }} gifEnabled={gifEnabled}
-          mentionables={server.members} canEveryone={can(server, me.id, 'mentionEveryone') && channel.type !== 'announcements'}
+          files={{ scope: { kind: 'channel', target: channel.id }, dm: null, attach: channelPerms(server, channel, me.id).has('attachFiles'), voice: channelPerms(server, channel, me.id).has('sendVoiceMessages') }} gifEnabled={gifEnabled && channelPerms(server, channel, me.id).has('sendGifs')}
+          mentionables={channelPerms(server, channel, me.id).has('mentionMembers') ? server.members : undefined} canEveryone={channelPerms(server, channel, me.id).has('mentionEveryone') && channel.type !== 'announcements'}
           botCommands={!channel.type || channel.type === 'text' ? commandsFor(server, channel) : undefined}
           channels={server.channels} onChannel={(id) => { const c = server.channels.find((x) => x.id === id); if (c) openChannel(c); }}
           placeholder={channel.type === 'announcements' ? `Announce to everyone in ${server.name}` : `Message #${channel.name}`}

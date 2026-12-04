@@ -1,9 +1,51 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Select } from './Controls.jsx';
 import { api } from './api.js';
-import { Icon, Modal } from './ui.jsx';
+import { Icon } from './ui.jsx';
+import { askConfirm } from './Dialogs.jsx';
 import { layoutOf, moveChannel, moveCategory, saveLayout } from './layout.js';
 import { can, isOwner, belowMe, channelPerms, channelPermsFor } from './perms.js';
+
+// The full-screen frame both pages share (same look as Server settings): a left list of sections and the content on the right.
+// `dirty` makes Esc, the X and the back arrow ask before throwing away unsaved changes.
+function SettingsPage({ title, label, tabs, tab, setTab, dirty, onClose, children }) {
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const askingRef = useRef(false);
+  const requestClose = useRef(async () => {});
+  requestClose.current = async () => {
+    if (!dirtyRef.current) return onClose();
+    if (askingRef.current) return undefined;
+    askingRef.current = true;
+    const discard = await askConfirm({ title: 'Discard your changes?', body: 'You have changes that are not saved yet.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true });
+    askingRef.current = false;
+    if (discard) onClose();
+    return undefined;
+  };
+  const close = () => requestClose.current();
+  useEffect(() => {
+    const h = (e) => { if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.overlay, .dlg-layer')) return; requestClose.current(); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+  return (
+    <div className="settings-screen" role="dialog" aria-label={label}>
+      <nav className="settings-nav">
+        <button className="icon-btn settings-navclose" onClick={close} aria-label={`Close ${label.toLowerCase()}`}><Icon name="close" size={20} /></button>
+        <h2>{title}</h2>
+        {tabs.map(([id, text, icon]) => (
+          <button key={id} className={'settings-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>
+            <Icon name={icon} size={18} /><span>{text}</span>
+          </button>
+        ))}
+      </nav>
+      <main className="settings-main">
+        <button className="icon-btn settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)"><Icon name="close" size={20} /></button>
+        <div className="settings-content">{children}</div>
+      </main>
+    </div>
+  );
+}
 
 function useSave(onChange) {
   const [err, setErr] = useState('');
@@ -42,19 +84,21 @@ function ConfirmDelete({ label, children, busy, onDelete, disabled }) {
 
 // Opened from the channel's right-click menu. Overview needs Manage channels, Permissions needs Manage roles.
 export function ChannelSettings({ server, channel, me, onChange, onClose }) {
-  const tabs = [can(server, me.id, 'manageChannels') && ['overview', 'Overview'], can(server, me.id, 'manageRoles') && ['permissions', 'Permissions']].filter(Boolean);
+  const tabs = [can(server, me.id, 'manageChannels') && ['overview', 'Overview', 'hash'], can(server, me.id, 'manageRoles') && ['permissions', 'Permissions', 'shield']].filter(Boolean);
   const [picked, setTab] = useState(tabs[0]?.[0]);
+  const [permsDirty, setPermsDirty] = useState(false);
   const tab = tabs.some(([id]) => id === picked) ? picked : tabs[0]?.[0];
+  const go = async (id) => {
+    if (id === tab) return;
+    if (tab === 'permissions' && permsDirty && !(await askConfirm({ title: 'Discard your changes?', body: 'You have permission changes that are not saved yet.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true }))) return;
+    setPermsDirty(false);
+    setTab(id);
+  };
   return (
-    <Modal title={`#${channel.name} settings`} onClose={onClose} wide>
-      {tabs.length > 1 && (
-        <div className="mode-pick" role="tablist">
-          {tabs.map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}
-        </div>
-      )}
+    <SettingsPage title={`#${channel.name}`} label="Channel settings" tabs={tabs} tab={tab} setTab={go} dirty={permsDirty} onClose={onClose}>
       {tab === 'overview' && <Overview server={server} channel={channel} onChange={onChange} onClose={onClose} />}
-      {tab === 'permissions' && <Permissions server={server} channel={channel} me={me} onChange={onChange} />}
-    </Modal>
+      {tab === 'permissions' && <Permissions key={channel.id} server={server} channel={channel} me={me} onChange={onChange} onDirty={setPermsDirty} />}
+    </SettingsPage>
   );
 }
 
@@ -72,6 +116,7 @@ function Overview({ server, channel, onChange, onClose }) {
   const cats = server.categories || [];
   return (
     <>
+      <h1>Overview</h1>
       <form onSubmit={rename}>
         <label>CHANNEL NAME</label>
         <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} />
@@ -98,10 +143,12 @@ function Overview({ server, channel, onChange, onClose }) {
 
 const STATES = [['deny', 'close', 'Deny'], ['inherit', null, 'Default'], ['allow', 'check', 'Allow']];
 
-function Permissions({ server, channel, me, onChange }) {
+function Permissions({ server, channel, me, onChange, onDirty }) {
   const { err, busy, run } = useSave(onChange);
   const [target, setTarget] = useState('everyone');
   const [draft, setDraft] = useState(null);
+  useEffect(() => { onDirty(!!draft); }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirty(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const roles = server.roles || [];
   const role = roles.find((r) => r.id === target);
   const id = role ? role.id : 'everyone';
@@ -121,6 +168,7 @@ function Permissions({ server, channel, me, onChange }) {
 
   return (
     <>
+      <h1>Permissions</h1>
       <p className="muted small hint">To limit a channel to certain roles, deny View channel for @everyone, then allow it for those roles. The owner and administrators always have access.</p>
       <div className="chperm-targets">
         {[...roles, { id: 'everyone', name: '@everyone' }].map((r) => (
@@ -145,7 +193,7 @@ function Permissions({ server, channel, me, onChange }) {
       </div>
       {err && <div className="error">{err}</div>}
       {editable && (
-        <div className="modal-foot">
+        <div className="settings-foot">
           <button type="button" className="btn" disabled={busy || !custom(id)} onClick={() => save({ allow: [], deny: [] })}>Reset to default</button>
           <button type="button" className="btn primary" disabled={busy || !draft} onClick={() => save(value)}>{busy ? 'Saving…' : 'Save permissions'}</button>
         </div>
@@ -164,7 +212,8 @@ export function CategorySettings({ server, category, onChange, onClose }) {
   const rename = (e) => { e.preventDefault(); if (name.trim()) run(() => api(url, { method: 'PATCH', body: { name } })); };
   const del = async () => { if (await run(() => api(url, { method: 'DELETE' }))) onClose(); };
   return (
-    <Modal title="Category settings" onClose={onClose}>
+    <SettingsPage title={category.name} label="Category settings" tabs={[['overview', 'Overview', 'hash']]} tab="overview" setTab={() => {}} dirty={false} onClose={onClose}>
+      <h1>Overview</h1>
       <form onSubmit={rename}>
         <label>CATEGORY NAME</label>
         <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} />
@@ -176,6 +225,6 @@ export function CategorySettings({ server, category, onChange, onClose }) {
       {err && <div className="error">{err}</div>}
       <label>DELETE</label>
       <ConfirmDelete label="Delete category" busy={busy} onDelete={del}>Its channels are kept and move to the top of the list.</ConfirmDelete>
-    </Modal>
+    </SettingsPage>
   );
 }
