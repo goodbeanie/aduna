@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Avatar, Icon } from './ui.jsx';
 import { imageUrl } from './image.js';
@@ -9,6 +9,8 @@ import { ago, nameOf, compact, postLink } from './postfmt.js';
 import ShareSheet from './ShareSheet.jsx';
 import { postToken } from './PostShare.jsx';
 import { PicArrows, PicStrip, picsOf, usePics } from './PostPics.jsx';
+import { parseRecapShare } from './recap.js';
+import { RecapReel, RecapShareCard } from './RecapShare.jsx';
 import './posttags.css';
 import ProfileSong, { songUrl } from './ProfileSong.jsx';
 import ReelSong, { SongLine } from './ReelSong.jsx';
@@ -269,6 +271,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   const [sharing, setSharing] = useState(false);
   const viewRef = useCountView(post);
   const pics = picsOf(post);
+  const recapShare = useMemo(() => (post.recap ? parseRecapShare(post.recap) : null), [post.recap]);
   const tags = Array.isArray(post.tags) ? post.tags : [];
   const strip = usePics(pics.length); // the sideways row of a post with several pictures
   const glow = usePostColor(reel && pics.length ? pics[0].id : null, hueOf(post.id)); // the main colour of the post: the glow beside it on a wide screen (reels only)
@@ -329,6 +332,8 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
                 <img className="rl-bg" src={imageUrl(pics[0].id)} alt="" aria-hidden="true" loading="lazy" />
                 <img className="rl-pic" src={imageUrl(pics[0].id)} alt="" loading="lazy" draggable="false" />
               </>
+            ) : recapShare ? (
+              <RecapReel share={recapShare} />
             ) : (
               <div className="rl-plain" style={{ background: `linear-gradient(160deg, hsl(${hue} 38% 26%), hsl(${(hue + 40) % 360} 42% 12%))` }}>
                 {caption && <p>{caption}</p>}
@@ -344,7 +349,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
                 {!post.mine && post.author && !post.following && <button type="button" className="rl-follow" onClick={follow}>Follow</button>}
                 <a className="rl-when" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
               </div>
-              {pics.length > 0 && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
+              {(pics.length > 0 || recapShare) && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
               {tags.length > 0 && <div className="rl-tags">{tags.map((t) => <button key={t} type="button" className="rl-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
               {songSrc && <SongLine song={post.song} />}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
@@ -390,6 +395,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       {pics.length > 1 && <PicStrip pics={pics} state={strip} arrows />}
       {pics.length === 1 && <img className="pst-pic" src={imageUrl(pics[0].id)} width={pics[0].width || undefined} height={pics[0].height || undefined} style={pics[0].width && pics[0].height ? { aspectRatio: `${pics[0].width} / ${pics[0].height}` } : undefined} alt="" loading="lazy" />}
       {post.song && <div className="pst-song"><ProfileSong song={post.song} heading={false} /></div>}
+      {recapShare && <RecapShareCard share={recapShare} back="Back to posts" />}
       {post.attach && <Attachment a={post.attach} onShop={onShop} />}
       <footer className="pst-foot">
         <button className={'pst-act' + (post.liked ? ' on' : '')} onClick={like} disabled={busy} aria-pressed={post.liked} title={post.liked ? 'Unlike' : 'Like'} aria-label={`${post.liked ? 'Unlike' : 'Like'}, ${post.likes} likes`}>

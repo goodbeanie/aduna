@@ -9,6 +9,24 @@ import { tossfaceUrl } from './tossface.js';
 import { DEFAULT_LOOK, MAX_SONGS, SUPPORTER_TIERS, XFADE_MS, buildScenes, countText, fmtCount, inThird, ownSongs, recapToken, sceneAt, shareText, songGain, songWindows, timeline, totalMs } from './recap.js';
 import { imageUrl } from './image.js';
 import { serverInitials } from './ui.jsx';
+import { createPortal } from 'react-dom';
+import { hasFeature } from './features.js';
+import { toast } from './Dialogs.jsx';
+import { RecapPoster } from './RecapShare.jsx';
+import './recapshare.css';
+
+const PHONE = '(max-width: 600px)'; // same width as the full screen rules in recapshare.css
+export function usePhone() {
+  const [phone, setPhone] = useState(() => typeof matchMedia === 'function' && matchMedia(PHONE).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return undefined;
+    const q = matchMedia(PHONE);
+    const change = () => setPhone(q.matches);
+    q.addEventListener('change', change);
+    return () => q.removeEventListener('change', change);
+  }, []);
+  return phone;
+}
 
 // Settings > Year in review. Two versions with the same kind of scenes: the global one (two minutes, the same for everyone, painted with the most popular
 // profile theme and played over up to four popular songs) and the person's own (a minute, their theme, their profile song and then a song from one of their posts
@@ -205,7 +223,7 @@ function Scene({ s, ms, last, numRef, year }) {
 // songs is up to four songs: one plays the whole video, more take turns and cross over (songWindows in recap.js).
 // immersive: the player fills a fullscreen overlay (the year-in-review popup). The 9:16 picture is sized to the screen's height and a blurred copy of
 // its gradient fills the sides. Everywhere else (Settings, admin, the chat viewer) it stays a card in its own column.
-export function Player({ scenes, year, kind, look, songs, name, received = false, autoPlay = false, immersive = false }) {
+export function Player({ scenes, year, kind, look, songs, name, received = false, autoPlay = false, immersive = false, canPost = false }) {
   const total = totalMs(kind);
   const tl = useMemo(() => timeline(scenes, total), [scenes, total]);
   // Each song plays from its start: a search pick is Apple's 30 second preview (the part chosen for the profile card is ignored here).
@@ -397,6 +415,11 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
   const [sharing, setSharing] = useState(false);
   // Counts go into the text and nothing else; nothing is sent anywhere until the person picks where in the sheet.
   const openShare = () => { if (statusRef.current === 'playing') pause(); setSharing(true); };
+  const token = sharing ? recapToken(kind === 'mine' ? inThird(scenes, name) : scenes, { kind, year, look, songs: tracks.map((x) => x.song) }) : null;
+  const toPosts = async (text) => {
+    await api('/posts', { method: 'POST', body: { text, recap: token } });
+    toast('Shared to Posts');
+  };
 
   const avg = look.colors.reduce((s, c) => s + lightness(c), 0) / look.colors.length;
   const light = avg > 0.4;
@@ -420,6 +443,12 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
           <canvas ref={cv} className="rc-canvas" aria-hidden="true" />
           <Scene key={scene + ':' + run} s={scenes[scene]} ms={tl[scene].to - tl[scene].from} last={scene === scenes.length - 1} numRef={num} year={year} />
           {status === 'idle' && <button type="button" className="rc-bigplay" onClick={() => start(false)}><Icon name="play" size={18} /> {hasSong ? 'Play with sound' : 'Play'}</button>}
+          {status === 'ended' && (
+            <div className="rc-end">
+              {!received && <button type="button" className="rc-endshare" onClick={openShare}><Icon name="send" size={18} /> {kind === 'mine' ? 'Share your recap' : 'Share recap'}</button>}
+              <button type="button" className="rc-endagain" onClick={() => start(true)}>Watch again</button>
+            </div>
+          )}
         </div>
         <div className="rc-bar" aria-hidden="true"><i ref={bar} /></div>
       </div>
@@ -437,7 +466,7 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
       </div>
       {sharing && (
         <ShareSheet what="recap" link={location.origin} text={shareText(scenes, kind, year)} title={kind === 'mine' ? `My ${year} on Aduna` : `Aduna in ${year}`}
-          message={recapToken(kind === 'mine' ? inThird(scenes, name) : scenes, { kind, year, look, songs: tracks.map((x) => x.song) }) || undefined}
+          message={token || undefined} onPost={canPost && token ? toPosts : undefined}
           onClose={() => setSharing(false)} onShared={() => {}} />
       )}
       <p className="hint">
@@ -472,6 +501,24 @@ export function RecapSettings({ me, recap, immersive = false, header = null }) {
     return Array.isArray(g.topSongs) && g.topSongs.length ? g.topSongs : g.topSong ? [g.topSong] : [];
   }, [view, mySong, recap]);
 
+  const phone = usePhone();
+  const [full, setFull] = useState(false);
+
+  // on a phone the card in Settings is only a poster: the video itself plays full screen
+  if (phone && !immersive && scenes) {
+    return (
+      <div className="recap-settings">
+        <RecapPoster look={look} title={`Your ${recap.year} on Aduna`} label="Watch full screen" onClick={() => setFull(true)} />
+        {full && createPortal(
+          <div className="rp-full" role="dialog" aria-modal="true" aria-label="Year in review">
+            <RecapSettings me={me} recap={recap} immersive header={<button type="button" className="btn ghost rp-close" onClick={() => setFull(false)}><Icon name="close" size={16} /> Close</button>} />
+          </div>,
+          document.body,
+        )}
+      </div>
+    );
+  }
+
   const tabs = hasMine && (
     <div className="mode-pick rc-views">
       <button type="button" className={view === 'mine' ? 'on' : ''} onClick={() => setView('mine')}>Your year</button>
@@ -483,7 +530,7 @@ export function RecapSettings({ me, recap, immersive = false, header = null }) {
     <div className={'recap-settings' + (immersive ? ' immersive' : '')}>
       {immersive ? <div className="rc-head">{header}{tabs}</div> : tabs}
       {scenes
-        ? <Player key={view} scenes={scenes} year={recap.year} kind={view} look={look} songs={songs} name={me && (me.displayName || me.username)} immersive={immersive} />
+        ? <Player key={view} scenes={scenes} year={recap.year} kind={view} look={look} songs={songs} name={me && (me.displayName || me.username)} immersive={immersive} canPost={hasFeature(me, 'social-posts')} />
         : <p className="hint">There is nothing to show here yet.</p>}
     </div>
   );

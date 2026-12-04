@@ -365,6 +365,28 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   step('a post can carry a song with its 30 second preview, and only Apple\'s own addresses are kept');
 }
 {
+  const token = (o) => 'recap:1:' + Buffer.from(JSON.stringify(o)).toString('base64url');
+  const scenes = [['intro', 'Your 2026', '', '', 'c'], ['msgs', [1200, '', ''], 'messages sent', 'in a year', 'tl']];
+  const song = { i: 'x1', u: 'https://audio-ssl.itunes.apple.com/a.m4a', t: 'Some Song' };
+  const good = token({ k: 'm', y: 2026, c: ['#112233', '#445566'], a: 135, s: scenes, o: song });
+  const ok = P.cleanRecap({ recap: good });
+  assert.strictEqual(ok.recap, good);
+  assert.ok(['Your 2026', 'messages sent', 'in a year', 'Some Song'].every((w) => ok.words.includes(w)), 'every piece of text is handed back to be checked');
+  assert.deepStrictEqual(P.cleanRecap({}), { recap: null });
+  assert.deepStrictEqual(P.cleanRecap({ recap: null }), { recap: null });
+  assert.deepStrictEqual(P.cleanRecap(undefined), { recap: null });
+  assert.ok(P.cleanRecap({ recap: token({ k: 'g', y: 2026, s: scenes, o: [song, song] }) }).recap, 'a list of songs is fine');
+  const bad = [5, '', 'hello', 'recap:1:short', 'recap:1:' + '!'.repeat(30), 'recap:1:' + 'a'.repeat(30), 'recap:1:' + 'a'.repeat(1800),
+    token({ k: 'x', y: 2026, s: scenes }), token({ k: 'm', y: 'now', s: scenes }), token({ k: 'm', y: 2026, s: [scenes[0]] }),
+    token({ k: 'm', y: 2026, s: [scenes[0], [1, 2, 3]] }), token({ k: 'm', y: 2026, s: Array(33).fill(scenes[0]) }),
+    token({ k: 'm', y: 2026, s: scenes, o: { u: 'https://evil.example/a.mp3', t: 'x' } }), token({ k: 'm', y: 2026, s: scenes, o: [null] })];
+  for (const b of bad) assert.match(P.cleanRecap({ recap: b }).error, /could not be read/, String(b).slice(0, 40));
+  assert.strictEqual(post({ recap: good }).recap, good, 'the post keeps its recap');
+  assert.ok(!('recap' in post()), 'and other posts do not get the field');
+  assert.strictEqual(P.view(post({ recap: good }), { viewerId: 'bob', user: () => null, attach: () => null }).recap, good, 'the app is sent it');
+  step('a recap can be posted: the token is checked, its text is handed back to be filtered, and only Apple\'s song addresses pass');
+}
+{
   const posts = { a: post({ id: 'a', authorId: 'ann', image: 'imgA' }), b: post({ id: 'b', authorId: 'bob', image: 'imgB' }), c: post({ id: 'c', authorId: 'ann' }) };
   posts.b.likes = ['ann', 'cat'];
   P.addComment(posts.b, { id: 'c1', by: 'ann', text: 'mine' });

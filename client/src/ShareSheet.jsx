@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, connectSocket, emitAck } from './api.js';
-import { Avatar, ServerIcon } from './ui.jsx';
+import { Avatar, Icon, ServerIcon } from './ui.jsx';
 import { loadKey, saveKey, unlockIdentity, encryptFor } from './crypto.js';
 import { toast } from './Dialogs.jsx';
 import './sharesheet.css';
@@ -17,7 +17,9 @@ const nameOf = (u) => u.displayName || u.username || 'Someone';
 const LinkIcon = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 14a4.500 4.500 0 0 0 6.400.4l3-3a4.500 4.500 0 0 0-6.400-6.400l-1.100 1.100" /><path d="M14 10a4.500 4.500 0 0 0-6.400-.4l-3 3a4.500 4.500 0 0 0 6.400 6.400l1.100-1.100" /></svg>;
 const MoreIcon = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.900" /><circle cx="12" cy="12" r="1.900" /><circle cx="19" cy="12" r="1.900" /></svg>;
 
-export default function ShareSheet({ link, text, message, title, what = 'link', onClose, onShared }) {
+// `onPost(caption)`, when given, adds a Post button that puts the thing on the Posts feed.
+export default function ShareSheet({ link, text, message, title, what = 'link', onPost, onClose, onShared }) {
+  const [draft, setDraft] = useState(null); // { text, busy, err } while writing the post
   const body = text ? `${text}\n${link}` : link; // what the clipboard gets
   const sent = message || body; // what a friend or a server gets
   const [friends, setFriends] = useState(null);
@@ -94,6 +96,13 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
     catch { /* closed without sharing */ }
   };
 
+  const post = async () => {
+    if (draft.busy) return;
+    setDraft({ ...draft, busy: true, err: '' });
+    try { await onPost(draft.text.trim()); onShared(); onClose(); }
+    catch (e) { setDraft((d) => (d ? { ...d, busy: false, err: e.message || 'Could not post' } : d)); }
+  };
+
   const ql = q.trim().toLowerCase();
   const fl = (friends || []).filter((f) => !ql || (nameOf(f) + ' ' + (f.username || '')).toLowerCase().includes(ql));
   const sl = (servers || []).filter((s) => !ql || String(s.name).toLowerCase().includes(ql));
@@ -130,6 +139,17 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
             </div>
           </div>
         )}
+        {draft && (
+          <div className="ss-unlock">
+            <p>Everyone on Posts will be able to watch this {what}.</p>
+            <div className="ss-unlock-row">
+              <input autoFocus value={draft.text} maxLength={2000} placeholder="Add a caption (optional)" aria-label="Caption"
+                onChange={(e) => setDraft({ ...draft, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') post(); }} />
+              <button type="button" disabled={draft.busy} onClick={post}>{draft.busy ? '…' : 'Post'}</button>
+            </div>
+            {draft.err && <p className="ss-err">{draft.err}</p>}
+          </div>
+        )}
         {many && <input className="ss-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search friends and servers" aria-label="Search friends and servers" />}
 
         <div className="ss-label">Friends</div>
@@ -143,6 +163,7 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
         {servers && sl.length > 0 && <div className="ss-row">{sl.map((s) => tile(s.id, s.name, <ServerIcon server={s} size={52} />, () => toServer(s)))}</div>}
 
         <div className="ss-acts">
+          {onPost && <button type="button" className="ss-act" onClick={() => setDraft((d) => d || { text: '', busy: false, err: '' })}><span className="ss-circle"><Icon name="plus" size={22} /></span><span>Post</span></button>}
           <button type="button" className="ss-act" onClick={copy}><span className="ss-circle"><LinkIcon /></span><span>{text ? 'Copy' : 'Copy link'}</span></button>
           <button type="button" className="ss-act" onClick={more}><span className="ss-circle"><MoreIcon /></span><span>More</span></button>
         </div>

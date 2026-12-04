@@ -100,6 +100,13 @@
 }
 .rc-bigplay:hover { filter: brightness(1.06); }
 
+/* when the video is over */
+.rc-end { position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 10px; white-space: nowrap; animation: rc-fade-in .5s ease both; }
+.rc-end button { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; font: inherit; font-family: inherit; cursor: pointer; text-shadow: none; }
+.rc-endshare { padding: 13px 24px; border: 0; background: var(--rc-ink, #fbf8f1); color: var(--rc-inv, #14110d); font-size: 15px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.rc-endagain { padding: 8px 16px; border: 1px solid currentColor; background: transparent; color: inherit; font-size: 13px; }
+@keyframes rc-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
 .rc-bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .rc-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); }
 

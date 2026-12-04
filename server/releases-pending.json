@@ -1156,5 +1156,15 @@
       { "title": "Fullscreen recap", "text": "Watching the recap from the popup now fills the screen. The picture stays vertical and the sides show a blurred copy of its colours. Close, the Your year and Everyone tabs and the play controls no longer get cut off. Esc closes it." },
       { "title": "Invite at the top", "text": "The \"your year is here\" popup is now a slim bar across the top of the page with a Watch button and an X, so it does not cover what you are doing." }
     ]
+  },
+  {
+    "id": "2026.12.4.2",
+    "date": "2026-12-04",
+    "title": "Share your recap to Posts",
+    "items": [
+      { "title": "Recap on Posts", "text": "When a recap ends there is now a Share button. The share sheet has a new Post button that puts the recap on the Posts feed with an optional caption. It needs the Posts feature." },
+      { "title": "Fullscreen on phones", "text": "On a phone the recap fills the screen like a post, in Settings and when you open one from a post or a chat. Settings shows a small poster that opens it." },
+      { "title": "Recaps in the feed", "text": "A recap post shows as a full screen poster in the reels view and as a card in the list. Tap it to watch." }
+    ]
   }
 ]
