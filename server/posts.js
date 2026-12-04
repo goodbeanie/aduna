@@ -125,7 +125,29 @@ function cleanSongPick(body) {
   return { pick: { tid: s.tid, section: sec.section } };
 }
 
-// What the composer sent: { text, attach } or { error }. `hasImage` says a picture (or a song) goes with it.
+// A shared year in review: { recap: <the recap:1: token from client/src/recap.js> }. The app checks the token again before it draws it; here it has to
+// decode, its songs may only point at Apple's previews, and `words` is every piece of text in it so the caller can run textProblem on them.
+// { recap: null } for none, { recap, words } or { error }.
+const RECAP = /^recap:1:[A-Za-z0-9_-]{20,1792}$/; // 1800 characters in all: SHARE_MAX in the app
+function cleanRecap(body) {
+  const v = body && typeof body === 'object' ? body.recap : undefined;
+  if (v === undefined || v === null) return { recap: null };
+  const bad = { error: 'That recap could not be read. Share it again' };
+  if (typeof v !== 'string' || !RECAP.test(v)) return bad;
+  let d;
+  try { d = JSON.parse(Buffer.from(v.slice(8), 'base64url').toString('utf8')); } catch { return bad; }
+  if (!d || (d.k !== 'm' && d.k !== 'g') || !Number.isInteger(d.y) || !Array.isArray(d.s) || d.s.length < 2 || d.s.length > 32) return bad;
+  if (!d.s.every((s) => Array.isArray(s) && s.length === 5)) return bad;
+  const songs = [].concat(d.o || []);
+  if (songs.some((s) => !s || (s.u !== undefined && !music.isPreview(s.u)))) return bad;
+  const words = [];
+  const collect = (x) => { if (typeof x === 'string') words.push(x); else if (Array.isArray(x)) x.forEach(collect); };
+  for (const [, main, unit, sub] of d.s) collect([main, unit, sub]);
+  collect(songs.map((s) => s.t));
+  return { recap: v, words: words.join('\n') };
+}
+
+// What the composer sent: { text, attach } or { error }. `hasImage` says a picture (or a song or a recap) goes with it.
 function cleanInput(body, { hasImage = false } = {}) {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const text = b.text === undefined || b.text === null ? '' : cleanText(b.text, LIMITS.text);
@@ -163,7 +185,7 @@ function attachProblem(attach, uid, ctx) {
 
 // `images` is [{ id, width, height }] (at most LIMITS.images). The older single image / width / height still work and count as one picture.
 // `song` is what music.lookup gave (plus start / end if a part of the preview was picked); anything that is not a usable song is dropped.
-function makePost({ id, authorId, text, tags = [], image = null, width = 0, height = 0, images = null, song = null, attach = null, now = Date.now() }) {
+function makePost({ id, authorId, text, tags = [], image = null, width = 0, height = 0, images = null, song = null, attach = null, recap = null, now = Date.now() }) {
   const pics = (Array.isArray(images) ? images : image ? [{ id: image, width, height }] : [])
     .slice(0, LIMITS.images).map((i) => ({ id: i.id, width: i.width || 0, height: i.height || 0 }));
   const first = pics[0];
@@ -175,7 +197,7 @@ function makePost({ id, authorId, text, tags = [], image = null, width = 0, heig
   }
   return {
     id, authorId, text, tags: Array.isArray(tags) ? tags.slice(0, LIMITS.tags) : [], images: pics, image: first ? first.id : null, width: first ? first.width : 0, height: first ? first.height : 0, song: kept,
-    attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now,
+    attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now, ...(recap ? { recap } : {}),
   };
 }
 
@@ -375,6 +397,7 @@ function view(post, ctx) {
     images: picturesOf(post),
     song: music.trackView(post.song), // checked again on the way out, as for a profile song: { kind, tid, title, artist, art, url, link, start?, end? } or null
     attach: ctx.attach(post.attach),
+    ...(post.recap ? { recap: post.recap } : {}),
     likes: post.likes.length,
     liked: post.likes.includes(ctx.viewerId),
     comments: post.comments.length,
@@ -455,6 +478,6 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10, autho
 }
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, picturesOf, cleanImageIds, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, cleanRecap, picturesOf, cleanImageIds, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

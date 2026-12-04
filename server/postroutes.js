@@ -188,9 +188,12 @@ function create(deps) {
       }
       const wantSong = posts.cleanSongPick(req.body);
       if (wantSong.error) return res.status(400).json({ error: wantSong.error });
-      const input = posts.cleanInput(req.body, { hasImage: pics.length > 0 || !!wantSong.pick });
+      const shared = posts.cleanRecap(req.body);
+      if (shared.error) return res.status(400).json({ error: shared.error });
+      if (shared.recap && (pics.length || wantSong.pick)) return res.status(400).json({ error: 'A recap post cannot also have a picture or a song' });
+      const input = posts.cleanInput(req.body, { hasImage: pics.length > 0 || !!wantSong.pick || !!shared.recap });
       if (input.error) return res.status(400).json({ error: input.error });
-      const bad = posts.textProblem(input.text, checks()) || posts.textProblem(input.tags.join(' '), checks()) || posts.attachProblem(input.attach, me.id, attachCtx);
+      const bad = posts.textProblem(input.text, checks()) || posts.textProblem(input.tags.join(' '), checks()) || (shared.words && posts.textProblem(shared.words, checks())) || posts.attachProblem(input.attach, me.id, attachCtx);
       if (bad) return res.status(400).json({ error: bad });
       let song = null; // what Apple says about that track id; the browser's own words about the song are never used
       if (wantSong.pick) {
@@ -201,7 +204,7 @@ function create(deps) {
         song = { ...song, ...(wantSong.pick.section || {}) };
       }
       if (!postHits.allow(me.id) || posts.countSince(db().posts, me.id, now() - 86400_000) >= posts.LIMITS.perAuthorPerDay) return res.status(429).json({ error: 'You are posting too fast. Try again later' });
-      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, tags: input.tags, images: pics, song, attach: input.attach, now: now() });
+      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, tags: input.tags, images: pics, song, attach: input.attach, recap: shared.recap, now: now() });
       for (const p of pics) pending.delete(p.id);
       db().posts[post.id] = post;
       store.save();
