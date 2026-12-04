@@ -1,6 +1,6 @@
 // The recap scenes without a browser: node client/scripts/recap-test.mjs
 import assert from 'node:assert';
-import { buildScenes, countText, shareText, inThird, recapToken, parseRecapShare, timeline, sceneAt, songWindows, songGain, ownSongs, SHARE_MAX, TOTAL_MS } from '../src/recap.js';
+import { buildScenes, countText, shareText, inThird, recapToken, parseRecapShare, timeline, sceneAt, songWindows, songGain, ownSongs, SHARE_MAX, TOTAL_MS, GLOBAL_TOTAL_MS, totalMs } from '../src/recap.js';
 
 const step = (m) => console.log('✓', m);
 const keys = (s) => s.map((x) => x.key).join(',');
@@ -65,7 +65,27 @@ const icon = (c) => c.repeat(32);
   assert.strictEqual(sceneAt(tl, TOTAL_MS), s.length - 1);
   const own = timeline(buildScenes(data(mine()), 'mine'));
   assert.strictEqual(own[own.length - 1].to, TOTAL_MS, 'someone\'s own recap is a minute too');
-  step('the time is shared out by scene: a minute, for a person and for everyone');
+  step('the time is shared out by scene');
+}
+{
+  assert.deepStrictEqual([totalMs('mine'), totalMs('global')], [60000, 120000]);
+  const wins = songWindows(4, GLOBAL_TOTAL_MS);
+  assert.deepStrictEqual(wins.map((w) => [w.from, w.to]), [[0, 31500], [28500, 61500], [58500, 91500], [88500, 120000]]);
+  for (let t = 0; t <= GLOBAL_TOTAL_MS; t += 250) {
+    const sum = wins.reduce((n, w) => n + songGain(w, t, GLOBAL_TOTAL_MS), 0);
+    assert.ok(sum >= 0.99 && sum <= 1.01, 'four songs always add up to one');
+  }
+  const more = { credits: 500, quests: 12, friendships: 40, badges: 90, joinedThisYear: 30, activePeople: 40, serversCreated: 6, reactions: 800, privateMessages: 400, files: 70, polls: 5, pollVotes: 22, wheels: 3, wordle: 90, contexto: 40, puzzle: 60, posts: 80, postViews: 900, scrolls: 5000, busiestHour: 23, topServers: servers };
+  const s = buildScenes(data(null, more), 'global');
+  assert.strictEqual(keys(s), 'intro,messages,voice,credits,quests,friends,badges,joined,active,created,reactions,private,files,polls,wheels,wordle,contexto,puzzle,posts,views,scrolls,servers,day,hour,emoji,outro');
+  assert.strictEqual(s.find((x) => x.key === 'polls').sub, '22 votes cast.');
+  assert.ok(s.every((x, i) => i === 0 || x.anchor !== s[i - 1].anchor), 'no two scenes in a row in the same place');
+  const songs = ['a', 'b', 'c', 'd'].map((c) => ({ url: 'https://audio-ssl.itunes.apple.com/' + c.repeat(140) + '.m4a', title: 'Song ' + c }));
+  const t = recapToken(s, { kind: 'global', year: 2026, look: { colors: ['#112233', '#445566'], angle: 90 }, songs });
+  assert.ok(t && t.length <= SHARE_MAX, 'the long one still fits in one message');
+  const got = parseRecapShare(t);
+  assert.ok(['messages', 'voice', 'posts', 'servers', 'outro'].every((k) => got.scenes.some((x) => x.key === k)), 'only extra stats are left out');
+  step('everyone\'s recap is two minutes: more stats, four songs, and it still shares');
 }
 {
   assert.strictEqual(TOTAL_MS, 60000);
@@ -169,7 +189,7 @@ const icon = (c) => c.repeat(32);
   const ok = { k: 'g', y: 2026, c: ['#112233', '#445566'], a: 90, s: [scene, scene] };
   assert.ok(bad(ok));
   assert.strictEqual(bad({ ...ok, s: [scene] }), null, 'too few scenes');
-  assert.strictEqual(bad({ ...ok, s: Array(17).fill(scene) }), null, 'too many scenes');
+  assert.strictEqual(bad({ ...ok, s: Array(33).fill(scene) }), null, 'too many scenes');
   assert.strictEqual(bad({ ...ok, s: [scene, ['x', 'y', '', '', 'zz']] }), null, 'unknown anchor');
   assert.strictEqual(bad({ ...ok, s: [scene, ['servers', [['A', 1], ['B', 2], ['C', 3], ['D', 4], ['E', 5], ['F', 6]], '', '', 'c']] }), null, 'more than five servers');
   assert.ok(bad({ ...ok, s: [scene, ['servers', [['A', 1], ['B', 2], ['C', 3], ['D', 4], ['E', 5]], '', '', 'c']] }), 'five is fine');
@@ -182,7 +202,7 @@ const icon = (c) => c.repeat(32);
   assert.strictEqual(bad({ ...ok, c: ['red', 'javascript:1'] }).look, null, 'bad colours fall back to the default look');
   assert.deepStrictEqual(bad({ ...ok, o: { u: 'http://x.example/a.mp3' } }).songs, [], 'only https song links');
   assert.deepStrictEqual(bad({ ...ok, o: { u: 'javascript:alert(1)' } }).songs, []);
-  assert.strictEqual(bad({ ...ok, o: [{ i: 'a' }, { i: 'b' }, { i: 'c' }] }).songs.length, 2, 'no more than two songs');
+  assert.strictEqual(bad({ ...ok, o: ['a', 'b', 'c', 'd', 'e'].map((i) => ({ i })) }).songs.length, 4, 'no more than four songs');
   step('a made-up token is refused or cleaned');
 }
 

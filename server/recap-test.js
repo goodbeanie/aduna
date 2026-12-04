@@ -162,7 +162,19 @@ const world = () => ({
   assert.deepStrictEqual(R.pickTopN(new Map([['a', 3], ['b', 2], ['c', 2]]), 2, () => 0), ['a', 'b']);
   assert.deepStrictEqual(R.pickTopN(new Map([['a', 3]]), 2), ['a']);
   assert.deepStrictEqual(R.pickTopN(new Map(), 2), []);
-  step('the top two songs');
+  step('the top songs');
+
+  const chatty = world();
+  chatty.messages.m1.reactions = { '👍': ['b', 'c', 'bot'] };
+  chatty.messages.m2.poll = { options: [{ votes: ['a', 'b'] }, { votes: ['a'] }] };
+  chatty.messages.m3.wheel = { title: 'x' };
+  chatty.dms.d1.reactions = { '🔥': ['b'] };
+  const post = (id, title, likes) => ({ id, authorId: 'a', createdAt: at(4, 1), likes, comments: [], song: { kind: 'track', tid: likes.length + 1, title, artist: 'x', art: '', preview: `https://audio-ssl.itunes.apple.com/${id}.m4a`, link: '', start: 0, end: 20 } });
+  chatty.posts = { p1: post('p1', 'Low Tide', ['b', 'c']), p2: { ...post('p2', 'From A Post', ['c']), authorId: 'b' } };
+  const cg = R.buildAll(chatty, Y, () => 0).global;
+  assert.deepStrictEqual([cg.activePeople, cg.privateMessages, cg.reactions, cg.polls, cg.pollVotes, cg.wheels], [2, 2, 3, 1, 2, 1]);
+  assert.deepStrictEqual(cg.topSongs.map((s) => s.title), ['Low Tide', 'From A Post'], 'post songs fill the list, no title twice');
+  step('chat numbers for everyone, and songs from posts fill the list');
 
   const grown = R.buildAll(world(), Y, () => 0, { skipServer: 's3' }).global.topServers;
   assert.deepStrictEqual(grown, [{ name: 'Chess Club', icon: 'c'.repeat(32), gained: 2 }, { name: 'Art Room', icon: null, gained: 1 }], 'people who joined this year and are still in, public and not held, without the official server, with the picture the server has');

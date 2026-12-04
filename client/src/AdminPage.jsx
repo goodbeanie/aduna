@@ -1117,7 +1117,8 @@ const GLOBAL_ROWS = [
   ['Files shared', 'files'], ['Posts shared', 'posts'], ['Likes on posts', 'postLikes'], ['Comments on posts', 'postComments'], ['Views on posts', 'postViews'], ['People who viewed posts', 'postViewers'],
   ['Scrolls through the feed', 'scrolls', 'counted'],
   ['Wordle solves', 'wordle'], ['Contexto solves', 'contexto'], ['Puzzle solves', 'puzzle'],
-  ['Badges earned', 'badges', 'counted'], ['Longest call (min)', 'longestCallMin'],
+  ['Badges earned', 'badges', 'counted'], ['Longest call (min)', 'longestCallMin'], ['People chatting', 'activePeople'], ['Private messages', 'privateMessages'],
+  ['Reactions added', 'reactions'], ['Polls started', 'polls'], ['Poll votes', 'pollVotes'], ['Wheels made', 'wheels'],
 ];
 const USER_ROWS = [
   ['Messages sent', 'messages'], ['Hours in voice', 'vcHours'], ['Credits earned', 'credits', 'counted'], ['Quests finished', 'quests', 'counted'], ['Busiest day', 'busiestDay'],
@@ -1191,7 +1192,7 @@ function Recap() {
         <>
           <div className="adm-card">
             <h3>Watch it</h3>
-            <p className="adm-muted">The same video people get in Settings (a minute, for a person and for everyone), played from this test recap. Switch between {who ? `${who}'s` : 'your'} year and everyone's.</p>
+            <p className="adm-muted">The same video people get in Settings (a minute for a person, two for everyone), played from this test recap. Switch between {who ? `${who}'s` : 'your'} year and everyone's.</p>
             <RecapSettings key={built} me={data.user || profile || me} recap={data} />
           </div>
           <div className="adm-card">
