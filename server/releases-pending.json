@@ -1072,5 +1072,19 @@
       { "title": "Comments and menu in clearer glass", "text": "The comments sheet and the ... menu in the Posts feed are now see-through with a stronger blur, so the post shows behind them. They looked almost solid before." },
       { "title": "Long song names", "text": "A song name that is too long for the space now slides across instead of running under the cover." }
     ]
+  },
+  {
+    "id": "2026.12.3.2",
+    "date": "2026-12-03",
+    "title": "Channel settings, more channel permissions, Glass theme",
+    "items": [
+      { "title": "Channel settings", "text": "Right-click a channel and pick Channel settings to rename it, move it or delete it, and to set who can do what in it. Categories have their own settings the same way. Both open as a full page now, and ask before you leave with changes that are not saved." },
+      { "title": "Permissions per channel", "text": "In a channel's Permissions tab you can allow or deny things for @everyone or for one role, for example to make a channel private or read-only." },
+      { "title": "More things to allow or deny", "text": "Channel permissions now also cover sending voice messages, GIFs and stickers, starting polls and wheels, and mentioning members with @name. Everyone has them until you turn them off. Voice messages used to be part of Attach files, so a channel that already blocks files keeps blocking them until you allow voice messages on purpose." },
+      { "title": "Glass theme", "text": "A new dark theme with soft colour glows and frosted dialogs and menus. It is in the gradient themes, and the landing page has the same swatch." },
+      { "title": "Free monthly boost", "text": "Aduna Plus members now get a free level 2 server boost each month, and Premium members a level 3 one. It was level 3 for Plus before." },
+      { "title": "Profile card", "text": "The stats and the Follow button no longer show on the profile card of someone with no posts." },
+      { "title": "Landing page", "text": "The landing page has a new look: a black page with a tan accent and three frosted feature boards that shift with the mouse." }
+    ]
   }
 ]
