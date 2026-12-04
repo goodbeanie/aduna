@@ -1176,5 +1176,14 @@
       { "title": "Blur in and out", "text": "Each panel fades in with its text coming into focus, a light streak crosses it once, and it fades away at the end of the scene. A few glass orbs drift behind." },
       { "title": "Reduced motion", "text": "With reduced motion on, the panels stay still and the scenes just cut." }
     ]
+  },
+  {
+    "id": "2026.12.4.4",
+    "date": "2026-12-04",
+    "title": "Recap opens on 25 December",
+    "items": [
+      { "title": "Christmas release", "text": "The yearly recap now opens on 25 December at 12:00 am Vancouver time instead of in January. The popup appears from then and the recap stays available through March." },
+      { "title": "Apple songs only", "text": "The recap for everyone only plays songs picked from the Apple song search. Songs people uploaded are left out. Your own recap can still use your profile song." }
+    ]
   }
 ]
