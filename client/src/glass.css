@@ -1,0 +1,34 @@
+/* The Glass theme (themes.js, id "g-glass"): a dark page with soft colour glows, and frosted-glass dialogs, profile cards and menus on top.
+   Glass is a gradient theme, so html[data-grad] already makes the side panels see-through (css/01-base.css); this file adds the glows and the frosting.
+   Every rule is scoped to html[data-theme="g-glass"], so no other theme changes. Remove the import in main.jsx to undo. */
+
+/* soft colour behind the panels, so there is something for the glass to pick up (fixed with the page, like the gradient under it) */
+html[data-theme="g-glass"] body {
+  background-image:
+    radial-gradient(42vmax 42vmax at 10% 6%, color-mix(in srgb, var(--ink) 26%, transparent), transparent 70%),
+    radial-gradient(38vmax 38vmax at 90% 28%, rgba(124, 92, 255, .24), transparent 70%),
+    radial-gradient(46vmax 46vmax at 28% 100%, rgba(45, 212, 191, .16), transparent 70%),
+    var(--app-grad, none);
+}
+html[data-theme="g-glass"][data-grad] :is(.side, .members) { background: color-mix(in srgb, var(--bg2) 48%, transparent); }
+html[data-theme="g-glass"][data-grad] :is(.rail, .user-panel) { background: color-mix(in srgb, var(--bg3) 54%, transparent); }
+
+/* dialogs, profile cards and menus: a pale tint, a bright top edge, and a see-through fill */
+html[data-theme="g-glass"] :is(.modal:not(.bare), .card, .menu, .pop, .emenu, .picker) {
+  background: linear-gradient(145deg, color-mix(in srgb, #fff 10%, transparent), color-mix(in srgb, #fff 2%, transparent)), color-mix(in srgb, var(--raised) 60%, transparent);
+  border-color: color-mix(in srgb, #fff 16%, transparent);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .45), inset 0 1px 0 color-mix(in srgb, #fff 16%, transparent);
+}
+
+/* the blur. Only where the browser can do it: without it the fills above would let the page show through unblurred, which is hard to read. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* a dialog's blur comes from its backdrop (a child of a blurred layer cannot blur the page itself), so the whole app softens behind the dialog */
+  html[data-theme="g-glass"] .overlay { background: color-mix(in srgb, var(--scrim) 70%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
+  html[data-theme="g-glass"] :is(.card, .menu, .pop, .emenu, .picker) { -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
+}
+/* no blur available: make the fills close to solid again */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-theme="g-glass"] :is(.modal:not(.bare), .card, .menu, .pop, .emenu, .picker) {
+    background: color-mix(in srgb, var(--raised) 94%, transparent);
+  }
+}

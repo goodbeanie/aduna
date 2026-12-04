@@ -47,6 +47,7 @@ import './voice-channel.css'; // last: the voice channel page (tiles, soundboard
 import './panels.css'; // after everything: where the server bar and the side and member lists sit (Settings > Appearance > Layout)
 import './sectionopts.css'; // the Customize dialog of one part of the app (SectionOptions.jsx)
 import './rail-folders.css'; // server bar folders and drag to reorder (ServerRail.jsx)
+import './glass.css'; // after everything: the Glass theme's glows and frosted dialogs/menus (only when that theme is on; remove this line to undo)
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { initTheme, applyTheme, loadTheme, DEFAULT_CUSTOM } from './themes.js';
 import { initPanels } from './panels.js';

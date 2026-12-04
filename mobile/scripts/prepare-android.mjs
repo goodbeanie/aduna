@@ -55,6 +55,7 @@ const ICON_THEMES = [
   ['g-dusk',    ['#1f1c2c', '#3a2a4d', '#6b3f5e'], '#ffb38a', 150],
   ['g-deepsea', ['#06141f', '#0b3a53', '#0e6a7a'], '#7ee0ff', 160],
   ['g-glow',    ['#1c0f0f', '#4a1c14', '#8a3b12'], '#ffb066', 135],
+  ['g-glass',   ['#070a14', '#0f1424', '#1a1530'], '#a5b4ff', 150],
 ];
 const iconKey = (id) => id.replace(/-/g, '_');
 const iconClass = (id) => 'Icon' + id.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join('');
