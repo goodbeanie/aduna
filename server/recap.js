@@ -2,7 +2,7 @@
 // The yearly recap. Counts only: no message text is kept and nobody's name is attached to who they talked to. The only things it names are the
 // public servers that grew the most and the people who supported Aduna that year. Emoji are counted while a
 // server message is read and the text is dropped right after (DMs and group chats are encrypted, so they only count as messages).
-// Pure, no Express and no database (recap-test.js). index.js runs it in the first weeks of the year and keeps one small file per person.
+// Pure, no Express and no database (recap-test.js). index.js builds it on 25 December and keeps one small file per person.
 //
 // What the server already knew: messages, dms, gmsgs, calllog, friendships, clips, servers, posts, wordle, contexto, puzzle, user.badges.
 // What it did not, so it is counted on the user from now on (u.recap[year]): credits earned, quests completed, badges earned, scrolls through the posts feed
@@ -207,6 +207,7 @@ function chatStats(messages, dms, gmsgs, users, year) {
 }
 
 // The songs for everyone's recap: the most used profile songs, then each author's best post song, most reacted first, no title twice.
+// Only songs from Apple's search (30 second previews) are used, never a clip somebody uploaded.
 const GLOBAL_SONGS = 4;
 function globalSongs(counts, sample, postsBy, rng) {
   const out = pickTopN(counts, GLOBAL_SONGS, rng).map((k) => sample.get(k)).filter(Boolean);
@@ -285,7 +286,7 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
     for (const [k, n] of p.days) add(days, k, n);
     for (const [k, n] of p.emoji) add(emoji, k, n);
     const song = songOf(u);
-    if (song && song.title) { const key = song.title.trim().toLowerCase(); add(songs, key); if (!sample.has(key)) sample.set(key, { ...song, title: song.title.trim() }); }
+    if (song && song.kind === 'track' && song.title) { const key = song.title.trim().toLowerCase(); add(songs, key); if (!sample.has(key)) sample.set(key, { ...song, title: song.title.trim() }); }
     if (u.profileTheme && u.profileTheme !== 'custom') add(themes, u.profileTheme);
   }
   const sum = (f) => rows.reduce((s, r) => s + f(r), 0);
@@ -330,18 +331,26 @@ function read(dir, year, uid) {
   if (uid !== undefined && !SAFE_ID.test(String(uid))) return null;
   try { return JSON.parse(fs.readFileSync(uid === undefined ? path.join(yearDir(dir, year), 'global.json') : path.join(yearDir(dir, year), 'users', uid + '.json'), 'utf8')); } catch { return null; }
 }
+// A year's recap opens on 25 December at 00:00 Vancouver time. British Columbia stopped changing its clocks on 8 March 2026 and stays on UTC-7 all year
+// (Pacific time, the old daylight time), so that is 07:00 UTC, in winter too. It stays open through March.
+const releaseAt = (year) => Date.UTC(year, 11, 25, 7);
+const openYear = (at = Date.now()) => {
+  const d = new Date(at), y = d.getUTCFullYear();
+  if (at >= releaseAt(y)) return y;
+  return d.getUTCMonth() <= 2 ? y - 1 : null;
+};
 // the newest finished year that is still worth showing: this one, or the one before
 function latestYear(dir, at = Date.now()) {
   const y = yearOf(at);
   return [y, y - 1].find((x) => read(dir, x) !== null) || null;
 }
-// the year to build now: the one that just ended, during January to March, if its files are not there yet
+// the year to build now: the one that is open, if its files are not there yet
 function dueYear(dir, at = Date.now()) {
-  const d = new Date(at), y = d.getUTCFullYear() - 1;
-  return d.getUTCMonth() <= 2 && read(dir, y) === null ? y : null;
+  const y = openYear(at);
+  return y !== null && read(dir, y) === null ? y : null;
 }
 // ---------- the popup ----------
-// The real one shows once to someone who has a recap, from January to March, for the year that just ended. A creator can also line one up for picked
+// The real one shows once to someone who has a recap, while the year's recap is open (see openYear). A creator can also line one up for picked
 // accounts at a chosen time (u.recapTest), to see it the way they will. ready is the newest built year, hasMine(year) says whether this person has a recap.
 const TEST_MAX_PEOPLE = 25;
 const TEST_MAX_AHEAD_MS = 366 * 24 * 3600_000;
@@ -351,8 +360,7 @@ function setTest(u, year, at, by) {
 function popupFor(u, ready, hasMine, now = Date.now()) {
   const t = u.recapTest;
   if (t && !t.seenAt && t.at <= now) return { year: t.year, test: true, at: t.at };
-  const d = new Date(now);
-  if (ready && ready === d.getUTCFullYear() - 1 && d.getUTCMonth() <= 2 && !(u.recapSeen >= ready) && hasMine(ready)) return { year: ready, test: false, at: null };
+  if (ready && ready === openYear(now) && !(u.recapSeen >= ready) && hasMine(ready)) return { year: ready, test: false, at: null };
   return null;
 }
 // what was on screen is marked, so a test that was replaced while the old one was open still shows
@@ -362,7 +370,7 @@ function popupSeen(u, { year, test, at } = {}, now = Date.now()) {
     u.recapTest.seenAt = now;
     return true;
   }
-  if (!Number.isInteger(year) || year < 2024 || year >= new Date(now).getUTCFullYear() || u.recapSeen >= year) return false;
+  if (!Number.isInteger(year) || year < 2024 || now < releaseAt(year) || u.recapSeen >= year) return false;
   u.recapSeen = year;
   return true;
 }
@@ -374,4 +382,4 @@ function forget(dir, uid) {
   for (const y of years) { try { fs.unlinkSync(path.join(dir, y, 'users', uid + '.json')); } catch { /* not there */ } }
 }
 
-module.exports = { VOICE_TICK_MS, bump, atLeast, counter, createVoiceMeter, pickTop, pickTopN, topServers, topSupporters, viewerStats, percentiler, titleFor, buildAll, write, read, latestYear, dueYear, forget, TEST_MAX_PEOPLE, TEST_MAX_AHEAD_MS, setTest, popupFor, popupSeen };
+module.exports = { VOICE_TICK_MS, bump, atLeast, counter, createVoiceMeter, pickTop, pickTopN, topServers, topSupporters, viewerStats, percentiler, titleFor, buildAll, write, read, latestYear, dueYear, releaseAt, openYear, forget, TEST_MAX_PEOPLE, TEST_MAX_AHEAD_MS, setTest, popupFor, popupSeen };

@@ -7,7 +7,7 @@ import './recapshare.css';
 
 const CHECK_MS = 60_000;
 
-// "Your year in review is here", shown once when the server says it is time: in January for the year that ended, or when a creator lined up a test.
+// "Your year in review is here", shown once when the server says it is time: from 25 December at 12:00 am Vancouver time for that year, or when a creator lined up a test.
 // First a slim bar across the top of the page (nothing is blocked); Watch opens the recap fullscreen.
 export default function RecapPopup({ me }) {
   const [popup, setPopup] = useState(null);

@@ -494,12 +494,12 @@ export function RecapSettings({ me, recap, immersive = false, header = null }) {
     ? { colors: theme.colors, angle: Number.isFinite(theme.angle) ? theme.angle : 135 }
     : DEFAULT_LOOK), [theme]);
   // their song as it is now, falling back to the one the recap was built with. Then a song from one of their posts, or the most popular profile song.
-  // The global one has up to four popular songs.
+  // The global one has up to four popular songs, and only ones from Apple's search (they have a tid), never a clip somebody uploaded.
   const mySong = me && me.song && (me.song.id || me.song.url) ? me.song : recap.mine && recap.mine.song;
   const songs = useMemo(() => {
     if (view === 'mine') return ownSongs(recap.mine, mySong, recap.global);
     const g = recap.global || {};
-    return Array.isArray(g.topSongs) && g.topSongs.length ? g.topSongs : g.topSong ? [g.topSong] : [];
+    return (Array.isArray(g.topSongs) && g.topSongs.length ? g.topSongs : g.topSong ? [g.topSong] : []).filter((s) => s && s.tid && s.url);
   }, [view, mySong, recap]);
 
   const phone = usePhone();

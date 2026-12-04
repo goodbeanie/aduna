@@ -54,7 +54,7 @@ const switchesLib = require('./switches'); // kill switches a creator flips in /
 const featuresLib = require('./features'); // feature releases: off / testing (creator accounts only) / live (see the "feature releases" block below)
 const releasesLib = require('./releases'); // "What's new" releases: every release is a private draft until a creator publishes it (see the "releases" block below)
 const calllog = require('./calllog');
-const recap = require('./recap'); // the yearly recap: counters, the January build and one small file per person (see the "yearly recap" block below)
+const recap = require('./recap'); // the yearly recap: counters, the 25 December build and one small file per person (see the "yearly recap" block below)
 const groupsLib = require('./groups');
 const gallery = require('./themegallery');
 const devthemes = require('./devthemes');
@@ -6337,7 +6337,7 @@ const postApi = postRoutes.create({
 });
 postApi.register(app);
 // ----- yearly recap (what is counted, the counters and the files: recap.js) -----
-// In the first weeks of the year the one that just ended is built from the database and saved as small files on the VM, outside the database.
+// On 25 December at 00:00 Vancouver time the year is built from the database and saved as small files on the VM, outside the database (it stays open through March).
 // Everyone sees the global recap and their own; nobody sees anyone else's. A creator can build one from live data to try it in /admin > Recap, as themselves
 // or as any account (nothing is saved).
 const RECAP_DIR = process.env.RECAP_DIR || path.join(__dirname, '..', 'data', 'recaps');
@@ -7196,8 +7196,15 @@ async function start() {
   if (process.env.NODE_ENV !== 'test') botHost.startTimers(); // due bot timers are looked for every few seconds (tests call botHost.tick() themselves)
   const recapRun = () => { try { const r = recapSweep(); if (r) console.log('Yearly recap built:', JSON.stringify(r)); } catch (e) { console.error('Recap build failed:', e.message); } };
   if (process.env.NODE_ENV !== 'test') { // tests call recapSweep() and voiceTick() themselves
-    recapRun(); // the new year may have come while the server was off
-    setInterval(recapRun, 3600_000).unref();
+    recapRun(); // 25 December may have come while the server was off
+    setInterval(recapRun, 3600_000).unref(); // a safety net; the exact moment is the timer below
+    // The recap opens on 25 December at 00:00 Vancouver time (recap.releaseAt), so it is built right then: a timer set for that moment, which sets the next one.
+    // A timer can only wait about 24 days, so a longer wait runs the (cheap) check early and sets the timer again.
+    const recapArm = () => {
+      const t = now(), y = new Date(t).getUTCFullYear(), next = recap.releaseAt(t >= recap.releaseAt(y) ? y + 1 : y);
+      setTimeout(() => { recapRun(); recapArm(); }, Math.min(Math.max(next - t, 0) + 500, 2 ** 31 - 1)).unref();
+    };
+    recapArm();
     setInterval(voiceTick, recap.VOICE_TICK_MS).unref();
   }
 }

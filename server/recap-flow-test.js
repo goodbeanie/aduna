@@ -63,7 +63,7 @@ const step = (m) => console.log('✓', m);
   assert.strictEqual((await call('/admin/recap/test', { method: 'POST', token: creator.token, body: { year: 'x' } })).status, 400);
   step('a creator gets the global recap and their own, nothing is saved, a bad year is refused');
 
-  assert.strictEqual(recapSweep(), null, 'nothing is due outside January to March of the next year');
+  assert.strictEqual(recapSweep(), null, 'nothing is due before 25 December (run this test outside 25 December to March)');
   assert.strictEqual((await call('/recap', { token: nina.token })).year, null);
   const built = recap.buildAll({ ...store.db }, year);
   recap.write(dir, year, built);
