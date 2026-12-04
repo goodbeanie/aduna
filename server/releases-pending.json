@@ -1113,5 +1113,16 @@
       { "title": "One bottom bar on phones", "text": "The bar at the bottom of the phone is now the Shortcuts section, so there is no separate tab bar next to it. It shows Servers, DMs, Posts, Search and You, and you can change the order, spacing and what shows in Settings > Appearance > Layout." },
       { "title": "Posts shortcut", "text": "Posts is a new shortcut, for accounts that have Posts. It is on in the phone bar by default and can be added to the Shortcuts bar on a computer too." }
     ]
+  },
+  {
+    "id": "2026.12.3.6",
+    "date": "2026-12-03",
+    "title": "Recap: viewer stats and scrolls",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Viewer stats in your recap", "text": "Your year in review now shows how many posts you viewed and liked, and how many times you scrolled through the Posts feed. They come after the stats about your own posts." },
+      { "title": "Scrolls for everyone", "text": "The recap for everyone now includes the total scrolls through the Posts feed. Scrolls are counted from now on, so they show up once people have used the feed." },
+      { "title": "Totals only", "text": "Only a total is kept for scrolls. Aduna does not remember which posts you scrolled past." }
+    ]
   }
 ]

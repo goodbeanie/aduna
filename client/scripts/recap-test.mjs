@@ -1,6 +1,6 @@
 // The recap scenes without a browser: node client/scripts/recap-test.mjs
 import assert from 'node:assert';
-import { buildScenes, countText, shareText, inThird, recapToken, parseRecapShare, timeline, sceneAt, songWindows, songGain, SHARE_MAX, TOTAL_MS, GLOBAL_TOTAL_MS, totalMs } from '../src/recap.js';
+import { buildScenes, countText, shareText, inThird, recapToken, parseRecapShare, timeline, sceneAt, songWindows, songGain, ownSongs, SHARE_MAX, TOTAL_MS } from '../src/recap.js';
 
 const step = (m) => console.log('✓', m);
 const keys = (s) => s.map((x) => x.key).join(',');
@@ -11,11 +11,11 @@ const icon = (c) => c.repeat(32);
 
 {
   const s = buildScenes(data(mine()), 'mine');
-  assert.strictEqual(keys(s), 'intro,messages,voice,credits,quests,emoji,outro');
-  assert.deepStrictEqual(s.map((x) => x.anchor), ['c', 'tl', 'br', 'c', 'bl', 'tr', 'bl']);
+  assert.strictEqual(keys(s), 'intro,messages,voice,credits,quests,friends,badges,emoji,outro');
+  assert.deepStrictEqual(s.map((x) => x.anchor), ['c', 'tl', 'br', 'c', 'bl', 'tl', 'br', 'tr', 'bl']);
   assert.strictEqual(s[0].main.text, 'Your 2026 on Aduna');
   assert.ok(!s.some((x) => x.key === 'title'), 'no title scene any more');
-  step('own recap: four stats, each in its own spot, and no title');
+  step('own recap: six stats, no two in a row in the same spot, and no title');
 }
 {
   const s = buildScenes(data(mine({ messages: null, vcHours: 0 })), 'mine');
@@ -54,43 +54,41 @@ const icon = (c) => c.repeat(32);
 }
 {
   const s = buildScenes(data(null, { credits: 500, quests: 12, topServers: servers }), 'global');
-  const tl = timeline(s, totalMs('global'));
+  const tl = timeline(s, TOTAL_MS);
   const len = (i) => tl[i].to - tl[i].from;
   assert.strictEqual(tl[0].from, 0);
-  assert.strictEqual(tl[tl.length - 1].to, GLOBAL_TOTAL_MS);
+  assert.strictEqual(tl[tl.length - 1].to, TOTAL_MS);
   assert.ok(tl.every((x, i) => i === 0 || x.from === tl[i - 1].to), 'no gaps between scenes');
   assert.ok(len(5) > len(1) && len(0) < len(1), 'the servers list is longer than a stat, the intro shorter');
   assert.strictEqual(sceneAt(tl, 0), 0);
   assert.strictEqual(sceneAt(tl, tl[2].from), 2);
-  assert.strictEqual(sceneAt(tl, GLOBAL_TOTAL_MS), s.length - 1);
+  assert.strictEqual(sceneAt(tl, TOTAL_MS), s.length - 1);
   const own = timeline(buildScenes(data(mine()), 'mine'));
-  assert.strictEqual(own[own.length - 1].to, TOTAL_MS, 'someone\'s own recap is still 30 seconds');
-  step('the time is shared out by scene: 30 seconds for a person, 60 for everyone');
+  assert.strictEqual(own[own.length - 1].to, TOTAL_MS, 'someone\'s own recap is a minute too');
+  step('the time is shared out by scene: a minute, for a person and for everyone');
 }
 {
-  assert.deepStrictEqual([totalMs('mine'), totalMs('global')], [30000, 60000]);
-  const [only] = songWindows(1, GLOBAL_TOTAL_MS);
-  assert.strictEqual(only.to, GLOBAL_TOTAL_MS, 'one song runs the whole 60 seconds (and loops)');
-  const [a, b] = songWindows(2, GLOBAL_TOTAL_MS);
+  assert.strictEqual(TOTAL_MS, 60000);
+  const [only] = songWindows(1, TOTAL_MS);
+  assert.strictEqual(only.to, TOTAL_MS, 'one song runs the whole 60 seconds (and loops)');
+  const [a, b] = songWindows(2, TOTAL_MS);
   assert.deepStrictEqual([a.from, a.to, b.from, b.to], [0, 31500, 28500, 60000]);
-  assert.deepStrictEqual([songGain(a, 30000, GLOBAL_TOTAL_MS), songGain(b, 30000, GLOBAL_TOTAL_MS)], [0.5, 0.5], 'they meet in the middle of the 60 seconds');
-  assert.deepStrictEqual([songGain(b, 59000, GLOBAL_TOTAL_MS), songGain(b, 60000, GLOBAL_TOTAL_MS)], [1, 1], 'the end is left to the fade of the whole video');
-  for (let t = 0; t <= GLOBAL_TOTAL_MS; t += 250) {
-    const sum = songGain(a, t, GLOBAL_TOTAL_MS) + songGain(b, t, GLOBAL_TOTAL_MS);
+  assert.deepStrictEqual([songGain(a, 30000, TOTAL_MS), songGain(b, 30000, TOTAL_MS)], [0.5, 0.5], 'they meet in the middle of the 60 seconds');
+  assert.deepStrictEqual([songGain(b, 59000, TOTAL_MS), songGain(b, 60000, TOTAL_MS)], [1, 1], 'the end is left to the fade of the whole video');
+  for (let t = 0; t <= TOTAL_MS; t += 250) {
+    const sum = songGain(a, t, TOTAL_MS) + songGain(b, t, TOTAL_MS);
     assert.ok(sum >= 0.99 && sum <= 1.01, 'the two always add up to one song');
   }
-  step('the cross-over moves to the middle of the 60 seconds');
+  step('the cross-over is in the middle of the 60 seconds');
 }
 {
   const [only] = songWindows(1);
   assert.deepStrictEqual([songGain(only, 0), songGain(only, 20000), songGain(only, TOTAL_MS)], [1, 1, 1], 'one song is not faded here, the video fades it');
   const [a, b] = songWindows(2);
-  assert.deepStrictEqual([songGain(a, 5000), songGain(b, 5000)], [1, 0]);
-  assert.deepStrictEqual([songGain(a, 25000), songGain(b, 25000)], [0, 1]);
-  assert.deepStrictEqual([songGain(a, 15000), songGain(b, 15000)], [0.5, 0.5]);
-  assert.strictEqual(songGain(a, 13500), 1); assert.strictEqual(songGain(b, 13500), 0);
-  assert.strictEqual(songGain(a, 16500), 0); assert.strictEqual(songGain(b, 16500), 1);
-  for (let t = 0; t <= TOTAL_MS; t += 250) assert.ok(songGain(a, t) + songGain(b, t) >= 0.99 && songGain(a, t) + songGain(b, t) <= 1.01, 'the two always add up to one song');
+  assert.deepStrictEqual([songGain(a, 10000), songGain(b, 10000)], [1, 0]);
+  assert.deepStrictEqual([songGain(a, 50000), songGain(b, 50000)], [0, 1]);
+  assert.strictEqual(songGain(a, 27000), 1); assert.strictEqual(songGain(b, 27000), 0);
+  assert.strictEqual(songGain(a, 33000), 0); assert.strictEqual(songGain(b, 33000), 1);
   step('two songs cross over in the middle');
 }
 {
@@ -98,7 +96,6 @@ const icon = (c) => c.repeat(32);
   const num = s[1].main;
   assert.strictEqual(countText(num, 0), '0');
   assert.strictEqual(countText(num, 450 + 1500), '1,200');
-  assert.ok(TOTAL_MS === 30000);
   step('the number climbs from 0 to its value');
 }
 {
@@ -199,15 +196,76 @@ const icon = (c) => c.repeat(32);
   assert.ok(s.every((x, i) => i === 0 || x.anchor !== s[i - 1].anchor), 'not in the same place as the scene before it');
   assert.ok(!buildScenes(data(mine(), { supporters: backers }), 'mine').some((x) => x.key === 'supporters'), 'own recap has no supporters scene');
   assert.ok(!buildScenes(data(null, { supporters: [] }), 'global').some((x) => x.key === 'supporters'), 'nobody to thank, no scene');
-  const lens = (list) => { const sc = buildScenes(data(null, { supporters: list }), 'global'), tl = timeline(sc, totalMs('global')), i = sc.findIndex((x) => x.key === 'supporters'); return tl[i].to - tl[i].from; };
+  const lens = (list) => { const sc = buildScenes(data(null, { supporters: list }), 'global'), tl = timeline(sc, TOTAL_MS), i = sc.findIndex((x) => x.key === 'supporters'); return tl[i].to - tl[i].from; };
   const many = Array.from({ length: 40 }, (_, i) => ({ name: 'p' + i, tier: 'spark' }));
   assert.ok(lens(many) > lens(backers.slice(0, 4)), 'a longer list gets more time');
-  assert.strictEqual(timeline(buildScenes(data(null, { supporters: many }), 'global'), GLOBAL_TOTAL_MS).at(-1).to, GLOBAL_TOTAL_MS, 'still 60 seconds');
+  assert.strictEqual(timeline(buildScenes(data(null, { supporters: many }), 'global'), TOTAL_MS).at(-1).to, TOTAL_MS, 'still 60 seconds');
   assert.ok(!shareText(s, 'global', 2026).includes('supporters'), 'the share text leaves them out');
   const got = parseRecapShare(recapToken(s, { kind: 'global', year: 2026, look: { colors: ['#112233', '#445566'], angle: 90 }, songs: [] }));
   assert.strictEqual(got.scenes.length, s.length - 1, 'and so does a recap shared in a chat');
   assert.ok(!got.scenes.some((x) => x.key === 'supporters'));
   step('supporters: second to last, highest rank first, global only, more time for a longer list, not shared');
+}
+
+{
+  const posty = { posts: 12, postLikes: 340, postComments: 25, postViews: 5000, postViewers: 410 };
+  const s = buildScenes(data(mine(posty)), 'mine');
+  assert.strictEqual(keys(s), 'intro,messages,voice,credits,quests,friends,badges,posts,views,emoji,outro', 'two post scenes after the other stats');
+  const posts = s.find((x) => x.key === 'posts'), views = s.find((x) => x.key === 'views');
+  assert.deepStrictEqual([posts.unit, posts.sub], ['posts shared', '340 likes and 25 comments on your posts.']);
+  assert.deepStrictEqual([views.unit, views.sub], ['views on your posts', 'Seen by 410 different people.']);
+  assert.ok(s.every((x, i) => i === 0 || x.anchor !== s[i - 1].anchor), 'no two scenes in a row in the same place');
+  const third = inThird(s, 'Sam');
+  assert.deepStrictEqual([third.find((x) => x.key === 'posts').sub, third.find((x) => x.key === 'views').unit], ['340 likes and 25 comments on their posts.', 'views on their posts']);
+  const few = buildScenes(data(mine({ posts: 1, postLikes: 1, postViews: 0 })), 'mine');
+  assert.strictEqual(few.find((x) => x.key === 'posts').sub, '1 like on your posts.');
+  assert.ok(!few.some((x) => x.key === 'views'), 'no views counted, no views scene');
+  assert.ok(!buildScenes(data(mine()), 'mine').some((x) => x.key === 'posts'), 'no posts, no post scenes');
+  const g = buildScenes(data(null, { posts: 80, postLikes: 900, postViews: 12000, postViewers: 1 }), 'global');
+  assert.deepStrictEqual([g.find((x) => x.key === 'posts').sub, g.find((x) => x.key === 'views').sub], ['900 likes on those posts.', 'Seen by 1 person.']);
+  assert.ok(shareText(s, 'mine', 2026).includes('12 posts shared'));
+  const t = recapToken(s, { kind: 'mine', year: 2026, look: { colors: ['#112233', '#445566'], angle: 90 }, songs: [] });
+  assert.ok(t && t.length <= SHARE_MAX, 'it still fits in one message');
+  assert.strictEqual(parseRecapShare(t).scenes.length, s.length);
+  step('post stats: two scenes for a person and for everyone, in the right words, and they share');
+}
+{
+  const viewer = { postsViewed: 640, postsLiked: 120, postsCommented: 18, scrolls: 4300 };
+  const s = buildScenes(data(mine({ posts: 12, postLikes: 340, postViews: 5000, ...viewer })), 'mine');
+  assert.strictEqual(keys(s), 'intro,messages,voice,credits,quests,friends,badges,posts,views,seen,liked,scrolls,emoji,outro', 'the viewer side comes after the creator side');
+  const [seen, liked, scrolls] = ['seen', 'liked', 'scrolls'].map((k) => s.find((x) => x.key === k));
+  assert.deepStrictEqual([seen.unit, seen.sub], ['posts viewed', '120 of them earned a like.']);
+  assert.deepStrictEqual([liked.unit, liked.sub], ['posts liked', 'Plus 18 comments left behind.']);
+  assert.deepStrictEqual([scrolls.unit, countText(scrolls.main, 0, true)], ['scrolls through the feed', '4,300']);
+  assert.ok(s.every((x, i) => i === 0 || x.anchor !== s[i - 1].anchor), 'no two scenes in a row in the same place');
+  assert.ok(!JSON.stringify(inThird(s, 'Sam').filter((x) => ['seen', 'liked', 'scrolls'].includes(x.key))).match(/\byou\b/i), 'nothing in the viewer lines that breaks when it is told about somebody else');
+  const only = buildScenes(data({ postsViewed: 1 }), 'mine');
+  assert.strictEqual(keys(only), 'intro,seen,outro', 'someone who only looked at posts still has a recap');
+  assert.deepStrictEqual([only[1].unit, only[1].sub], ['post viewed', 'Plenty to look at.']);
+  assert.ok(!buildScenes(data(mine({ postsViewed: 0, postsLiked: null, scrolls: 0 })), 'mine').some((x) => ['seen', 'liked', 'scrolls'].includes(x.key)), 'nothing counted, no viewer scenes');
+  const g = buildScenes(data(null, { scrolls: 90000 }), 'global');
+  assert.deepStrictEqual([g.find((x) => x.key === 'scrolls').unit, g.find((x) => x.key === 'scrolls').sub], ['scrolls through the feed', 'Across everyone on Aduna.']);
+  assert.ok(!buildScenes(data(null), 'global').some((x) => x.key === 'scrolls'), 'no scrolls counted, no scene');
+  const t = recapToken(s, { kind: 'mine', year: 2026, look: { colors: ['#112233', '#445566'], angle: 90 }, songs: [] });
+  assert.ok(t && t.length <= SHARE_MAX, 'it still fits in one message');
+  assert.strictEqual(parseRecapShare(t).scenes.length, s.length);
+  const tl = timeline(s);
+  assert.strictEqual(tl[tl.length - 1].to, TOTAL_MS, 'still exactly a minute with the extra scenes');
+  step('viewer stats: posts viewed, liked and scrolls for a person, scrolls for everyone, and they share');
+}
+{
+  const prof = { id: 'p1', title: 'Mine' }, post = { kind: 'track', tid: 7, title: 'Post Song', url: 'https://audio-ssl.itunes.apple.com/a.m4a' };
+  const top = { id: 't1', title: 'Top' }, top2 = { id: 't2', title: 'Second' }, glob = { topSong: top, topSongs: [top, top2] };
+  assert.deepStrictEqual(ownSongs({ postSong: post }, prof, glob), [prof, post], 'a song from a post comes second');
+  assert.deepStrictEqual(ownSongs({ postSong: null }, prof, glob), [prof, top], 'no post song: the most popular profile song');
+  assert.deepStrictEqual(ownSongs({}, top, glob), [top, top2], 'their own song is the most popular one: the next one fills in');
+  assert.deepStrictEqual(ownSongs({}, { id: 'x', title: 'TOP' }, glob), [{ id: 'x', title: 'TOP' }, top2], 'the same title counts as the same song');
+  assert.deepStrictEqual(ownSongs({ postSong: post }, null, glob), [post, top], 'no profile song: the post song leads');
+  assert.deepStrictEqual(ownSongs({}, null, glob), [top, top2]);
+  assert.deepStrictEqual(ownSongs({ postSong: { title: 'no link' } }, prof, glob), [prof, top], 'a song with nothing to play is skipped');
+  assert.deepStrictEqual(ownSongs({}, null, {}), []);
+  assert.deepStrictEqual(ownSongs(null, null, null), []);
+  step('a person\'s two songs: profile song, then a post song or the most popular one, never the same twice');
 }
 
 console.log('recap scenes: all good');
