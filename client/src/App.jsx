@@ -1157,19 +1157,7 @@ function Main({ me, setMe, privKey, openServerId }) {
         <RailUpdateChip />
       </nav>
 
-      <nav data-ui="tabbar" className={'tabbar' + (showList ? ' show' : '')} aria-label="Main">
-        <button className={view.kind === 'server' ? 'on' : ''} aria-current={view.kind === 'server' ? 'page' : undefined}
-          onClick={() => { const s = server || servers[0]; if (s) openServer(s); else setModal({ type: 'server' }); }}>
-          <Icon name="users" size={22} /><span>Servers</span>
-        </button>
-        <button className={view.kind === 'dm' ? 'on' : ''} aria-current={view.kind === 'dm' ? 'page' : undefined}
-          onClick={() => { setView({ kind: 'dm', userId: null }); setShowList(true); setMembersOpen(false); }}>
-          <Icon name="message" size={22} /><span>DMs</span>
-          {dmUnread + fr.incoming.length > 0 && <span className="tab-badge">{fmtN(dmUnread + fr.incoming.length)}</span>}
-        </button>
-        <button onClick={() => window.dispatchEvent(new Event('aduna:palette'))}><Icon name="search" size={22} /><span>Search</span></button>
-        <button onClick={() => setModal({ type: 'edit', tab: 'profile' })}><Icon name="user" size={22} /><span>You</span></button>
-      </nav>
+      {/* the phone's bottom bar is the Shortcuts section now (QuickPanel, placed at the bottom on a phone by default), so there is no tab bar of its own */}
 
       <div data-ui="body" className={'body' + (call.call.phase !== 'idle' || inGroupCall(gcall.gcall) ? ' in-call' : '') + (showList ? ' list-open' : '')}>
       {/* sidebar */}
@@ -1435,6 +1423,11 @@ function Main({ me, setMe, privKey, openServerId }) {
       {/* shortcuts: a section that is off until it is placed in a slot (Settings > Appearance > Layout) */}
       {layoutScreen && ['top', 'left', 'right', 'bottom'].includes(placeOf('quick')) && (
         <QuickPanel slot={placeOf('quick')}
+          active={{ servers: view.kind === 'server', dms: view.kind === 'dm' && !view.posts, posts: view.kind === 'dm' && !!view.posts }}
+          badges={dmUnread + fr.incoming.length > 0 ? { dms: fmtN(dmUnread + fr.incoming.length) } : {}}
+          onServers={() => { const s = server || servers[0]; if (s) openServer(s); else setModal({ type: 'server' }); }}
+          onPosts={hasFeature(me, 'social-posts') ? () => { setView({ kind: 'dm', userId: null, posts: true }); setShowList(false); setMembersOpen(false); } : undefined}
+          onYou={() => setModal({ type: 'edit', tab: 'profile' })}
           onFriends={() => { setView({ kind: 'dm', userId: null }); setShowList(false); setMembersOpen(false); }}
           onExplore={() => { setView({ kind: 'dm', userId: null, explore: true }); setShowList(false); }}
           onShop={() => { setView({ kind: 'dm', userId: null, shop: true }); setShowList(false); setMembersOpen(false); }}
