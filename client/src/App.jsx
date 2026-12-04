@@ -1235,6 +1235,7 @@ function Main({ me, setMe, privKey, openServerId }) {
                     {cats.map((cat) => {
                       const folded = !!collapsed[cat.id];
                       const items = server.channels.filter((c) => c.categoryId === cat.id);
+                      if (!items.length && !isOwner) return null; // every channel in it is hidden from this member
                       const shown = folded ? items.filter((c) => c.id === view.channelId || unread['c:' + c.id]) : items; // a folded category still shows where you are and what is unread
                       return (
                         <div key={cat.id} className="cat">
