@@ -2623,6 +2623,9 @@ function permOf(perm, what) {
 }
 const channelsOf = permOf('manageChannels', 'Manage channels');
 const cleanChannelName = (v) => clip(v, 30).toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '');
+// One emoji (with skin tone, joiner or flag parts), '' for none, null for anything else.
+const CHANNEL_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3)(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*$/u;
+const cleanChannelEmoji = (v) => { const e = typeof v === 'string' ? v.trim() : ''; return !e ? '' : e.length <= 16 && CHANNEL_EMOJI.test(e) ? e : null; };
 const pushServer = (s, res) => { store.save(); res.json({ server: broadcastServer(s, res.req.user.id) }); };
 
 const visibleChannel = (s, req) => s.channels.find((x) => x.id === req.params.cid && chanPerms.canView(s, x, req.user.id));
@@ -2643,11 +2646,20 @@ app.patch('/api/servers/:id/channels/:cid', auth, (req, res) => {
   const s = channelsOf(req, res); if (!s) return;
   const c = visibleChannel(s, req);
   if (!c) return res.status(404).json({ error: 'Channel not found' });
-  const name = cleanChannelName(req.body?.name);
-  if (!name) return res.status(400).json({ error: 'Invalid channel name' });
-  const badChannel = appropriate.problem(name, 'channel');
-  if (badChannel) return res.status(400).json({ error: badChannel });
-  c.name = name;
+  const body = req.body || {};
+  const setsName = body.name !== undefined, setsEmoji = body.emoji !== undefined;
+  if (!setsName && !setsEmoji) return res.status(400).json({ error: 'Invalid channel name' });
+  let name;
+  if (setsName) {
+    name = cleanChannelName(body.name);
+    if (!name) return res.status(400).json({ error: 'Invalid channel name' });
+    const badChannel = appropriate.problem(name, 'channel');
+    if (badChannel) return res.status(400).json({ error: badChannel });
+  }
+  const emoji = setsEmoji ? cleanChannelEmoji(body.emoji) : '';
+  if (emoji === null) return res.status(400).json({ error: 'Pick a single emoji' });
+  if (setsName) c.name = name;
+  if (setsEmoji) { if (emoji) c.emoji = emoji; else delete c.emoji; }
   pushServer(s, res);
 });
 

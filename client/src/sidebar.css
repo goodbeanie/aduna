@@ -27,6 +27,12 @@
 .side-list { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
 .side .chan .hash { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; min-width: 20px; height: 20px; font-size: 18px; line-height: 1; opacity: .65; }
 .side .chan:hover .hash, .side .chan.on .hash, .side .chan.unread .hash { opacity: 1; }
+.side .chan .hash.emo { opacity: 1; }
+.hash.emo .uemoji { width: 18px; height: 18px; margin: 0; vertical-align: baseline; }
+.chat-head .hash .uemoji { width: 22px; height: 22px; margin: 0; vertical-align: baseline; }
+.chan-emoji-box { width: 340px; max-width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.chan-emoji-now { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; font-size: 22px; }
+.chan-emoji-now .uemoji { width: 24px; height: 24px; margin: 0; vertical-align: baseline; }
 
 @media (min-width: 721px) {
   .side-list { padding: 8px 8px 12px; }
