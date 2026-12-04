@@ -1136,5 +1136,16 @@
       { "title": "A second song", "text": "Your recap plays your profile song and then a song from one of your posts, or a popular profile song if there is none. With two songs each plays once." },
       { "title": "Admin Recap tab", "text": "The tables in /admin > Recap now list the post stats, scrolls and the song taken from a post." }
     ]
+  },
+  {
+    "id": "2026.12.3.8",
+    "date": "2026-12-03",
+    "title": "Two minute recap for everyone, and a recap popup",
+    "items": [
+      { "title": "Two minutes for everyone", "text": "The recap for all of Aduna now runs two minutes and plays up to four popular songs." },
+      { "title": "More stats", "text": "It adds people who joined and chatted, new servers, reactions, private messages, files, polls, wheels and minigame solves. A recap shared in chat may leave some of these out to fit." },
+      { "title": "Recap popup", "text": "From January to March, people with a recap for the year that ended get a popup once with a button to watch it." },
+      { "title": "Test the popup", "text": "In /admin > Recap, creator accounts can pick up to 25 people and send them the popup now or at a set time." }
+    ]
   }
 ]
