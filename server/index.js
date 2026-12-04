@@ -6343,7 +6343,7 @@ postApi.register(app);
 const RECAP_DIR = process.env.RECAP_DIR || path.join(__dirname, '..', 'data', 'recaps');
 const recapData = () => {
   const d = db();
-  return { users: d.users, messages: d.messages, dms: d.dms, gmsgs: d.gmsgs, calllog: d.calllog, friendships: d.friendships, servers: d.servers, wordle: d.wordle, contexto: d.contexto, puzzle: d.puzzle };
+  return { users: d.users, messages: d.messages, dms: d.dms, gmsgs: d.gmsgs, calllog: d.calllog, friendships: d.friendships, servers: d.servers, posts: d.posts, wordle: d.wordle, contexto: d.contexto, puzzle: d.puzzle };
 };
 // the servers the recap may name are the ones the public explorer shows, and never the official Aduna server
 const recapOptions = () => ({ skipServer: defaultServer()?.id, listed: (s) => s.visibility === 'public' && !s.listingHold && !listing.listingProblem(s, BLOCKED_WORDS) });
