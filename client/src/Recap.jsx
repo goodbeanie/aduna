@@ -181,7 +181,7 @@ function Scene({ s, ms, last, numRef, year }) {
   const m = s.main;
   const unit = s.unit && <span className="rc-unit">{s.unit}</span>;
   return (
-    <div className={'rc-scene' + (last ? ' last' : '') + (m.people ? ' crowd' : '')} data-anchor={s.anchor} style={{ '--sm': ms + 'ms' }}>
+    <div className={'rc-scene' + (last ? ' last' : '') + (m.people ? ' crowd' : '') + (m.list ? ' listed' : '')} data-anchor={s.anchor} style={{ '--sm': ms + 'ms' }}>
       <div className="rc-main">
         {m.people ? (
           <>
@@ -441,6 +441,7 @@ export function Player({ scenes, year, kind, look, songs, name, received = false
       <div className="rc-frame">
         <div ref={stage} className={'rc-stage' + (status === 'idle' ? ' idle' : '') + (playing ? '' : ' halted')} style={stageStyle} role="group" aria-label={kind === 'mine' ? `Your ${year} on Aduna` : `Aduna in ${year}`}>
           <canvas ref={cv} className="rc-canvas" aria-hidden="true" />
+          <div className="rc-orbs" aria-hidden="true"><i /><i /><i /></div>
           <Scene key={scene + ':' + run} s={scenes[scene]} ms={tl[scene].to - tl[scene].from} last={scene === scenes.length - 1} numRef={num} year={year} />
           {status === 'idle' && <button type="button" className="rc-bigplay" onClick={() => start(false)}><Icon name="play" size={18} /> {hasSong ? 'Play with sound' : 'Play'}</button>}
           {status === 'ended' && (
