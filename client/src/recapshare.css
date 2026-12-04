@@ -15,6 +15,10 @@
 .rs-panel { display: grid; gap: 12px; width: min(100%, 440px); max-height: 100%; overflow: auto; padding: 14px; box-sizing: border-box; border-radius: 18px; border: 1px solid var(--line); background: var(--bg2, #1c1c24); color: var(--text, inherit); }
 .rs-exit { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
 .rs-panel .rc-frame { width: min(100%, calc(min(60vh, 680px) * 9 / 16)); }
+.rs-invite { display: grid; gap: 10px; padding: 18px 8px 8px; text-align: center; }
+.rs-invite h2 { margin: 0; color: var(--head, inherit); text-wrap: balance; }
+.rs-invite p { margin: 0 0 8px; color: var(--muted); }
+.rs-invite .btn { justify-content: center; display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 600px) {
   .rs-back { padding: 0; }
   .rs-panel { width: 100%; height: 100%; border-radius: 0; border: 0; align-content: start; padding-top: calc(14px + env(safe-area-inset-top, 0px)); }

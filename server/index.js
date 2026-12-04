@@ -6369,6 +6369,47 @@ app.post('/api/admin/recap/test', auth, adminOnly, needCreator, (req, res) => { 
   res.json({ year, global: built.global, mine: built.users[as.id] || null, user: as.id === req.user.id ? undefined : publicUser(as) });
 });
 
+// The recap popup. A test one is built from live data when its time comes, for that person only, and the recap itself is not saved.
+app.get('/api/recap/popup', auth, (req, res) => {
+  const u = db().users[req.user.id];
+  const ready = recap.latestYear(RECAP_DIR, now());
+  const due = recap.popupFor(u, ready, (y) => recap.read(RECAP_DIR, y, u.id) !== null, now());
+  if (!due) return res.json({ popup: null });
+  if (!due.test) return res.json({ popup: { ...due, global: recap.read(RECAP_DIR, due.year), mine: recap.read(RECAP_DIR, due.year, u.id) } });
+  const built = recap.buildAll(recapData(), due.year, Math.random, recapOptions());
+  res.json({ popup: { ...due, global: built.global, mine: built.users[u.id] || null } });
+});
+app.post('/api/recap/popup/seen', auth, (req, res) => {
+  if (recap.popupSeen(db().users[req.user.id], req.body || {}, now())) store.save();
+  res.json({ ok: true });
+});
+const recapTests = () => Object.values(db().users)
+  .filter((u) => u.recapTest && !u.deleted)
+  .sort((a, b) => b.recapTest.at - a.recapTest.at)
+  .map((u) => ({ user: publicUser(u), year: u.recapTest.year, at: u.recapTest.at, seenAt: u.recapTest.seenAt }));
+app.get('/api/admin/recap/popup-tests', auth, adminOnly, needCreator, (_req, res) => res.json({ tests: recapTests() }));
+app.post('/api/admin/recap/popup-tests', auth, adminOnly, needCreator, (req, res) => {
+  const t = now(), thisYear = new Date(t).getUTCFullYear(), { userIds, year, at } = req.body || {};
+  if (!Number.isInteger(year) || year < 2024 || year > thisYear) return res.status(400).json({ error: 'Pick a year from 2024 to this one' });
+  const ids = Array.isArray(userIds) ? [...new Set(userIds)] : [];
+  if (!ids.length || ids.length > recap.TEST_MAX_PEOPLE) return res.status(400).json({ error: `Pick 1 to ${recap.TEST_MAX_PEOPLE} people` });
+  const people = ids.map((id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(db().users, id) ? db().users[id] : null));
+  if (people.some((u) => !u || u.deleted || u.bot)) return res.status(404).json({ error: 'No such account' });
+  if (at !== undefined && at !== null && !(Number.isFinite(at) && at <= t + recap.TEST_MAX_AHEAD_MS)) return res.status(400).json({ error: 'Pick a time within a year from now' });
+  const when = Number.isFinite(at) && at > t ? Math.floor(at) : t;
+  for (const u of people) recap.setTest(u, year, when, req.user.id);
+  store.save();
+  adminLogAdd(req.user, 'recap popup test', ids.join(','), `${year} for ${people.map((u) => u.username).join(', ')}`);
+  res.json({ tests: recapTests() });
+});
+app.delete('/api/admin/recap/popup-tests/:id', auth, adminOnly, needCreator, (req, res) => {
+  const u = Object.prototype.hasOwnProperty.call(db().users, req.params.id) ? db().users[req.params.id] : null;
+  if (!u || !u.recapTest) return res.status(404).json({ error: 'Nothing lined up for that account' });
+  delete u.recapTest;
+  store.save();
+  res.json({ tests: recapTests() });
+});
+
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // JSON errors instead of Express's default HTML page (oversized uploads, malformed JSON, ...)

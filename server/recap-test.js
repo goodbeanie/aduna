@@ -248,6 +248,24 @@ const world = () => ({
   step('viewer stats: posts viewed, liked, commented on and shared, and scrolls');
 }
 {
+  const jan = Date.UTC(Y + 1, 0, 10), dec = at(12, 3);
+  const u = {}, has = () => true;
+  assert.strictEqual(R.popupFor(u, null, has, dec), null);
+  R.setTest(u, Y, dec + 60_000, 'creator');
+  assert.strictEqual(R.popupFor(u, null, has, dec), null, 'not before its time');
+  assert.deepStrictEqual(R.popupFor(u, null, has, dec + 60_000), { year: Y, test: true, at: dec + 60_000 });
+  assert.strictEqual(R.popupSeen(u, { year: Y, test: true, at: 1 }, dec), false, 'closing an older test leaves the new one');
+  assert.strictEqual(R.popupSeen(u, { year: Y, test: true, at: dec + 60_000 }, dec + 61_000), true);
+  assert.strictEqual(R.popupFor(u, null, has, dec + 62_000), null, 'shown once');
+  assert.deepStrictEqual(R.popupFor(u, Y, has, jan), { year: Y, test: false, at: null }, 'a test does not use up the real one');
+  assert.strictEqual(R.popupFor(u, Y, () => false, jan), null, 'nothing of their own, no popup');
+  assert.strictEqual(R.popupFor(u, Y, has, Date.UTC(Y + 1, 3, 1)), null, 'only January to March');
+  assert.strictEqual(R.popupSeen(u, { year: Y + 1, test: false }, jan), false, 'a year that has not ended cannot be marked');
+  assert.strictEqual(R.popupSeen(u, { year: Y, test: false }, jan), true);
+  assert.strictEqual(R.popupFor(u, Y, has, jan), null);
+  step('popup: a test at its time and the real one in January, each once');
+}
+{
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recap-'));
   try {
     assert.strictEqual(R.latestYear(dir, at(1, 5)), null);
