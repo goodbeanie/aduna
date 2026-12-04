@@ -26,6 +26,7 @@ const STYLE_ID = 'aduna-panels-style';
 const WIDE = '(min-width: 1051px)';
 const PHONE = '(max-width: 720px)';
 const EITHER = `${WIDE}, ${PHONE}`;
+const onPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;
 
 export const SLOTS = ['top', 'left', 'right', 'bottom'];
 export const SLOT_NAME = { top: 'Top', left: 'Left', right: 'Right', bottom: 'Bottom', dock: 'Under side list', off: 'Hidden' };
@@ -34,13 +35,15 @@ const LISTS = [...SLOTS, ...FLAT];
 
 // `home` is where a section sits in the standard layout and where it goes when a saved layout does not mention it
 // (so a section added in a later version appears without anyone resetting their layout).
+// `phoneHome` is where it starts on a phone when nobody has saved a layout: Shortcuts is the phone's bottom bar (it replaced the old tab bar).
 // `where` is every place the section is drawn for. All of them go in all four slots: a column on the left or right, a slim bar on the top or bottom (panels.css).
 export const SECTIONS = [
   { id: 'rail', name: 'Server bar', hint: 'Your servers, direct messages and search', home: 'top', where: SLOTS },
   { id: 'side', name: 'Side list', hint: 'Channels, or your conversations', home: 'left', where: SLOTS },
   { id: 'members', name: 'Member list', hint: 'Who is in this server', home: 'right', where: SLOTS },
   { id: 'profile', name: 'Profile and voice', hint: 'Your status, mute, deafen and settings', home: 'dock', where: [...SLOTS, 'dock'] },
-  { id: 'quick', name: 'Shortcuts', hint: 'Jump to, Friends, Explorer, Shop and Settings', home: 'off', where: SLOTS },
+  { id: 'quick', name: 'Shortcuts', hint: 'Servers, Direct messages, Posts, Search, You, Friends, Explorer, Shop and Settings. On a phone it is the bottom bar', home: 'off', phoneHome: 'bottom', where: SLOTS },
+
   { id: 'unread', name: 'Unread', hint: 'Every channel, group and message with something new', home: 'off', where: SLOTS },
 ];
 export const sectionName = (id) => SECTIONS.find((s) => s.id === id)?.name || id;
@@ -64,11 +67,13 @@ export const evenFr = (n) => fitFr(null, n);
 
 const emptyLayout = () => ({ top: [], left: [], right: [], bottom: [], dock: [], off: [] });
 
-export function defaultPanels() {
+// The layout a device starts with: the standard one, except that a phone also has the Shortcuts bar at the bottom.
+export function defaultPanels(phone = onPhone()) {
   const l = emptyLayout();
   for (const s of SECTIONS) {
-    if (SLOTS.includes(s.home)) l[s.home].push(mkGroup([s.id]));
-    else l[s.home].push(s.id);
+    const home = phone && s.phoneHome ? s.phoneHome : s.home;
+    if (SLOTS.includes(home)) l[home].push(mkGroup([s.id]));
+    else l[home].push(s.id);
   }
   return l;
 }
@@ -112,8 +117,10 @@ export function normalizePanels(raw) {
 
 export const slotOf = (l, id) => SLOTS.find((k) => l[k].some((g) => g.ids.includes(id))) || FLAT.find((k) => l[k].includes(id)) || 'off';
 
-const DEFAULT = defaultPanels();
-export const isDefaultPanels = (l) => JSON.stringify(l) === JSON.stringify(DEFAULT);
+// STANDARD is the layout the plain stylesheets draw (no rules needed); the default is what a device starts with, which on a phone has the Shortcuts bar too.
+const STANDARD = defaultPanels(false);
+export const isStandardPanels = (l) => JSON.stringify(l) === JSON.stringify(STANDARD);
+export const isDefaultPanels = (l) => JSON.stringify(l) === JSON.stringify(defaultPanels());
 
 // The layout with one section taken out of wherever it is (a group left with nothing goes too). Positions given to placePanel count from this.
 export function without(l, id) {
@@ -177,7 +184,7 @@ export function evenPanel(l, slot, gi) {
 }
 
 export const PRESETS = [
-  ['Standard', defaultPanels()],
+  ['Standard', defaultPanels(false)],
   ['Server bar on the left', normalizePanels({ left: ['rail', 'side'], right: ['members'] })],
   ['Mirrored', normalizePanels({ top: ['rail'], left: ['members'], right: ['side'] })],
   ['Everything on the right', normalizePanels({ right: ['side', 'members', 'rail'] })],
@@ -227,7 +234,7 @@ export function panelCss(layout, phone = false) {
   const mid = line.length - 1; // rows the page spans
   const lineAt = (v) => Math.max(0, line.findIndex((x) => Math.abs(x - v) < 0.0005));
   const cols = [...left.map(() => 'auto'), 'minmax(0, 1fr)', ...right.map(() => 'auto')];
-  const rows = [...top.map(() => 'auto'), ...(mid === 1 ? ['minmax(0, 1fr)'] : line.slice(1).map((v, i) => `minmax(0, ${r3((v - line[i]) * 1000)}fr)`)), ...bottom.map(() => 'auto'), ...(phone ? ['auto'] : [])]; // a phone has one more row at the foot: the tab bar under the list
+  const rows = [...top.map(() => 'auto'), ...(mid === 1 ? ['minmax(0, 1fr)'] : line.slice(1).map((v, i) => `minmax(0, ${r3((v - line[i]) * 1000)}fr)`)), ...bottom.map(() => 'auto')]; 
   const cc = left.length + 1, cr = top.length + 1, endMid = cr + mid, across = `1 / ${cols.length + 1}`, down = `${cr} / ${endMid}`;
   const rules = [
     `html[data-pan] .app { display: grid; grid-template-columns: ${cols.join(' ')}; grid-template-rows: ${rows.join(' ')}; }`,
@@ -258,10 +265,9 @@ export function panelCss(layout, phone = false) {
   left.forEach((g, i) => column(g, i + 1));
   right.forEach((g, i) => column(g, cc + 1 + i));
   if (phone) {
-    // the side list shares the middle cell with the page: one of the two shows at a time (the list while the chat is closed). The tab bar keeps the last row.
+    // the side list shares the middle cell with the page: one of the two shows at a time (the list while the chat is closed). The Shortcuts bar (if placed at the bottom) shows on the list screens only (panels.css).
     rules.push(`${at('side')} { grid-row: ${down}; grid-column: ${cc}; }`);
     rules.push('html[data-pan] .body.list-open .main-cell { display: none; }');
-    rules.push(`html[data-pan] .tabbar { grid-row: ${endMid + bottom.length}; grid-column: ${across}; }`);
   }
   for (const id of l.off) if (!(phone && id === 'side')) rules.push(`${at(id)} { display: none !important; }`); // a phone's list screen can't be hidden: nothing else would be left to open
   return rules.join('\n');
@@ -271,7 +277,7 @@ export function panelCss(layout, phone = false) {
 export function applyPanels(l) {
   const el = document.documentElement;
   for (const s of SECTIONS) el.setAttribute(`data-pan-${s.id}`, slotOf(l, s.id));
-  if (isDefaultPanels(l)) {
+  if (isStandardPanels(l)) {
     el.removeAttribute('data-pan');
     clearSheet('layout');
     clearSheet('layoutPhone');
@@ -313,17 +319,21 @@ export const ITEMS = {
     { id: 'emoji', name: 'Custom emoji', on: true },
     { id: 'settings', name: 'Settings', on: true },
   ],
+  // `on` is whether it shows when nobody has chosen, `phoneOn` the same on a phone (the Shortcuts bar there is the bottom bar: Servers, DMs, Posts, Search, You)
   quick: [
+    { id: 'servers', name: 'Servers', on: false, phoneOn: true, icon: 'users' },
+    { id: 'dms', name: 'Direct messages', on: false, phoneOn: true, icon: 'message' },
+    { id: 'posts', name: 'Posts', on: false, phoneOn: true, icon: 'camera' },
     { id: 'search', name: 'Jump to…', on: true, icon: 'search' },
-    { id: 'friends', name: 'Friends', on: true, icon: 'users' },
-    { id: 'explorer', name: 'Explorer', on: true, icon: 'globe' },
-    { id: 'shop', name: 'Shop', on: true, icon: 'bag' },
-    { id: 'settings', name: 'Settings', on: true, icon: 'gear' },
+    { id: 'you', name: 'You', on: false, phoneOn: true, icon: 'user' },
+    { id: 'friends', name: 'Friends', on: true, phoneOn: false, icon: 'users' },
+    { id: 'explorer', name: 'Explorer', on: true, phoneOn: false, icon: 'globe' },
+    { id: 'shop', name: 'Shop', on: true, phoneOn: false, icon: 'bag' },
     { id: 'quests', name: 'Quests', on: false, icon: 'flag' },
-    { id: 'dms', name: 'Direct messages', on: false, icon: 'message' },
     { id: 'emoji', name: 'Custom emoji', on: false, icon: 'smile' },
     { id: 'profile', name: 'Your profile', on: false, icon: 'user' },
     { id: 'addserver', name: 'Create or join a server', on: false, icon: 'plus' },
+    { id: 'settings', name: 'Settings', on: true, phoneOn: false, icon: 'gear' },
   ],
   unread: [
     { id: 'channels', name: 'Channels', on: true },
@@ -332,13 +342,15 @@ export const ITEMS = {
   ],
 };
 const ALIGN = ['start', 'center', 'end'];
+// whether a thing shows when nobody has chosen, on this screen (a phone can start with different ones, see ITEMS.quick)
+const defaultOn = (it) => (onPhone() && typeof it.phoneOn === 'boolean' ? it.phoneOn : it.on);
 export const SCHEMES = ['light', 'dark']; // a section can be light or dark whatever the app's theme is; no value = it follows the theme
 const JUSTIFY = { start: 'safe flex-start', center: 'safe center', end: 'safe flex-end' };
 
 // Shortcuts only (QuickPanel.jsx): the spacing between its buttons in px, whether they show their text and their icon (never both off),
 // and the order they come in. QUICK_ORDER is the order the buttons are drawn in, so it is also the order when nobody has chosen.
 //   quick: { gap: 0..40, text: false, icons: false, order: [item ids] }
-export const QUICK_ORDER = ['search', 'dms', 'friends', 'explorer', 'shop', 'quests', 'emoji', 'profile', 'addserver', 'settings'];
+export const QUICK_ORDER = ['servers', 'dms', 'posts', 'search', 'you', 'friends', 'explorer', 'shop', 'quests', 'emoji', 'profile', 'addserver', 'settings'];
 export const QUICK_GAP = 4; // the spacing in panels.css
 export const QUICK_GAP_MAX = 40;
 const fullOrder = (list) => {
@@ -359,7 +371,7 @@ export function normalizeOpts(raw) {
     if (ALIGN.includes(o.align)) clean.align = o.align;
     if (SCHEMES.includes(o.scheme)) clean.scheme = o.scheme;
     const items = {};
-    for (const it of ITEMS[id]) if (typeof o.items?.[it.id] === 'boolean' && o.items[it.id] !== it.on) items[it.id] = o.items[it.id];
+    for (const it of ITEMS[id]) if (typeof o.items?.[it.id] === 'boolean' && o.items[it.id] !== defaultOn(it)) items[it.id] = o.items[it.id];
     if (Object.keys(items).length) clean.items = items;
     if (id === 'quick') {
       if (Number.isFinite(o.gap)) clean.gap = clamp(Math.round(o.gap), 0, QUICK_GAP_MAX);
@@ -373,7 +385,7 @@ export function normalizeOpts(raw) {
   return out;
 }
 
-export const itemOn = (opts, id, item) => (typeof opts[id]?.items?.[item.id] === 'boolean' ? opts[id].items[item.id] : item.on);
+export const itemOn = (opts, id, item) => (typeof opts[id]?.items?.[item.id] === 'boolean' ? opts[id].items[item.id] : defaultOn(item));
 
 // ----- a Settings button is always on screen -----
 // Settings is also where the layout is changed, so a layout with no Settings button would lock the person out of undoing it.
@@ -408,9 +420,15 @@ export function ensureSettings(l, opts) {
 export const canAlign = (id, slot) => ((slot === 'top' || slot === 'bottom') && ['rail', 'profile', 'quick', 'unread', 'members'].includes(id)) || ((slot === 'left' || slot === 'right') && ['rail', 'quick', 'unread'].includes(id));
 
 export function optsCss(opts) {
-  const rules = [];
+  const rules = [], wideRules = [], phoneRules = [];
+  const hide = (id, it) => `html [data-panel="${id}"] [data-item="${it.id}"] { display: none !important; }`;
   for (const [id, list] of Object.entries(ITEMS)) {
-    for (const it of list) if (!itemOn(opts, id, it)) rules.push(`html [data-panel="${id}"] [data-item="${it.id}"] { display: none !important; }`);
+    for (const it of list) {
+      const chosen = opts[id]?.items?.[it.id];
+      if (typeof chosen === 'boolean') { if (!chosen) rules.push(hide(id, it)); continue; } // someone chose: it holds on every screen
+      if (!it.on) wideRules.push(hide(id, it)); // nobody chose: the starting point, which can differ on a phone
+      if (!(typeof it.phoneOn === 'boolean' ? it.phoneOn : it.on)) phoneRules.push(hide(id, it));
+    }
   }
   for (const [id, o] of Object.entries(opts)) {
     if (!o.align) continue;
@@ -435,6 +453,9 @@ export function optsCss(opts) {
     if (q.icons === false) rules.push(`${sc} .quick-btn > svg { display: none !important; }`);
     if (q.order) q.order.forEach((sid, i) => rules.push(`${sc} [data-item="${sid}"] { order: ${i}; }`));
   }
+  // one rule in the end (the fallback sheet takes only one): the starting points for each screen sit inside it as nested media rules
+  if (wideRules.length) rules.push(`@media ${WIDE} {\n${wideRules.join('\n')}\n}`);
+  if (phoneRules.length) rules.push(`@media ${PHONE} {\n${phoneRules.join('\n')}\n}`);
   return rules.length ? `@media ${EITHER} {\n${rules.join('\n')}\n}` : '';
 }
 
@@ -481,8 +502,13 @@ function clearSheet(key) {
   document.getElementById(STYLE_ID + '-' + key)?.remove();
 }
 
+let userSaved = false; // a layout is stored on this device; without one the device's own default is used (a phone's has the Shortcuts bar at the bottom)
 function read() {
-  try { return normalizePanels(JSON.parse(localStorage.getItem(KEY))); } catch { return defaultPanels(); }
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY));
+    userSaved = raw !== null && raw !== undefined;
+    return userSaved ? normalizePanels(raw) : defaultPanels();
+  } catch { userSaved = false; return defaultPanels(); }
 }
 function readOpts() {
   try { return normalizeOpts(JSON.parse(localStorage.getItem(OPTS_KEY))); } catch { return {}; }
@@ -501,7 +527,7 @@ const refreshScheme = () => {
   if (css) writeSheet('scheme', css); else clearSheet('scheme');
 };
 const refresh = () => {
-  current = allowed ? saved : defaultPanels();
+  current = allowed ? (userSaved ? saved : defaultPanels()) : defaultPanels(); // no stored layout: this screen's default, so a phone gets its Shortcuts bar
   currentOpts = allowed ? savedOpts : {};
   applyPanels(current);
   const css = optsCss(currentOpts);
@@ -540,12 +566,34 @@ function keepSettings() {
   savedOpts = f.opts;
 }
 
+// The phone's bottom bar used to be a tab bar of its own; it is the Shortcuts section now. A layout saved on a phone before that has Shortcuts hidden,
+// so it goes to the bottom once (after that the person's own choice stands, including hiding it).
+const PHONE_BAR_KEY = 'aduna-panels-phone-bar';
+function movePhoneBar() {
+  try {
+    if (!onPhone() || localStorage.getItem(PHONE_BAR_KEY)) return;
+    localStorage.setItem(PHONE_BAR_KEY, '1');
+    if (userSaved && slotOf(saved, 'quick') === 'off') storeLayout(placePanel(saved, 'quick', 'bottom'));
+  } catch { /* storage blocked: nothing to move */ }
+}
+
+function storeLayout(next) {
+  saved = normalizePanels(next);
+  keepSettings();
+  try {
+    if (isDefaultPanels(saved)) { localStorage.removeItem(KEY); userSaved = false; } // back to this screen's default
+    else { localStorage.setItem(KEY, JSON.stringify(saved)); userSaved = true; }
+  } catch { userSaved = true; /* storage blocked: applies until reload */ }
+}
+
 export function initPanels() {
   saved = read();
   savedOpts = readOpts();
   keepSettings();
+  movePhoneBar();
   refresh();
   initPanelFx();
+  phoneWatch(() => refresh()); // a phone-sized window has its own starting layout
   if (typeof window !== 'undefined') {
     // a new theme (or a server's theme) rewrites the variables on <html>: the sections that are light or dark on their own are made again from it
     new MutationObserver(() => { if (Object.keys(currentOpts).some((k) => currentOpts[k].scheme)) refreshScheme(); })
@@ -560,12 +608,7 @@ export function initPanels() {
 
 export function setPanels(next) {
   if (!allowed) return;
-  saved = normalizePanels(next);
-  keepSettings();
-  try {
-    if (isDefaultPanels(saved)) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify(saved));
-  } catch { /* storage blocked: applies until reload */ }
+  storeLayout(next);
   refresh();
 }
 

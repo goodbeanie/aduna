@@ -16,7 +16,7 @@
 * { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
 body { font-size: 14px; line-height: 1.55; letter-spacing: 0; }
 .side-head, .chat-head h3, .modal-head h2, .settings-h, .credit-h { font-weight: 600; letter-spacing: -.005em; }
-.chan, .settings-tab, .menu button, .btn, .name, .me-name, .tabs button, .tabbar button, .cp-label { font-weight: 500; }
+.chan, .settings-tab, .menu button, .btn, .name, .me-name, .tabs button, .quick-btn, .cp-label { font-weight: 500; }
 
 /* sand links and mentions in the two Zen themes (important, because themes.js sets --link on the page itself) */
 html[data-theme=zen] { --link: #e8c593 !important; }
