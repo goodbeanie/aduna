@@ -230,9 +230,11 @@ const EVERYONE = /(?<![\w<@])@everyone(?![\w])/;
 const MAX_MENTIONS = 50;
 function parseMentions(content, server, authorId, channel) {
   const found = new Set();
-  for (const m of content.matchAll(MENTION_TOKEN)) {
-    if (server.members.includes(m[1])) found.add(m[1]);
-    if (found.size >= MAX_MENTIONS) break;
+  if (chanPerms.allows(server, channel, authorId, 'mentionMembers')) { // without Mention members the <@id> tokens stay plain text and ping nobody
+    for (const m of content.matchAll(MENTION_TOKEN)) {
+      if (server.members.includes(m[1])) found.add(m[1]);
+      if (found.size >= MAX_MENTIONS) break;
+    }
   }
   return { mentions: [...found], everyone: chanPerms.allows(server, channel, authorId, 'mentionEveryone') && EVERYONE.test(content) };
 }
@@ -2078,11 +2080,16 @@ function fileLimiter(req, res, next) {
   fileHits.set(req.user.id, arr);
   next();
 }
-// scope string a user may upload to / read from, or null
-function fileScope(uid, kind, target) {
+// A voice message is an audio attachment named by the recorder (client/src/files.js): 'voice-message-<seconds>s.<ext>'.
+const VOICE_NAME = /^voice-message-\d{1,4}s\.(webm|ogg|m4a)$/;
+const isVoiceAtt = (name, type) => VOICE_NAME.test(String(name || '')) && /^audio\//.test(String(type || ''));
+// scope string a user may upload to / read from, or null. `voice` = the upload is a recorded voice message (needs Send voice messages, not Attach files)
+function fileScope(uid, kind, target, voice = false) {
   if (kind === 'channel') {
-    const f = channelFor(target, uid, 'attachFiles');
-    return f && chanPerms.allows(f.server, f.channel, uid, 'sendMessages') ? 'channel:' + f.channel.id : null;
+    const f = channelFor(target, uid);
+    if (!f) return null;
+    const mine = chanPerms.channelPerms(f.server, f.channel, uid);
+    return mine.has('sendMessages') && (voice ? mine.has('sendVoiceMessages') : mine.has('attachFiles')) ? 'channel:' + f.channel.id : null;
   }
   if (kind === 'dm') return db().users[target] && target !== uid && canDm(uid, target) ? 'dm:' + convoKey(uid, target) : null;
   if (kind === 'group') { const g = groups.memberOf(target, uid); return g ? 'group:' + g.id : null; }
@@ -2098,7 +2105,10 @@ function canReadScope(uid, scope) {
 app.post('/api/files', auth, safetyHeader, fileLimiter, express.raw({ type: '*/*', limit: MAX_FILE + FILE_SLACK }), ah(async (req, res) => {
   const buf = req.body;
   if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'Choose a file to send' });
-  const scope = fileScope(req.user.id, req.query.kind, String(req.query.target || ''));
+  const upMime = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(String(req.query.mime || '')) ? String(req.query.mime).toLowerCase() : '';
+  const upName = String(req.query.name || '').slice(-120);
+  const voiceUp = req.query.kind === 'channel' && isVoiceAtt(upName, upMime) && buf.length <= 10 * 1024 * 1024;
+  const scope = fileScope(req.user.id, req.query.kind, String(req.query.target || ''), voiceUp);
   if (!scope) return res.status(403).json({ error: 'You cannot send files here' });
   if (req.query.kind !== 'dm' && buf.length > MAX_FILE) return res.status(413).json({ error: 'File is too large (max 20 MB)' });
   // A channel file is not encrypted, so it is looked at here (before anything is made room for). DM and group files are ciphertext:
@@ -2107,6 +2117,8 @@ app.post('/api/files', auth, safetyHeader, fileLimiter, express.raw({ type: '*/*
   if (req.query.kind === 'channel') {
     real = mediacheck.sniff(buf);
     await mediacheck.guardChat(buf);
+    // a recorded voice message must really be audio: a zip or a PDF with a voice message's name is refused
+    if (voiceUp && real.kind !== 'audio' && real.kind !== 'video' && real.kind !== 'unknown') return res.status(403).json({ error: 'You cannot send files here' });
   }
   // Plus has the plan's 10 GB; a person may also set a smaller upload limit of their own (optional, nothing asks them).
   if (storagePlan.isSubscriber(req.user, now())) {
@@ -6684,12 +6696,20 @@ io.on('connection', (socket) => {
     if (kind === 'voice' || kind === 'rules' || kind === 'todo' || kind === 'goals') return reply({ error: 'You cannot send messages in this channel' });
     const mine = chanPerms.channelPerms(f.server, f.channel, uid);
     if (!mine.has('sendMessages')) return reply({ error: kind === 'announcements' ? 'You do not have permission to post announcements' : 'You do not have permission to post in this channel' });
-    if (!mine.has('attachFiles') && [].concat(p.attachments || []).some((a) => !a?.gif)) return reply({ error: 'You do not have permission to attach files here' });
+    const outAtts = [].concat(p.attachments || []);
+    if (!mine.has('sendGifs') && outAtts.some((a) => a?.gif)) return reply({ error: 'You do not have permission to send GIFs here' });
+    if (!mine.has('attachFiles') && !mine.has('sendVoiceMessages') && outAtts.some((a) => !a?.gif)) return reply({ error: 'You do not have permission to attach files here' });
+    if (!mine.has('sendStickers') && stickersLib.idOf(content)) return reply({ error: 'You do not have permission to send stickers here' });
+    if (!mine.has('createPolls') && ((p.poll !== undefined && p.poll !== null) || (p.wheel !== undefined && p.wheel !== null))) return reply({ error: 'You do not have permission to create polls here' });
     const held = automodGate(f.server, f.channel, uid, content, attachmentNames(p?.attachments));
     if (held) return reply({ error: held });
     let atts;
     try { atts = await buildAttachments(p.attachments, uid, 'channel:' + f.channel.id); } catch (e) { console.error(e); return reply({ error: 'Cannot send' }); }
     if (atts === null) return reply({ error: 'Bad attachment' });
+    // files need Attach files; a recorded voice message needs Send voice messages instead (checked on the settled type, not only the name)
+    if (atts.some((a) => !a.gif && !(isVoiceAtt(a.name, a.type) ? mine.has('sendVoiceMessages') : mine.has('attachFiles')))) {
+      return reply({ error: atts.some((a) => isVoiceAtt(a.name, a.type)) && !mine.has('sendVoiceMessages') ? 'You do not have permission to send voice messages here' : 'You do not have permission to attach files here' });
+    }
     let poll; // optional poll on this message (text and announcement channels), see polls.js
     if (p.poll !== undefined && p.poll !== null) {
       if (kind !== 'text' && kind !== 'announcements') return reply({ error: 'Polls can only be posted in text and announcement channels' });

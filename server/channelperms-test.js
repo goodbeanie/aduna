@@ -28,6 +28,18 @@ const news = { id: '4', type: 'announcements' };
 assert.ok(!P.allows(s, news, 'pleb', 'sendMessages'));
 assert.ok(P.allows(s, { ...news, overwrites: { v: { allow: ['sendMessages'], deny: [] } } }, 'vip', 'sendMessages'));
 
+// the newer permissions are open by default and can be taken away per role
+for (const p of ['attachFiles', 'sendVoiceMessages', 'sendGifs', 'sendStickers', 'createPolls', 'mentionMembers']) assert.ok(P.allows(s, open, 'pleb', p), p + ' is on by default');
+assert.ok(!P.allows(s, { id: '6', overwrites: { everyone: { allow: [], deny: ['mentionMembers'] } } }, 'pleb', 'mentionMembers'));
+assert.ok(P.allows(s, { id: '6', overwrites: { everyone: { allow: [], deny: ['mentionMembers'] } } }, 'boss', 'mentionMembers'), 'administrators skip overwrites');
+assert.ok(!P.allows(s, { id: '7', overwrites: { everyone: { allow: [], deny: ['createPolls'] } } }, 'pleb', 'createPolls'));
+// voice messages used to belong to Attach files: denying that still blocks them, unless Send voice messages is set on purpose
+const noFiles = { id: '8', overwrites: { everyone: { allow: [], deny: ['attachFiles'] } } };
+assert.ok(!P.allows(s, noFiles, 'pleb', 'attachFiles') && !P.allows(s, noFiles, 'pleb', 'sendVoiceMessages'));
+assert.ok(P.allows(s, { id: '8', overwrites: { everyone: { allow: ['sendVoiceMessages'], deny: ['attachFiles'] } } }, 'pleb', 'sendVoiceMessages'));
+assert.ok(!P.allows(s, { id: '9', overwrites: { everyone: { allow: [], deny: ['sendVoiceMessages'] } } }, 'pleb', 'sendVoiceMessages') && P.allows(s, { id: '9', overwrites: { everyone: { allow: [], deny: ['sendVoiceMessages'] } } }, 'pleb', 'attachFiles'));
+assert.deepStrictEqual(P.change(s, open, 'v', { deny: ['sendGifs', 'sendStickers'] }, { uid: 'mod', owner: false, belowMe: (id) => id === 'v' }).value, { v: { allow: [], deny: ['sendGifs', 'sendStickers'] } });
+
 const editor = { uid: 'mod', owner: false, belowMe: (id) => id === 'v' };
 const deny = { deny: ['viewChannel'] };
 assert.strictEqual(P.change(s, open, 'a', deny, editor).status, 403);

@@ -51,8 +51,13 @@ export const canManageAny = (server, uid) => ['manageServer', 'manageRoles', 'ki
 export const CHANNEL_PERMS = [
   { id: 'viewChannel', label: 'View channel', desc: 'See the channel and read what is in it.' },
   { id: 'sendMessages', label: 'Send messages', desc: 'Post messages in this channel.', text: true },
-  { id: 'attachFiles', label: 'Attach files', desc: 'Upload files and voice messages.', text: true },
+  { id: 'attachFiles', label: 'Attach files', desc: 'Upload photos, videos and other files.', text: true },
+  { id: 'sendVoiceMessages', label: 'Send voice messages', desc: 'Record and send voice notes.', text: true },
+  { id: 'sendGifs', label: 'Send GIFs', desc: 'Pick and send GIFs from the GIF search.', text: true },
+  { id: 'sendStickers', label: 'Send stickers', desc: 'Send stickers from the packs they own.', text: true },
   { id: 'addReactions', label: 'Add reactions', desc: 'React to messages with emoji.', text: true },
+  { id: 'createPolls', label: 'Create polls and wheels', desc: 'Start polls and spin-the-wheel in this channel.', text: true },
+  { id: 'mentionMembers', label: 'Mention members', desc: 'Ping people with @name. Without it, @name is plain text.', text: true },
   { id: 'mentionEveryone', label: 'Mention @everyone', desc: 'Notify everyone with @everyone.', text: true },
   { id: 'manageMessages', label: 'Manage messages', desc: "Delete and pin other people's messages here.", text: true },
   { id: 'connect', label: 'Connect', desc: 'Join this voice channel.', voice: true },
@@ -64,18 +69,20 @@ export const channelPermsFor = (channel) => {
 export function channelPerms(server, channel, uid) {
   const base = permsOf(server, uid);
   if (isOwner(server, uid) || base.has('administrator')) return new Set(CHANNEL_PERMS.map((p) => p.id));
-  const set = new Set(['viewChannel', 'attachFiles', 'addReactions', 'connect']);
+  const set = new Set(['viewChannel', 'attachFiles', 'sendVoiceMessages', 'sendGifs', 'sendStickers', 'addReactions', 'createPolls', 'mentionMembers', 'connect']);
   if (channel.type !== 'announcements' || base.has('postAnnouncements')) set.add('sendMessages');
   for (const p of ['mentionEveryone', 'manageMessages']) if (base.has(p)) set.add(p);
   const ow = channel.overwrites;
+  const said = new Set();
   if (ow) {
     const apply = (list) => {
-      for (const o of list) for (const p of o.deny) set.delete(p);
-      for (const o of list) for (const p of o.allow) set.add(p);
+      for (const o of list) for (const p of o.deny) { set.delete(p); said.add(p); }
+      for (const o of list) for (const p of o.allow) { set.add(p); said.add(p); }
     };
     if (ow.everyone) apply([ow.everyone]);
     apply(heldRoles(server, uid).map((r) => ow[r.id]).filter(Boolean));
   }
+  if (!said.has('sendVoiceMessages') && !set.has('attachFiles')) set.delete('sendVoiceMessages'); // voice messages used to be part of Attach files
   return set.has('viewChannel') ? set : new Set();
 }
 

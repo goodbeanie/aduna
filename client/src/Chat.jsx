@@ -539,6 +539,7 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
     const picked = [...list];
     if (!picked.length) return;
     if (!files?.scope) return setErr('You can only send files to friends');
+    if (files.attach === false) return setErr('You do not have permission to attach files here');
     const room = MAX_ATTACH - pendingRef.current.length;
     if (picked.length > room) setErr(`You can attach up to ${MAX_ATTACH} files per message`);
     else setErr('');
@@ -562,7 +563,7 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
   // voice messages: record, upload (encrypted for a DM), then send as an attachment
   const [recording, setRecording] = useState(false);
   const voiceUp = useRef(null); // { file, att }: an uploaded voice message whose send failed, so Retry does not upload it twice
-  const canRecordVoice = !!files?.scope && voiceSupported();
+  const canRecordVoice = !!files?.scope && files.voice !== false && voiceSupported();
   async function sendVoice(file, onProgress) {
     if (!voiceUp.current || voiceUp.current.file !== file) voiceUp.current = { file, att: await uploadFile(file, files.scope, onProgress) };
     await onSend('', replyTo?.id || null, [voiceUp.current.att]);
@@ -769,8 +770,8 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
             <button className="icon-btn" title="Attach" aria-label="Attach" aria-haspopup="menu" aria-expanded={pop === 'attach' || pop === 'games'} disabled={!files?.scope && !onPoll && !onWheel && !wordle} onClick={() => setPop(pop === 'attach' ? null : 'attach')}><Icon name="plus" size={20} /></button>
             {pop === 'attach' && (
               <div className="pop attach-pop" role="menu">
-                <button role="menuitem" disabled={!files?.scope} onClick={() => { setPop(null); camInput.current?.click(); }}><Icon name="camera" size={18} />Camera</button>
-                <button role="menuitem" disabled={!files?.scope} title={`Max 20 MB each (bigger videos can be compressed); removed after ${FILE_DAYS} days (${LARGE_FILE_DAYS} if over 10 MB)`} onClick={() => { setPop(null); fileInput.current?.click(); }}><Icon name="file" size={18} />Files</button>
+                <button role="menuitem" disabled={!files?.scope || files.attach === false} onClick={() => { setPop(null); camInput.current?.click(); }}><Icon name="camera" size={18} />Camera</button>
+                <button role="menuitem" disabled={!files?.scope || files.attach === false} title={files?.attach === false ? 'You do not have permission to attach files here' : `Max 20 MB each (bigger videos can be compressed); removed after ${FILE_DAYS} days (${LARGE_FILE_DAYS} if over 10 MB)`} onClick={() => { setPop(null); fileInput.current?.click(); }}><Icon name="file" size={18} />Files</button>
                 {onPoll && <button role="menuitem" onClick={() => { setPop(null); setPollOpen(true); }}><Icon name="poll" size={18} />Poll</button>}
                 {onWheel && <button role="menuitem" onClick={() => { setPop(null); setWheelOpen(true); }}><Icon name="wheel" size={18} />Spin the wheel</button>}
                 {wordle && <button role="menuitem" aria-haspopup="menu" onClick={() => setPop('games')}><Icon name="gamepad" size={18} />Minigames<span className="menu-more" style={{ marginLeft: 'auto', opacity: 0.6 }} aria-hidden="true">›</span></button>}
