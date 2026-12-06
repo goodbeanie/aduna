@@ -61,6 +61,7 @@
 .link-row .link-url { flex: 1; min-width: 0; }
 .link-row .icon-btn { flex: none; }
 .social-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#pe-pron + .social-chips { margin-top: 8px; }
 .soc-chip { background: var(--field); border: 1px solid var(--line); padding: 4px 10px; border-radius: 999px; font-size: 13px; color: var(--muted); }
 .soc-chip:hover { border-color: var(--line2); color: var(--text); }
 .mode-pick { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
