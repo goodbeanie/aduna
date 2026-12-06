@@ -4181,6 +4181,9 @@ app.post('/api/artists/review/items/:id', auth, reviewerOnly, (req, res) => {
 //   DELETE /api/affiliate/videos/:id              take back a video nobody has looked at
 //   GET    /api/affiliate/review                  moderators: the videos waiting
 //   POST   /api/affiliate/review/:uid/:vid { action: 'approve' | 'reject', quality, seconds, note }   approving pays the credits (only a creator can review their own)
+//   POST   /api/affiliate/link-request { slug }   an affiliate asks for a different link name
+//   DELETE /api/affiliate/link-request            take that request back
+//   POST   /api/affiliate/link-review/:uid { action: 'approve' | 'reject', note }   moderators answer a request (only a creator can answer their own)
 const affiliateSends = new security.RateWindow(40, 3600_000);
 const affRec = (uid) => (db().affiliates && db().affiliates[uid]) || null;
 const affRecords = () => Object.values(db().affiliates || {});
@@ -4194,7 +4197,7 @@ app.get('/api/affiliate/me', auth, (req, res) => {
     bands: affiliateLib.BANDS.map(([max, credits]) => ({ upTo: Number.isFinite(max) ? max : null, credits })),
     limits: { ...affiliateLib.LIMITS },
     reviewer,
-    ...(reviewer ? { waiting: affRecords().reduce((n, r) => n + r.videos.filter((v) => v.status === 'pending').length, 0) } : {}),
+    ...(reviewer ? { waiting: affRecords().reduce((n, r) => n + r.videos.filter((v) => v.status === 'pending').length + (r.linkRequest && r.linkRequest.status === 'pending' ? 1 : 0), 0) } : {}),
   });
 });
 app.post('/api/affiliate/videos', auth, (req, res) => {
@@ -4224,7 +4227,10 @@ app.get('/api/affiliate/review', auth, reviewerOnly, (req, res) => {
     }
   }
   videos.sort((a, b) => a.at - b.at);
-  res.json({ videos });
+  const links = affRecords().filter((r) => r.linkRequest && r.linkRequest.status === 'pending' && affiliateLib.isApproved(r))
+    .map((r) => ({ ...personOf(r.userId), slug: r.slug, wants: r.linkRequest.slug, at: r.linkRequest.at, own: r.userId === req.user.id && !isCreator(req.user) }))
+    .sort((a, b) => a.at - b.at);
+  res.json({ videos, links });
 });
 app.post('/api/affiliate/review/:uid/:vid', auth, reviewerOnly, (req, res) => {
   const own = req.params.uid === req.user.id;
@@ -4237,6 +4243,31 @@ app.post('/api/affiliate/review/:uid/:vid', auth, reviewerOnly, (req, res) => {
   store.save();
   if (au && r.credits > 0) emitUserUpdate(au); // their balance changes as soon as it is approved
   res.json({ ok: true, status: r.video.status, credits: r.credits, affiliate: rec.status });
+});
+app.post('/api/affiliate/link-request', auth, (req, res) => {
+  if (req.user.bot) return res.status(403).json({ error: 'Bots cannot join the affiliate program' });
+  if (!affiliateSends.allow(req.user.id)) return res.status(429).json({ error: 'You are sending too fast. Try again later.' });
+  const rec = affRec(req.user.id);
+  const r = affiliateLib.requestLinkChange(rec, req.body, affRecords(), now());
+  if (!r.ok) return res.status(r.status).json({ error: r.error });
+  store.save();
+  res.json({ affiliate: affiliateLib.view(rec) });
+});
+app.delete('/api/affiliate/link-request', auth, (req, res) => {
+  const rec = affRec(req.user.id);
+  const r = affiliateLib.withdrawLinkChange(rec);
+  if (!r.ok) return res.status(r.status).json({ error: r.error });
+  store.save();
+  res.json({ affiliate: affiliateLib.view(rec) });
+});
+app.post('/api/affiliate/link-review/:uid', auth, reviewerOnly, (req, res) => {
+  const own = req.params.uid === req.user.id;
+  if (own && !isCreator(req.user)) return res.status(403).json({ error: 'Someone else has to answer your own request' });
+  const rec = affRec(req.params.uid);
+  const r = affiliateLib.reviewLinkChange(rec, req.user.id, req.body, affRecords(), now(), { allowOwn: own });
+  if (!r.ok) return res.status(r.status).json({ error: r.error });
+  store.save();
+  res.json({ ok: true, status: r.status, slug: rec.slug });
 });
 
 // Test run: the developer's own code (a saved bot's, or a draft sent as `code`) against a made-up event, so they can see what it would

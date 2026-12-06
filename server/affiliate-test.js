@@ -146,6 +146,66 @@ assert.strictEqual(A.review(ada, vid, 'u1', { action: 'maybe' }, T0, { allowOwn:
   step('approving pays by length and quality, the first approval makes an affiliate, and rejecting pays nothing');
 }
 
+// ---- changing the link name ----
+{
+  const approved = (uid, slug, url) => {
+    const rec = send(null, uid, { slug, url, seconds: 120 }, []).rec;
+    A.review(rec, rec.videos[0].id, 'm1', { action: 'approve', quality: 'standard' }, T0);
+    return rec;
+  };
+  const ada = approved('u1', 'ada-cat', yt('aaaaaaaaaaa'));
+  const bob = approved('u2', 'bob', yt('bbbbbbbbbbb'));
+  const all = [ada, bob];
+  const waiting = send(null, 'u3', { slug: 'cara', url: yt('ccccccccccc') }, []).rec;
+
+  assert.strictEqual(A.requestLinkChange(waiting, { slug: 'cara-new' }, [...all, waiting], T0).status, 403, 'only an affiliate can ask');
+  assert.strictEqual(A.requestLinkChange(null, { slug: 'cara-new' }, all, T0).status, 403);
+  for (const bad of ['', 'ab', 'admin', 'no spaces']) assert.strictEqual(A.requestLinkChange(ada, { slug: bad }, all, T0).status, 400, JSON.stringify(bad));
+  assert.strictEqual(A.requestLinkChange(ada, { slug: 'Ada-Cat' }, all, T0).status, 400, 'the name they already have');
+  assert.strictEqual(A.requestLinkChange(ada, { slug: 'BOB' }, all, T0).status, 409, 'a name someone else has');
+  assert.ok(!ada.linkRequest, 'a refused request changes nothing');
+
+  assert.ok(A.requestLinkChange(ada, { slug: 'Cat-Ada' }, all, T0 + DAY).ok);
+  assert.deepStrictEqual([ada.linkRequest.slug, ada.linkRequest.status, ada.slug], ['cat-ada', 'pending', 'ada-cat'], 'the name stays until a reviewer says yes');
+  assert.strictEqual(A.requestLinkChange(ada, { slug: 'another' }, all, T0 + DAY).status, 409, 'one request at a time');
+  assert.deepStrictEqual(A.view(ada).linkRequest, { slug: 'cat-ada', status: 'pending', at: T0 + DAY });
+
+  // the person takes it back
+  assert.ok(A.withdrawLinkChange(ada).ok);
+  assert.strictEqual(A.withdrawLinkChange(ada).status, 404);
+  assert.ok(!('linkRequest' in A.view(ada)));
+  assert.ok(A.requestLinkChange(ada, { slug: 'cat-ada' }, all, T0 + 2 * DAY).ok);
+
+  // a reviewer's answer
+  assert.strictEqual(A.reviewLinkChange(ada, 'u1', { action: 'approve' }, all, T0).status, 403, 'nobody answers their own');
+  assert.strictEqual(A.reviewLinkChange(ada, 'm1', { action: 'reject' }, all, T0).status, 400, 'a rejection needs a reason');
+  assert.strictEqual(A.reviewLinkChange(ada, 'm1', { action: 'maybe' }, all, T0).status, 400);
+  assert.strictEqual(A.reviewLinkChange(bob, 'm1', { action: 'approve' }, all, T0).status, 404, 'nothing was asked');
+  let r = A.reviewLinkChange(ada, 'm1', { action: 'reject', note: 'Too close to another creator.' }, all, T0 + 3 * DAY);
+  assert.ok(r.ok);
+  assert.deepStrictEqual([ada.slug, ada.linkRequest.status], ['ada-cat', 'rejected']);
+  assert.deepStrictEqual(A.view(ada).linkRequest, { slug: 'cat-ada', status: 'rejected', at: T0 + 2 * DAY, reviewNote: 'Too close to another creator.' });
+  assert.strictEqual(A.reviewLinkChange(ada, 'm1', { action: 'approve' }, all, T0).status, 404, 'a request is answered once');
+
+  // they can ask again after a no, and the name is checked again when it is approved
+  assert.ok(A.requestLinkChange(ada, { slug: 'cat-ada' }, all, T0 + 4 * DAY).ok);
+  const thief = approved('u4', 'cat-ada', yt('ddddddddddd'));
+  assert.strictEqual(A.reviewLinkChange(ada, 'm1', { action: 'approve' }, [...all, thief], T0 + 5 * DAY).status, 409, 'taken in the meantime');
+  assert.strictEqual(ada.slug, 'ada-cat');
+  assert.ok(A.reviewLinkChange(ada, 'm1', { action: 'reject', note: 'Taken.' }, [...all, thief], T0 + 5 * DAY).ok);
+
+  assert.ok(A.requestLinkChange(ada, { slug: 'adas-cats' }, all, T0 + 6 * DAY).ok);
+  r = A.reviewLinkChange(ada, 'm1', { action: 'approve' }, all, T0 + 7 * DAY);
+  assert.deepStrictEqual([r.ok, r.slug, ada.slug, ada.slugKey, ada.linkRequest], [true, 'adas-cats', 'adas-cats', 'adas-cats', undefined]);
+  assert.strictEqual(A.bySlug(all, 'ada-cat'), null, 'the old link stops working');
+  assert.strictEqual(A.bySlug(all, 'adas-cats'), ada);
+  assert.ok(A.requestLinkChange(bob, { slug: 'ada-cat' }, all, T0 + 8 * DAY).ok, 'the old name is free for someone else');
+
+  A.revoke(bob);
+  assert.strictEqual(A.reviewLinkChange(bob, 'm1', { action: 'approve' }, all, T0 + 9 * DAY).status, 409, 'not for someone whose access was removed');
+  step('an affiliate can ask for a new link name, a reviewer answers, and the name is checked again at the end');
+}
+
 // ---- tiers and the ledger ----
 {
   const rec = { status: 'approved', videos: [] };

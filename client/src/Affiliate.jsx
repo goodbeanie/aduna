@@ -105,6 +105,51 @@ function SendForm({ info, rec, onSent, say }) {
   );
 }
 
+function LinkChange({ info, rec, onChange, say }) {
+  const [slug, setSlug] = useState('');
+  const [busy, setBusy] = useState(false);
+  const q = rec.linkRequest;
+  const waiting = q && q.status === 'pending';
+
+  async function ask(e) {
+    e.preventDefault();
+    setBusy(true); say('', '');
+    try {
+      onChange((await api('/affiliate/link-request', { method: 'POST', body: { slug: slug.trim() } })).affiliate);
+      setSlug('');
+      say('Sent. A reviewer will answer here. Your current link keeps working until then.', 'ok');
+    } catch (err) { say(err.message, 'error'); }
+    setBusy(false);
+  }
+  async function takeBack() {
+    setBusy(true); say('', '');
+    try { onChange((await api('/affiliate/link-request', { method: 'DELETE' })).affiliate); } catch (err) { say(err.message, 'error'); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="pay-card af-linkchange">
+      <b>Your link name</b>
+      <p className="pay-sub">{location.host}/{rec.slug}</p>
+      {waiting ? (
+        <>
+          <p className="pay-line">You asked for <b>{location.host}/{q.slug}</b>. It is waiting for a reviewer. Your current link keeps working until then.</p>
+          <div className="pay-actions"><button type="button" className="btn" disabled={busy} onClick={takeBack}>Take it back</button></div>
+        </>
+      ) : (
+        <form onSubmit={ask}>
+          {q && <p className="pay-line pay-warn">{location.host}/{q.slug} was not approved{q.reviewNote ? `: ${q.reviewNote}` : '.'}</p>}
+          <label className="af-field"><span className="af-label">Ask for a different link name</span>
+            <span className="af-slug"><span>{location.host}/</span><input type="text" autoComplete="off" spellCheck="false" maxLength={info.limits.slugMax} value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} placeholder="new-name" /></span>
+            <small className="pay-quiet">A reviewer has to approve it. Once they do, your old link stops working.</small>
+          </label>
+          <div className="pay-actions"><button type="submit" className="btn primary" disabled={busy || !slug.trim()}>{busy ? 'Sending…' : 'Ask for this name'}</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function Mine({ info, rec, onChange, say }) {
   const [busy, setBusy] = useState('');
   async function withdraw(v) {
@@ -128,6 +173,7 @@ function Mine({ info, rec, onChange, say }) {
           <p className="pay-line">You have earned <b>{rec.earned.toLocaleString()} credits</b> from videos.{rec.status === 'approved' && ' Your link starts working soon.'}</p>
         </div>
       )}
+      {rec && rec.status === 'approved' && <LinkChange info={info} rec={rec} onChange={onChange} say={say} />}
       {rec && rec.videos.length > 0 && (
         <>
           <h2 className="pay-h">Your videos</h2>
@@ -201,13 +247,51 @@ function ReviewCard({ v, info, onDone, say }) {
   );
 }
 
+function LinkReviewCard({ l, info, onDone, say }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function decide(action) {
+    setBusy(true); say('', '');
+    try {
+      await api(`/affiliate/link-review/${l.userId}`, { method: 'POST', body: { action, note: note.trim() } });
+      say(action === 'approve' ? 'Approved. The new link works now.' : 'Sent back with your note.', 'ok');
+      onDone();
+    } catch (e) { say(e.message, 'error'); }
+    setBusy(false);
+  }
+  return (
+    <div className="pay-card af-review">
+      <div className="pay-card-top">
+        <div className="pay-card-main">
+          <b>{l.displayName || l.username} <span className="pay-sub">@{l.username}</span></b>
+          <span className="pay-sub">Link change: {location.host}/{l.slug} to <b>{location.host}/{l.wants}</b></span>
+        </div>
+      </div>
+      {l.own ? <p className="pay-line pay-warn">This is your own request. Someone else has to answer it.</p> : (
+        <>
+          <label className="af-field"><span className="af-label">Note (needed to send it back)</span><textarea rows={2} maxLength={info.limits.noteMax} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          <div className="pay-actions">
+            <button type="button" className="btn danger" disabled={busy || !note.trim()} onClick={() => decide('reject')}>Send back</button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => decide('approve')}>Approve</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Review({ info, say, onCount }) {
   const [list, setList] = useState(null);
-  const load = useCallback(() => api('/affiliate/review').then((r) => { setList(r.videos); onCount(r.videos.length); }).catch((e) => say(e.message, 'error')), [say, onCount]);
+  const load = useCallback(() => api('/affiliate/review').then((r) => { setList(r); onCount(r.videos.length + r.links.length); }).catch((e) => say(e.message, 'error')), [say, onCount]);
   useEffect(() => { load(); }, [load]);
   if (!list) return <p className="pay-quiet">Loading…</p>;
-  if (!list.length) return <div className="pay-empty"><b>Nothing waiting</b><span>New videos show up here.</span></div>;
-  return <>{list.map((v) => <ReviewCard key={v.userId + v.id} v={v} info={info} say={say} onDone={load} />)}</>;
+  if (!list.videos.length && !list.links.length) return <div className="pay-empty"><b>Nothing waiting</b><span>New videos and link requests show up here.</span></div>;
+  return (
+    <>
+      {list.links.map((l) => <LinkReviewCard key={l.userId} l={l} info={info} say={say} onDone={load} />)}
+      {list.videos.map((v) => <ReviewCard key={v.userId + v.id} v={v} info={info} say={say} onDone={load} />)}
+    </>
+  );
 }
 
 export default function Affiliate() {

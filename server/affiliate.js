@@ -4,7 +4,7 @@
 // approved video pays credits: a base amount for how long it is, times a multiplier for what it says.
 //
 // Stored in db.affiliates[userId]:
-//   { userId, slug, slugKey, status: 'pending' | 'approved' | 'revoked', appliedAt, approvedAt, earned, joined, joins: { day, n }, serverId?,
+//   { userId, slug, slugKey, status: 'pending' | 'approved' | 'revoked', appliedAt, approvedAt, earned, joined, joins: { day, n }, serverId?, linkRequest?,
 //     videos: [{ id, platform, url, key, seconds, note, status: 'pending' | 'approved' | 'rejected', quality, credits, reviewNote, at, reviewedAt, reviewedBy }] }
 // Once approved, /<slug> is the person's sign-up link (see "people who join through a link" below).
 // This file is plain logic (no database, no clock of its own) so it can be tested alone; routes are in index.js.
@@ -256,12 +256,57 @@ function revoke(rec) {
   return true;
 }
 
+// ----- changing the link name -----
+// The name is fixed once someone is an affiliate, so a change is a request that a reviewer answers. One request waits at a time. A turned down
+// request stays on the record (with the reviewer's note) until they ask again; an approved one just changes the name and the old link stops working.
+// rec.linkRequest = { slug, status: 'pending' | 'rejected', at, reviewNote?, reviewedAt?, reviewedBy? }
+function requestLinkChange(rec, input, records, now) {
+  const fail = (status, error) => ({ ok: false, status, error });
+  if (!isApproved(rec)) return fail(403, 'You can ask for a different link name once you are an affiliate');
+  if (rec.linkRequest && rec.linkRequest.status === 'pending') return fail(409, 'You already have a request waiting');
+  const s = cleanSlug(input && input.slug);
+  if (!s.ok) return fail(400, s.error);
+  if (s.slug === rec.slugKey) return fail(400, 'That is already your link name');
+  if (slugTaken(records, s.slug, rec.userId)) return fail(409, 'Someone already has that name. Try another.');
+  rec.linkRequest = { slug: s.slug, status: 'pending', at: now };
+  return { ok: true };
+}
+
+function withdrawLinkChange(rec) {
+  if (!rec || !rec.linkRequest || rec.linkRequest.status !== 'pending') return { ok: false, status: 404, error: 'No request waiting' };
+  delete rec.linkRequest;
+  return { ok: true };
+}
+
+// A reviewer's answer: { action: 'approve' } or { action: 'reject', note }. The name is checked again on approval, someone may have taken it since.
+function reviewLinkChange(rec, reviewerId, input, records, now, { allowOwn = false } = {}) {
+  const fail = (status, error) => ({ ok: false, status, error });
+  const q = rec && rec.linkRequest;
+  if (!q || q.status !== 'pending') return fail(404, 'No request waiting');
+  if (rec.userId === reviewerId && !allowOwn) return fail(403, 'You cannot answer your own request');
+  if (!isApproved(rec)) return fail(409, 'This person is no longer an affiliate');
+  const body = input || {};
+  const note = clean(body.note, LIMITS.noteMax);
+  if (body.action === 'reject') {
+    if (!note) return fail(400, 'Say why, so they can pick another name');
+    Object.assign(q, { status: 'rejected', reviewNote: note, reviewedAt: now, reviewedBy: reviewerId });
+    return { ok: true, status: 'rejected' };
+  }
+  if (body.action !== 'approve') return fail(400, 'Approve or reject');
+  if (RESERVED.has(q.slug) || slugTaken(records, q.slug, rec.userId)) return fail(409, 'That name is not available anymore. Send it back so they can pick another.');
+  rec.slug = rec.slugKey = q.slug;
+  delete rec.linkRequest;
+  return { ok: true, status: 'approved', slug: rec.slug };
+}
+
 // What the person sees of their own record.
 function view(rec, now = Date.now()) {
   if (!rec) return null;
+  const q = rec.linkRequest;
   return {
     status: rec.status, slug: rec.slug, tier: tierOf(rec), earned: rec.earned || 0,
     joined: rec.joined || 0, joinsToday: joinsToday(rec, now), serverId: rec.serverId || null,
+    ...(q ? { linkRequest: { slug: q.slug, status: q.status, at: q.at, ...(q.status === 'rejected' ? { reviewNote: q.reviewNote || '' } : {}) } } : {}),
     videos: rec.videos.slice().sort((a, b) => b.at - a.at).map((v) => ({
       id: v.id, platform: v.platform, url: v.url, seconds: v.seconds, note: v.note || '', status: v.status, at: v.at,
       ...(v.status === 'approved' ? { quality: v.quality, credits: v.credits } : {}),
@@ -270,4 +315,4 @@ function view(rec, now = Date.now()) {
   };
 }
 
-module.exports = { LIMITS, BANDS, QUALITY, TIERS, RESERVED, REFERRAL, PLATFORMS, baseFor, payoutFor, tierOf, platformList, platformById, checkLink, cleanSlug, slugTaken, bySlug, isApproved, joinsToday, settleJoin, serverOk, serverFor, pickServer, submit, withdraw, review, revoke, view, monthKey };
+module.exports = { LIMITS, BANDS, QUALITY, TIERS, RESERVED, REFERRAL, PLATFORMS, baseFor, payoutFor, tierOf, platformList, platformById, checkLink, cleanSlug, slugTaken, bySlug, isApproved, joinsToday, settleJoin, serverOk, serverFor, pickServer, submit, withdraw, review, revoke, requestLinkChange, withdrawLinkChange, reviewLinkChange, view, monthKey };
