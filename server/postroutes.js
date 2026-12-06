@@ -109,7 +109,7 @@ function create(deps) {
       let out;
       try { out = await avif.convert(original); }
       catch (e) { return res.status(e.status || 500).json({ error: e.message }); }
-      const id = await store.putImage(out.buf, { checked: true });
+      const id = await store.putImage(out.buf, { checked: true, posts: true });
       pending.set(id, { uid: me.id, at: now(), width: out.width, height: out.height });
       res.json({ image: { id, width: out.width, height: out.height } });
     }));

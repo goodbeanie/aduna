@@ -1,5 +1,5 @@
 // Cloudflare R2 storage test against a tiny in-process S3 stand-in: node server/r2-test.js
-const http = require('http'), assert = require('assert'), zlib = require('zlib');
+const http = require('http'), assert = require('assert'), zlib = require('zlib'), fs = require('fs'), os = require('os'), path = require('path');
 const { cleanup } = require('./test-env');
 
 // ---- minimal S3 path-style server: PUT / GET / DELETE /<bucket>/<key>, and it checks requests are signed ----
@@ -28,7 +28,8 @@ const step = (m) => console.log('✓', m);
 
 (async () => {
   await new Promise((r) => s3.listen(0, '127.0.0.1', r));
-  Object.assign(process.env, { R2_BUCKET: 'aduna-test', R2_ACCESS_KEY_ID: 'AKIDEXAMPLE', R2_SECRET_ACCESS_KEY: 'secret', R2_ENDPOINT: 'http://127.0.0.1:' + s3.address().port });
+  const postsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aduna-posts-'));
+  Object.assign(process.env, { R2_BUCKET: 'aduna-test', R2_ACCESS_KEY_ID: 'AKIDEXAMPLE', R2_SECRET_ACCESS_KEY: 'secret', R2_ENDPOINT: 'http://127.0.0.1:' + s3.address().port, POSTS_STORAGE_DIR: postsDir });
   const { httpServer, ready } = require('./index');
   const store = require('./db');
   await ready;
@@ -81,6 +82,24 @@ const step = (m) => console.log('✓', m);
   assert.strictEqual(await store.getImage(legacyId), null);
   step('images stored in Postgres before switching to R2 still work');
 
+  // post pictures go to POSTS_STORAGE_DIR on the VM, not to R2, and are not counted in the R2 pool
+  assert.ok(store.usingPostsDisk, 'the posts folder should be active');
+  const postMarker = 'POSTS-MARKER-' + 'y'.repeat(40), postPng = makePng(8, 8, postMarker);
+  const pid = await store.putImage(postPng, { checked: true, posts: true });
+  assert.ok(fs.existsSync(path.join(postsDir, 'images', pid)), 'the post picture is a file in the posts folder');
+  assert.ok(!fs.readFileSync(path.join(postsDir, 'images', pid)).toString('latin1').includes(postMarker), 'the posts folder only holds ciphertext');
+  assert.ok(![...objects.keys()].some((k) => k.includes(pid)), 'nothing of it went to R2');
+  assert.strictEqual((await store.query('SELECT loc FROM images WHERE id = $1', [pid])).rows[0].loc, 'posts');
+  assert.strictEqual(await store.r2BytesUsed(), 0, 'the posts folder is not counted in the R2 usage');
+  assert.ok((await store.getImage(pid)).equals(postPng), 'read back from the folder');
+  const otherId = await store.putImage(makePng(8, 8, 'not-a-post'), { checked: true });
+  assert.ok(objects.has(`/aduna-test/images/${otherId}`) && !fs.existsSync(path.join(postsDir, 'images', otherId)), 'other pictures still go to R2');
+  await store.deleteImage(otherId);
+  await store.deleteImage(pid);
+  assert.ok(!fs.existsSync(path.join(postsDir, 'images', pid)), 'deleting the picture removes the file');
+  assert.strictEqual(await store.getImage(pid), null);
+  step('post pictures: kept encrypted in POSTS_STORAGE_DIR, outside R2 and its limit, read back, removed on delete');
+
   // storage limit
   const before = await store.r2BytesUsed();
   assert.strictEqual(before, 0, 'everything uploaded so far was cleaned up');
@@ -105,6 +124,7 @@ const step = (m) => console.log('✓', m);
 
   assert.strictEqual(unsigned, 0, 'every R2 request must be signed');
   console.log('\nR2 checks passed.');
+  fs.rmSync(postsDir, { recursive: true, force: true });
   await cleanup();
   process.exit(0);
 })().catch((e) => { console.error('\n✗ FAILED:', e); process.exit(1); });

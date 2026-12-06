@@ -21,6 +21,10 @@
 //   VM_STORAGE_GB       how many GB you give it (default 0 = off). Needs R2. People with Plus always go to R2. While this is on and
 //                       STORAGE_LIMIT_GB is not set, the R2 pool is what the money allows (server/storage-budget.js) instead of a fixed 4,
 //                       and the free limit per person counts the VM's GB as room. The files are sealed like everything else.
+//   POSTS_STORAGE_DIR   a folder on the server's own disk (the VM) where the pictures of posts are kept, instead of R2 or Postgres. Works with
+//                       or without R2, is not counted in STORAGE_LIMIT_GB, and is sealed like everything else. If the disk is nearly full
+//                       (under 2 GB left) new post pictures go to the usual place. Take the variable away and the pictures already in the
+//                       folder stop loading, so keep it set, and back the folder up with the rest of the VM (it is not in the database).
 //   DB_SCHEMA           use a separate Postgres schema (used by the tests).
 //
 // Startup is asynchronous: call `await store.init()` before serving requests.
@@ -155,6 +159,7 @@ async function init() {
   KEY = getMasterKey();
   r2Setup();
   diskSetup();
+  postsDiskSetup();
   pool = new Pool({
     connectionString: url,
     max: Number(process.env.PG_POOL_MAX) || 5,
@@ -186,7 +191,7 @@ async function init() {
   await q("ALTER TABLE files ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT ''");
   await q('CREATE INDEX IF NOT EXISTS files_owner_idx ON files (owner, created_at)');
   // where the sealed bytes of a row with an empty `data` live: '' = the R2 bucket, 'vm' = the folder on the VM's disk (see the VM_STORAGE_* notes below)
-  await q("ALTER TABLE images ADD COLUMN IF NOT EXISTS loc TEXT NOT NULL DEFAULT ''");
+  await q("ALTER TABLE images ADD COLUMN IF NOT EXISTS loc TEXT NOT NULL DEFAULT ''"); // images also have 'posts' = the POSTS_STORAGE_DIR folder
   await q("ALTER TABLE files ADD COLUMN IF NOT EXISTS loc TEXT NOT NULL DEFAULT ''");
 
   // Refuse to start with the wrong key instead of silently producing a broken database.
@@ -340,8 +345,8 @@ const limitBytes = () => {
   return Number.isFinite(gb) && gb > 0 ? gb * 1024 ** 3 : 0;
 };
 async function r2BytesUsed() {
-  const { rows } = await q(`SELECT (SELECT COALESCE(SUM(size), 0) FROM images WHERE octet_length(data) = 0 AND loc <> 'vm')
-                          + (SELECT COALESCE(SUM(size), 0) FROM files WHERE octet_length(data) = 0 AND loc <> 'vm') AS n`);
+  const { rows } = await q(`SELECT (SELECT COALESCE(SUM(size), 0) FROM images WHERE octet_length(data) = 0 AND loc = '')
+                          + (SELECT COALESCE(SUM(size), 0) FROM files WHERE octet_length(data) = 0 AND loc = '') AS n`);
   return Number(rows[0].n);
 }
 // People with a paid storage plan (set by index.js). Their files live outside the shared pool: they are capped per person
@@ -350,8 +355,8 @@ let protectedOwners = () => [];
 const setProtectedOwners = (fn) => { protectedOwners = typeof fn === 'function' ? fn : () => []; };
 // bytes in the shared pool: everything in R2 except the files of people with a storage plan
 async function poolBytesUsed() {
-  const { rows } = await q(`SELECT (SELECT COALESCE(SUM(size), 0) FROM images WHERE octet_length(data) = 0 AND loc <> 'vm')
-                          + (SELECT COALESCE(SUM(size), 0) FROM files WHERE octet_length(data) = 0 AND loc <> 'vm' AND NOT (owner = ANY($1::text[]))) AS n`,
+  const { rows } = await q(`SELECT (SELECT COALESCE(SUM(size), 0) FROM images WHERE octet_length(data) = 0 AND loc = '')
+                          + (SELECT COALESCE(SUM(size), 0) FROM files WHERE octet_length(data) = 0 AND loc = '' AND NOT (owner = ANY($1::text[]))) AS n`,
   [protectedOwners().map(String)]);
   return Number(rows[0].n);
 }
@@ -378,6 +383,28 @@ function diskSetup() {
     async free() { try { const s = await fs.promises.statfs(root); return Number(s.bavail) * Number(s.bsize); } catch { return null; } },
   };
 }
+// ---- the posts folder (POSTS_STORAGE_DIR): the pictures of posts, on the VM's disk ----
+let postsDisk = null;
+function postsDiskSetup() {
+  const dir = process.env.POSTS_STORAGE_DIR;
+  if (!dir) return;
+  const root = path.resolve(dir);
+  fs.mkdirSync(path.join(root, 'images'), { recursive: true });
+  const at = (key) => { if (!DISK_KEY.test(key) || !key.startsWith('images/')) throw new Error('Bad storage key'); return path.join(root, key); };
+  postsDisk = {
+    root,
+    async put(key, buf) { const f = at(key); await fs.promises.writeFile(f + '.tmp', buf); await fs.promises.rename(f + '.tmp', f); },
+    async get(key) { try { return await fs.promises.readFile(at(key)); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } },
+    async del(key) { try { await fs.promises.unlink(at(key)); } catch (e) { if (e.code !== 'ENOENT') throw e; } },
+    async free() { try { const s = await fs.promises.statfs(root); return Number(s.bavail) * Number(s.bsize); } catch { return null; } },
+  };
+}
+// room on the posts folder's disk: the disk itself is never filled up (2 GB stay free for the system)
+async function postsRoom(bytes) {
+  if (!postsDisk) return false;
+  const left = await postsDisk.free();
+  return left === null || left - bytes >= MIN_DISK_LEFT;
+}
 async function vmBytesUsed() {
   const { rows } = await q(`SELECT (SELECT COALESCE(SUM(size), 0) FROM images WHERE loc = 'vm') + (SELECT COALESCE(SUM(size), 0) FROM files WHERE loc = 'vm') AS n`);
   return Number(rows[0].n);
@@ -403,7 +430,9 @@ async function chooseWhere(bytes, owner = null) {
 }
 const NOBYTES = Buffer.alloc(0);
 // store sealed bytes: returns { data: what goes in the Postgres `data` column, loc: where the rest lives ('' = R2, 'vm' = the VM's disk) }
-async function placeBlob(key, sealed, owner = null) {
+// `posts`: this is a picture of a post, which goes to the posts folder when POSTS_STORAGE_DIR is set (and its disk has room)
+async function placeBlob(key, sealed, owner = null, posts = false) {
+  if (posts && (await postsRoom(sealed.length))) { await postsDisk.put(key, sealed); return { data: NOBYTES, loc: 'posts' }; }
   if (!r2) return { data: sealed, loc: '' };
   if ((await chooseWhere(sealed.length, owner)) === 'vm') { await disk.put(key, sealed); return { data: NOBYTES, loc: 'vm' }; }
   await r2.put(key, sealed);
@@ -413,11 +442,12 @@ async function placeBlob(key, sealed, owner = null) {
 async function getBlob(key, inline, loc = '') {
   if (inline && inline.length) return inline;
   if (loc === 'vm') return disk ? disk.get(key) : null;
+  if (loc === 'posts') return postsDisk ? postsDisk.get(key) : null;
   return r2 ? r2.get(key) : null;
 }
 // delete the stored objects behind rows that were removed from Postgres, items = [{ key, loc }] (best effort: an orphan object is harmless)
 async function dropBlobs(items) {
-  await Promise.all(items.map(({ key, loc }) => Promise.resolve(loc === 'vm' ? (disk && disk.del(key)) : (r2 && r2.del(key)))
+  await Promise.all(items.map(({ key, loc }) => Promise.resolve(loc === 'vm' ? (disk && disk.del(key)) : loc === 'posts' ? (postsDisk && postsDisk.del(key)) : (r2 && r2.del(key)))
     .catch((e) => console.error('Storage cleanup failed:', e.message))));
 }
 
@@ -425,12 +455,13 @@ async function dropBlobs(items) {
 const imageId = () => crypto.randomBytes(16).toString('hex'); // unguessable: the id is the access token for the URL
 // Everything anybody can see goes through here, so this is where the nudity check sits (server/mediacheck.js). Throws MEDIA_REFUSED (a 422).
 // `checked`: the caller already ran the check on the picture this one was made from (post pictures are checked as uploaded, then converted to AVIF).
-async function putImage(buf, { checked = false } = {}) {
+// `posts`: a picture of a post (see POSTS_STORAGE_DIR at the top).
+async function putImage(buf, { checked = false, posts = false } = {}) {
   buf = require('./images').trimImage(buf); // nothing after the end of a PNG/JPEG/WebP is stored (a no-op for GIFs, audio and anything else)
   if (!checked) await mediacheck.guardPublic(buf);
   const iid = imageId();
   const sealed = seal(buf, `images:${iid}`);
-  const { data, loc } = await placeBlob(`images/${iid}`, sealed);
+  const { data, loc } = await placeBlob(`images/${iid}`, sealed, null, posts);
   await q('INSERT INTO images (id, data, created_at, size, loc) VALUES ($1, $2, $3, $4, $5)', [iid, data, Date.now(), sealed.length, loc]);
   return iid;
 }
@@ -571,6 +602,7 @@ module.exports = {
   backfillFileOwners, userFileBytes, ownerBytes, userFiles, poolBytesUsed, setProtectedOwners, setPoolLimit, vmRoom, vmBytesUsed,
   get usingR2() { return !!r2; },
   get usingVm() { return !!disk; },
+  get usingPostsDisk() { return !!postsDisk; },
   get vmLimitBytes() { return disk ? disk.limitBytes : 0; },
   r2BytesUsed,
   storageLimitBytes: limitBytes,
