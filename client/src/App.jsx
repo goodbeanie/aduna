@@ -851,12 +851,18 @@ function Main({ me, setMe, privKey, openServerId }) {
   };
   const openChannel = (c) => { lastChan.current[server.id] = c.id; setView({ kind: 'server', serverId: server.id, channelId: c.id }); setShowList(false); setMembersOpen(false); };
   // The X on a conversation in the sidebar: it leaves the list, nothing is deleted. It comes back when they message you or when you open it
-  // again (the + button, Friends, a profile, Ctrl+K), see openDm. Group chats are different (leaving one is its own action) and have no X.
+  // again (the + button, Friends, a profile, Ctrl+K), see openDm. The X on a group chat is different: it leaves the group, after a confirm.
   const hideDm = (id) => {
     setConvos((c) => c.filter((x) => x !== id));
     clearUnread('d:' + id);
     if (viewRef.current?.kind === 'dm' && viewRef.current.userId === id) setView({ kind: 'dm', userId: null }); // it was open: go back to Friends
     api(`/dms/${id}/hide`, { method: 'POST' }).catch(() => {});
+  };
+  const leaveGroupRow = async (g) => {
+    const title = groups.titleFor(g.id);
+    const last = g.members.length <= 2;
+    if (!(await askConfirm({ title: 'Leave group', body: last ? `If you leave, ${title} is deleted, because only one other person would be left. Continue?` : `Leave ${title}? You will not be able to read new messages, and the others keep the history.`, confirmLabel: 'Leave', danger: true }))) return;
+    try { await groups.leave(g.id); } catch (e) { showToast(e.message, 'error'); }
   };
   const openDm = (u) => {
     addUsers([u]);
@@ -1271,13 +1277,16 @@ function Main({ me, setMe, privKey, openServerId }) {
               <div className="side-label">{tr('lblDMs')}</div>
               {convos.length === 0 && groups.list.length === 0 && <div className="pad"><p className="muted">{tr('noConvos')}</p>{(view.userId || view.groupId || view.explore || view.shop || view.quests || view.posts) && <button className="btn" onClick={() => { setView({ kind: 'dm', userId: null }); setShowList(false); }}>{tr('friends')}</button>}</div>}
               {groups.list.map((g) => (
-                <button key={g.id} className={'chan dm group-row' + (g.id === view.groupId ? ' on' : '') + (unread['g:' + g.id] ? ' unread' : '')} onClick={() => openGroup(g.id)}>
+                <div key={g.id} className="chan-wrap">
+                <button className={'chan dm group-row' + (g.id === view.groupId ? ' on' : '') + (unread['g:' + g.id] ? ' unread' : '')} onClick={() => openGroup(g.id)}>
                   <GroupIcon group={g} size={32} />
                   <span className="grow">{groups.titleFor(g.id)}{g.call && <span className="gc-live" title="A call is running" aria-label="A call is running"><Icon name="phone" size={12} /></span>}</span>
                   {!g.canRead && <span className="muted small" title="Waiting for the group's keys to be refreshed"><Icon name="lock" size={13} /></span>}
                   {g.id !== view.groupId && hasDraft('g:' + g.id) && <span className="muted small" title="You have an unsent message here">Draft</span>}
                   {unread['g:' + g.id] > 0 && <span className="badge inline">{unread['g:' + g.id]}</span>}
                 </button>
+                <button className="dm-close" title="Leave group" aria-label={'Leave group ' + groups.titleFor(g.id)} onClick={() => leaveGroupRow(g)}><Icon name="close" size={14} /></button>
+                </div>
               ))}
               {convos.map((id) => users[id] && (
                 <div key={id} className="chan-wrap">
