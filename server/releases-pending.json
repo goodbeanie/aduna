@@ -1185,5 +1185,16 @@
       { "title": "Christmas release", "text": "The yearly recap now opens on 25 December at 12:00 am Vancouver time instead of in January. The popup appears from then and the recap stays available through March." },
       { "title": "Apple songs only", "text": "The recap for everyone only plays songs picked from the Apple song search. Songs people uploaded are left out. Your own recap can still use your profile song." }
     ]
+  },
+  {
+    "id": "2026.12.5",
+    "date": "2026-12-05",
+    "title": "Fewer wrongly blocked pictures",
+    "items": [
+      { "title": "A second, stronger check", "text": "When the first picture check flags something as explicit, a larger model now looks at it before it is blocked. Profile pictures, banners, server icons and banners, posts and shop items all go through it." },
+      { "title": "Swimwear, gym photos and drawings", "text": "These are blocked far less often. \"Suggestive\" alone needs a higher score and a closer look to count, and drawn art counts for less than a photo." },
+      { "title": "Videos and GIFs", "text": "One bad frame now blurs a video or GIF. It takes two explicit frames to block it, or one that is certain." },
+      { "title": "Private messages", "text": "Pictures in private messages are still checked on your device, using the same new rules. The server never sees them." }
+    ]
   }
 ]
