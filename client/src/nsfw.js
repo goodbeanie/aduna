@@ -5,12 +5,21 @@
 // scanImage gives one of four answers: 'ok', 'blur' (suggestive: shown blurred, the reader can tap to show it), 'block' (nudity or
 // explicit: not shown, not sent) or 'unknown' (it is a picture or a video but the check could not run). Sending refuses 'unknown';
 // showing treats it like 'blur'. What a file is comes from its first bytes, never from its name or its type, so a renamed video is still looked at.
-// A video or an animated picture is checked about once a second (at most MAX_SPOTS places spread over it) and the worst answer counts.
+// A video or an animated picture is checked about once a second (at most MAX_SPOTS places spread over it); one explicit spot blurs it, two block it.
 
-const BLOCK_AT = 0.6;        // porn + hentai
-const BLUR_EXPLICIT_AT = 0.3; // porn + hentai, not sure enough to block
-const BLUR_SEXY_AT = 0.6;
+// The same numbers and rules as server/mediacheck.js (server/nsfw-parity-test.js checks that the two give the same answers).
+// The model gives five odds per look (Porn, Hentai, Sexy, Drawing, Neutral). One look at one squashed 224px copy is not very sure of itself: swimwear,
+// gym photos, skin tones and anime art all get flagged now and then. So a flagged picture gets a SECOND OPINION (the middle square and the four quarters,
+// each closer up), a flagged video or GIF needs more than one bad frame, and only a look that is nearly certain decides alone.
+const BLOCK_AT = 0.6;         // explicit odds this high on the whole picture: block, once a closer look agrees
+const SURE_AT = 0.97;         // so high that nothing needs to agree
+const CONFIRM_AT = 0.4;       // a closer look this explicit agrees with a first look of BLOCK_AT
+const BLUR_EXPLICIT_AT = 0.3; // not sure enough to block: blur
+const BLUR_SEXY_AT = 0.75;    // "Sexy" alone (it was 0.6: swimwear, beach and gym photos went over it) ...
+const SEXY_CONFIRM_AT = 0.5;  // ... and a closer look has to find it too
+const HENTAI_WEIGHT = 0.75;   // drawn content counts less than a photo: cartoons and anime are the most common false alarm
 const LOOK_SIDE = 448;       // the model works at 224px, a bit more keeps small details
+const SIDE = 224;
 const MIN_SPOTS = 5;
 const MAX_SPOTS = 24;
 
@@ -86,14 +95,45 @@ let queue = Promise.resolve();
 const inLine = (job) => { const run = queue.then(job, job); queue = run.catch(() => {}); return run; };
 
 const results = new WeakMap(); // Blob -> verdict, so a file that is shown twice is checked once
-const RANK = { ok: 0, blur: 1, block: 2 };
 
-function verdictOf(predictions) {
+// One look -> { explicit, sexy }. Hentai (drawn) counts less than Porn (photographed): see HENTAI_WEIGHT.
+export function scoreOf(predictions) {
   const p = {};
   for (const x of predictions) p[x.className] = x.probability;
-  const explicit = (p.Porn || 0) + (p.Hentai || 0);
-  if (explicit >= BLOCK_AT) return 'block';
-  if (explicit >= BLUR_EXPLICIT_AT || (p.Sexy || 0) >= BLUR_SEXY_AT) return 'blur';
+  return { explicit: (p.Porn || 0) + HENTAI_WEIGHT * (p.Hentai || 0), sexy: p.Sexy || 0 };
+}
+
+// Does the first look at a still picture need a second opinion? Only a flagged one does.
+export const needsSecondLook = (s) => (s.explicit >= BLUR_EXPLICIT_AT && s.explicit < SURE_AT) || s.sexy >= BLUR_SEXY_AT;
+
+// One picture: its first look, and the closer looks at it if there were any.
+function decideOne(s, extras) {
+  const seen = extras.length > 0;
+  const peak = seen ? Math.max(...extras.map((e) => e.explicit)) : 0;
+  const peakSexy = seen ? Math.max(...extras.map((e) => e.sexy)) : 0;
+  if (s.explicit >= SURE_AT) return 'block';
+  if (s.explicit >= BLOCK_AT) return !seen || peak >= CONFIRM_AT ? 'block' : 'blur'; // a closer look that finds nothing: not sure enough to refuse outright
+  if (s.explicit >= BLUR_EXPLICIT_AT) {
+    if (!seen) return 'blur';
+    if (peak >= BLOCK_AT) return 'block'; // the closer look is clear where the first was not
+    return peak >= BLUR_EXPLICIT_AT || s.explicit >= 0.45 ? 'blur' : 'ok';
+  }
+  if (s.sexy >= BLUR_SEXY_AT) return !seen || peakSexy >= SEXY_CONFIRM_AT || peak >= BLUR_EXPLICIT_AT ? 'blur' : 'ok';
+  return 'ok';
+}
+
+// frames: the first look at each frame looked at (one for a picture, several for a video or GIF); extras: the closer looks at a still picture.
+// A video or GIF is only blocked when two frames are explicit (one frame is often a blip: a cut, a skin-coloured close-up), unless one is certain.
+export function decide(frames, extras = []) {
+  if (!frames.length) return 'ok';
+  if (frames.length === 1) return decideOne(frames[0], extras);
+  let strikes = 0, flagged = 0, sexy = 0;
+  for (const s of frames) {
+    if (s.explicit >= SURE_AT) return 'block';
+    if (s.explicit >= BLOCK_AT) { strikes++; flagged++; } else if (s.explicit >= BLUR_EXPLICIT_AT) flagged++; else if (s.sexy >= BLUR_SEXY_AT) sexy++;
+  }
+  if (strikes >= 2) return 'block';
+  if (strikes >= 1 || flagged >= 2 || sexy >= 2) return 'blur';
   return 'ok';
 }
 
@@ -106,9 +146,24 @@ function toCanvas(src, w, h) {
   return canvas;
 }
 
+// The second opinion: the middle square (not squashed, so shapes keep their proportions) and the four quarters, each drawn at the model's own size so
+// small things are seen bigger. Cut from the original picture, not from the smaller copy the first look used. Quarters too small to see are left out.
+function closerViews(src, w, h) {
+  const s = Math.min(w, h);
+  const boxes = [[(w - s) / 2, (h - s) / 2, s, s], [0, 0, w / 2, h / 2], [w / 2, 0, w / 2, h / 2], [0, h / 2, w / 2, h / 2], [w / 2, h / 2, w / 2, h / 2]];
+  return boxes.filter((b) => b[2] >= 8 && b[3] >= 8).map(([x, y, bw, bh]) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIDE;
+    const g = canvas.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, x, y, bw, bh, 0, 0, SIDE, SIDE);
+    return canvas;
+  });
+}
+
 async function classify(canvas) {
   const net = await getModel();
-  return verdictOf(await net.classify(canvas, 5));
+  return scoreOf(await net.classify(canvas, 5));
 }
 
 // a Blob, an ImageBitmap or a canvas: one picture
@@ -120,7 +175,12 @@ async function look(src) {
       src = bmp;
     }
     if (!src.width || !src.height) return 'ok';
-    return await classify(toCanvas(src, src.width, src.height));
+    const first = await classify(toCanvas(src, src.width, src.height));
+    if (!needsSecondLook(first)) return decide([first]);
+    const extras = [];
+    try { for (const c of closerViews(src, src.width, src.height)) extras.push(await classify(c)); } // if this cannot run, the first look decides: it never lets a flagged picture through
+    catch (e) { console.warn('second look could not run:', e?.message || e); }
+    return decide([first], extras);
   } catch (e) {
     console.warn('image check could not run:', e?.message || e);
     return 'unknown';
@@ -129,24 +189,24 @@ async function look(src) {
   }
 }
 
-// Looks at each spot in turn and stops at the first 'block'. grab(i) returns a canvas for spot i.
+// Looks at each spot in turn and stops once the answer cannot change (a certain block, or two explicit spots). grab(i) returns a canvas for spot i.
 // A spot that cannot be read is skipped, and a slow device stops after BUDGET_MS: whatever was seen by then counts. Only when nothing at all
 // could be looked at is the answer 'unknown'. A model that cannot load is not skipped past: that one is thrown.
 const BUDGET_MS = 12000;
 async function lookSpots(count, grab) {
-  let worst = 'ok', seen = 0, lastError = null;
+  const scores = [];
+  let strikes = 0, lastError = null;
   const started = Date.now();
   for (let i = 0; i < count; i++) {
-    if (seen && Date.now() - started > BUDGET_MS) break;
+    if (scores.length && Date.now() - started > BUDGET_MS) break;
     let canvas;
     try { canvas = await grab(i); } catch (e) { lastError = e; continue; }
-    const v = await classify(canvas);
-    seen++;
-    if (RANK[v] > RANK[worst]) worst = v;
-    if (worst === 'block') break;
+    const s = await classify(canvas);
+    scores.push(s);
+    if (s.explicit >= SURE_AT || (s.explicit >= BLOCK_AT && ++strikes >= 2)) break;
   }
-  if (!seen) throw lastError || new Error('nothing could be looked at');
-  return worst;
+  if (!scores.length) throw lastError || new Error('nothing could be looked at');
+  return decide(scores);
 }
 
 function once(el, event, ms = 20000) {

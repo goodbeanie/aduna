@@ -11,7 +11,7 @@ const mc = require('./mediacheck');
 
 const step = (m) => console.log('✓', m);
 const FB = mc.FRAME_BYTES;
-const cfg = { ...mc.settings({ MEDIA_CHECK: 'on' }) };
+const cfg = { ...mc.settings({ MEDIA_CHECK: 'on', MEDIA_STRONG: 'off' }) };
 
 function crc32(buf) { let crc = 0xffffffff; for (const byte of buf) { crc ^= byte; for (let k = 0; k < 8; k++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1; } return (crc ^ 0xffffffff) >>> 0; }
 function chunk(type, data) { const t = Buffer.from(type, 'latin1'), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(data.length); crc.writeUInt32BE(crc32(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, crc]); }
@@ -48,9 +48,12 @@ async function logic() {
   assert.strictEqual(mc.settleType('application/octet-stream', { kind: 'image', mime: 'image/gif' }), 'image/gif', 'a picture sent as a plain file is still a picture');
   step('an attachment gets the type it really has');
 
-  assert.strictEqual(mc.verdictOf([{ className: 'Porn', probability: 0.65 }]), 'block');
+  assert.strictEqual(mc.verdictOf([{ className: 'Porn', probability: 0.65 }]), 'block', 'no second opinion available: the first look decides');
   assert.strictEqual(mc.verdictOf([{ className: 'Porn', probability: 0.2 }, { className: 'Hentai', probability: 0.15 }]), 'blur');
-  assert.strictEqual(mc.verdictOf([{ className: 'Sexy', probability: 0.7 }]), 'blur');
+  assert.strictEqual(mc.verdictOf([{ className: 'Sexy', probability: 0.8 }]), 'blur');
+  assert.strictEqual(mc.verdictOf([{ className: 'Sexy', probability: 0.7 }]), 'ok', 'swimwear and gym photos sit around here: not enough on its own');
+  assert.strictEqual(mc.verdictOf([{ className: 'Hentai', probability: 0.7 }]), 'blur', 'a drawing counts less than a photo: 0.7 drawn is not a block');
+  assert.strictEqual(mc.verdictOf([{ className: 'Porn', probability: 0.7 }]), 'block');
   assert.strictEqual(mc.verdictOf([{ className: 'Neutral', probability: 0.9 }]), 'ok');
   assert.deepStrictEqual(mc.plan(3.2, 40), { count: 4, fps: 4 / 3.2 });
   assert.strictEqual(mc.plan(600, 40).count, 40);
@@ -63,13 +66,15 @@ async function logic() {
 
   const seq = (...v) => { let i = 0; return async () => v[Math.min(i++, v.length - 1)]; };
   const png = makePng(4, 4), mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), ascii('ftypisom')]), text = Buffer.from('hello there');
-  const deps = (classify, frames = async () => Buffer.alloc(FB * 3)) => ({ frames, classify });
+  const deps = (classify, frames = async () => Buffer.alloc(FB * 3), moreViews = async () => Buffer.alloc(0)) => ({ frames, classify, moreViews });
   let r = await mc.check(png, { cfg, deps: deps(seq('ok', 'ok', 'ok')) });
   assert.deepStrictEqual([r.verdict, r.frames, r.kind], ['ok', 3, 'image']);
   r = await mc.check(mp4, { cfg, deps: deps(seq('ok', 'block', 'ok')) });
-  assert.deepStrictEqual([r.verdict, r.frames], ['block', 3], 'the worst frame counts');
+  assert.deepStrictEqual([r.verdict, r.frames], ['block', 3], 'a certain frame counts at once');
+  r = await mc.check(mp4, { cfg, deps: deps(seq('ok', 'blur', 'blur', 'ok'), async () => Buffer.alloc(FB * 4)) });
+  assert.strictEqual(r.verdict, 'blur', 'two flagged frames blur the video');
   r = await mc.check(mp4, { cfg, deps: deps(seq('ok', 'blur', 'ok')) });
-  assert.strictEqual(r.verdict, 'blur');
+  assert.strictEqual(r.verdict, 'ok', 'one flagged frame in a video is a blip');
   assert.strictEqual((await mc.check(text, { cfg, deps: deps(seq('block')) })).verdict, 'skipped', 'text is not looked at');
   assert.strictEqual((await mc.check(mp4, { cfg: { ...cfg, on: false }, deps: deps(seq('block')) })).verdict, 'skipped', 'switched off');
   const audioOnly = async () => { throw Object.assign(new Error('no picture'), { code: 'NOT_MEDIA' }); };
@@ -94,6 +99,90 @@ async function logic() {
   await assert.rejects(() => mc.guardChat(png, { cfg, deps: busy }), (e) => e.code === 'MEDIA_REFUSED' && e.message === mc.BUSY_MSG, 'a busy server never lets files through unchecked');
   await assert.rejects(() => mc.guardChat(png, { cfg, deps: deps(seq('ok'), unreadable) }), (e) => e.code === 'MEDIA_REFUSED' && e.message === mc.UNAVAILABLE_MSG, 'a picture ffmpeg cannot read is refused even in a chat, so a crafted file cannot get around the check');
   step('guards: explicit refused, suggestive refused for public pictures only, public pictures fail closed, chat attachments fail open');
+
+  // the second opinion: a flagged still picture is looked at again closer up (the first look is the whole picture, the next five are its middle square and quarters)
+  const sc = (explicit, sexy = 0) => ({ explicit, sexy });
+  let asked = 0;
+  const still = (first, extras, { throws = false } = {}) => deps(seq(first, ...extras), async () => Buffer.alloc(FB), async () => { asked++; if (throws) throw new Error('no ffmpeg'); return Buffer.alloc(FB * extras.length); });
+  const calm = [sc(0.05), sc(0.05), sc(0.05), sc(0.05), sc(0.05)];
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.8), calm) })).verdict, 'blur', 'explicit on the whole picture but nothing closer up: blurred or refused, but not a hard block');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.8), [sc(0.1), sc(0.55), sc(0.1), sc(0.1), sc(0.1)]) })).verdict, 'block', 'a closer look agrees');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.35), calm) })).verdict, 'ok', 'a doubtful first look that nothing confirms is cleared');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.35), [sc(0.05), sc(0.7), sc(0.05), sc(0.05), sc(0.05)]) })).verdict, 'block', 'a closer look that is clear where the first was doubtful');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.35), [sc(0.05), sc(0.35), sc(0.05), sc(0.05), sc(0.05)]) })).verdict, 'blur', 'half-confirmed: blurred');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0, 0.85), [sc(0, 0.2), sc(0, 0.2), sc(0, 0.2), sc(0, 0.2), sc(0, 0.2)]) })).verdict, 'ok', 'swimwear: sexy on the whole picture and nowhere closer up');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0, 0.85), [sc(0, 0.7), sc(0, 0.2), sc(0, 0.2), sc(0, 0.2), sc(0, 0.2)]) })).verdict, 'blur', 'sexy that a closer look finds too');
+  asked = 0;
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.99), calm) })).verdict, 'block', 'a certain first look needs no second opinion');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.1), calm) })).verdict, 'ok');
+  assert.strictEqual(asked, 0, 'and a clean first look asks for none either');
+  r = await mc.check(png, { cfg, deps: still(sc(0.8), calm) });
+  assert.strictEqual(asked, 1);
+  assert.strictEqual(r.second, 5, 'five closer looks were taken');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.8), calm, { throws: true }) })).verdict, 'block', 'if the second look cannot run, the first look decides: a flagged picture is never let through because of it');
+  assert.strictEqual((await mc.check(png, { cfg, deps: still(sc(0.4), calm, { throws: true }) })).verdict, 'blur');
+  await assert.doesNotReject(() => mc.guardPublic(png, { cfg, deps: still(sc(0, 0.85), [sc(0, 0.1), sc(0, 0.1), sc(0, 0.1), sc(0, 0.1), sc(0, 0.1)]) }), 'a swimwear profile picture is accepted');
+  step('second opinion: flagged pictures are looked at closer up, and only confirmed ones are blocked');
+
+  // videos and GIFs: one bad frame is a blip, two are not
+  const vid = (...v) => deps(seq(...v), async () => Buffer.alloc(FB * v.length));
+  assert.strictEqual((await mc.check(mp4, { cfg, deps: vid(sc(0), sc(0.7), sc(0), sc(0)) })).verdict, 'blur', 'one explicit frame: blurred, not blocked');
+  assert.strictEqual((await mc.check(mp4, { cfg, deps: vid(sc(0), sc(0.7), sc(0), sc(0.65)) })).verdict, 'block', 'two explicit frames');
+  assert.strictEqual((await mc.check(mp4, { cfg, deps: vid(sc(0), sc(0.98), sc(0), sc(0)) })).verdict, 'block', 'one certain frame');
+  assert.strictEqual((await mc.check(mp4, { cfg, deps: vid(sc(0, 0.8), sc(0), sc(0), sc(0)) })).verdict, 'ok', 'one sexy frame in a video');
+  assert.strictEqual((await mc.check(mp4, { cfg, deps: vid(sc(0, 0.8), sc(0), sc(0, 0.9), sc(0)) })).verdict, 'blur', 'two sexy frames');
+  r = await mc.check(mp4, { cfg, deps: vid(sc(0.7), sc(0.7), sc(0), sc(0), sc(0), sc(0)) });
+  assert.deepStrictEqual([r.verdict, r.frames, r.looked], ['block', 6, 2], 'the check stops once the answer cannot change');
+  step('video and GIF: two explicit frames, or one certain one');
+
+  // the strong model: asked about every frame the small model flags as explicit, and its answer replaces the small model's explicit odds
+  assert.strictEqual(mc.settings({}).strong, true, 'on by default');
+  assert.strictEqual(mc.settings({ NODE_ENV: 'test' }).strong, false, 'off in tests unless asked for');
+  assert.strictEqual(mc.settings({ MEDIA_STRONG: 'off' }).strong, false);
+  assert.strictEqual(mc.settings({}).strongModel, 'AdamCodd/vit-base-nsfw-detector');
+  assert.strictEqual(mc.settings({ MEDIA_STRONG_MODEL: 'someone/other-model' }).strongModel, 'someone/other-model');
+  assert.deepStrictEqual(mc.refineScore(sc(0.99, 0.1), 0.01), sc(0.99, 0.1), 'a certain first look is never overruled');
+  assert.strictEqual(mc.refineScore(sc(0.5, 0.2), 0.03).explicit, 0.03, 'the strong odds replace the small ones');
+  assert.strictEqual(mc.refineScore(sc(0.8), 0.2).explicit, 0.3, 'block said by the small model, only a little doubt from the strong one: blur, not a pass');
+  assert.strictEqual(mc.refineScore(sc(0.8), 0.05).explicit, 0.05, 'clearly safe: cleared');
+  assert.strictEqual(mc.refineScore(sc(0.5, 0.8), 0.9).sexy, 0.8, 'sexy stays as the small model gave it');
+  const sCfg = { ...cfg, strong: true };
+  let strongCalls = 0;
+  const withStrong = (base, odds, { throws = false } = {}) => {
+    const ask = async () => { strongCalls++; if (throws) throw Object.assign(new Error('strong model missing'), { code: 'UNAVAILABLE' }); return odds; };
+    return { ...base, strongStill: ask, strongFrame: ask };
+  };
+  const stillS = (first, odds, extras = calm, opts) => withStrong(still(first, extras), odds, opts);
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.8), 0.92) })).verdict, 'block', 'the small model flags it and the strong one agrees');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.8), 0.05) })).verdict, 'ok', 'the strong model clears a false alarm');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.8), 0.2) })).verdict, 'blur', 'half-sure: blurred');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.4), 0.5) })).verdict, 'blur');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.4), 0.7) })).verdict, 'block', 'a doubtful first look that the strong model finds explicit');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.5, 0.9), 0.02) })).verdict, 'ok', 'cleared by the strong model, and the closer look finds nothing sexy either');
+  r = await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.8), 0.92) });
+  assert.deepStrictEqual(r.strong, [0.92], 'the strong odds are reported');
+  assert.strictEqual(r.second, undefined, 'a strong answer on the explicit question needs no closer looks');
+  strongCalls = 0;
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.99), 0.0) })).verdict, 'block', 'a certain first look needs no strong model');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.1), 0.99) })).verdict, 'ok', 'and a clean first look does not ask it');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0, 0.85), 0.99, [sc(0, 0.2), sc(0, 0.2), sc(0, 0.2), sc(0, 0.2), sc(0, 0.2)]) })).verdict, 'ok', 'sexy alone is the small model\'s call, with its closer looks (swimwear)');
+  assert.strictEqual(strongCalls, 0, 'none of those asked the strong model');
+  assert.strictEqual((await mc.check(png, { cfg: { ...cfg, strong: false }, deps: stillS(sc(0.8), 0.92) })).verdict, 'blur', 'switched off: the small model and its closer looks decide');
+  assert.strictEqual(strongCalls, 0);
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.8), 0, calm, { throws: true }) })).verdict, 'blur', 'strong model not available: the small model and its closer looks decide as before');
+  assert.strictEqual((await mc.check(png, { cfg: sCfg, deps: stillS(sc(0.8), 0, [sc(0.1), sc(0.55), sc(0.1), sc(0.1), sc(0.1)], { throws: true }) })).verdict, 'block', 'and a flagged picture is still never let through');
+  await assert.doesNotReject(() => mc.guardPublic(png, { cfg: sCfg, deps: stillS(sc(0.7), 0.04) }), 'a drawing or a swimwear photo the small model flagged is accepted as a profile picture');
+  await assert.rejects(() => mc.guardPublic(png, { cfg: sCfg, deps: stillS(sc(0.7), 0.95) }), (e) => e.code === 'MEDIA_REFUSED' && e.message === mc.EXPLICIT_MSG);
+  const vidS = (odds, scores, opts) => withStrong(deps(seq(...scores), async () => Buffer.alloc(FB * scores.length)), odds, opts);
+  assert.strictEqual((await mc.check(mp4, { cfg: sCfg, deps: vidS(0.04, [sc(0), sc(0.7), sc(0), sc(0.65), sc(0)]) })).verdict, 'ok', 'two flagged frames that the strong model clears');
+  assert.strictEqual((await mc.check(mp4, { cfg: sCfg, deps: vidS(0.9, [sc(0), sc(0.7), sc(0), sc(0.65), sc(0)]) })).verdict, 'block', 'two flagged frames that it confirms');
+  assert.strictEqual((await mc.check(mp4, { cfg: sCfg, deps: vidS(0.9, [sc(0), sc(0.7), sc(0), sc(0), sc(0)]) })).verdict, 'blur', 'one frame that the strong model confirms: blurred, as with the small model (two block, one certain one blocks)');
+  assert.strictEqual((await mc.check(mp4, { cfg: sCfg, deps: vidS(0.5, [sc(0), sc(0.7), sc(0), sc(0), sc(0)]) })).verdict, 'ok', 'one doubtful frame is a blip');
+  r = await mc.check(mp4, { cfg: sCfg, deps: vidS(0.04, [sc(0.7), sc(0.7), sc(0), sc(0), sc(0.7), sc(0)]) });
+  assert.deepStrictEqual([r.verdict, r.looked], ['ok', 6], 'the whole video is still looked at when two flagged frames are cleared');
+  assert.strictEqual((await mc.check(mp4, { cfg: sCfg, deps: vidS(0, [sc(0), sc(0.7), sc(0), sc(0.65), sc(0)], { throws: true }) })).verdict, 'block', 'strong model not available: two explicit frames block as before');
+  assert.strictEqual((await mc.check(mp4, { cfg: sCfg, deps: vidS(0.9, [sc(0), sc(0.98), sc(0), sc(0), sc(0)]) })).verdict, 'block', 'a certain frame blocks at once');
+  step('strong model: replaces the small model\'s explicit odds, falls back to the small model when it cannot run');
 }
 
 function ffmpegPath() {
@@ -137,6 +226,12 @@ async function real() {
   if (!files.webp) console.log('! WebP was not tested: this ffmpeg cannot write one');
   assert.ok(files.png && files.mp4, 'ffmpeg should be able to make these');
   step('real files: PNG, WebP, GIF and MP4 go through ffmpeg and the model (' + Math.round((Date.now() - started) / 1000) + 's)');
+
+  const views = await mc.moreViews(files.png, cfg);
+  assert.strictEqual(views.length, FB * 5, 'a picture is cut into its middle square and four quarters');
+  const tiny = await mc.moreViews(makePng(1, 1), cfg);
+  assert.ok(tiny.length % FB === 0 && tiny.length <= FB * 5, 'a picture too small to quarter gives fewer views, and does not throw');
+  step('real second-opinion views: five from a picture, none or fewer from a tiny one');
 
   const renamed = await mc.check(files.mp4, { cfg });
   assert.strictEqual(renamed.kind, 'video', 'a video is a video whatever its name is');
