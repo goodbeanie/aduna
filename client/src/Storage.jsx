@@ -4,7 +4,7 @@ import { Icon, Modal } from './ui.jsx';
 import { askConfirm, toast } from './Dialogs.jsx';
 import { homeCountry } from './region.js';
 import Plans, { perksFor } from './Plans.jsx';
-import { setStorageFullHandler, setPlusLimitHandler, sizeLabel } from './files.js';
+import { setStorageFullHandler, setPlusLimitHandler, setOwnUploadLimit, sizeLabel } from './files.js';
 
 // The storage plan: a usage bar above the profile bar, the plan window, the cleanup window (when a plan's 10 GB is full) and the checkout.
 // The server decides everything (server/storage.js); this only draws it.
@@ -127,7 +127,7 @@ function LimitForm({ current, onSave, busy, saveLabel = 'Save', max = 10, requir
   );
 }
 
-function PlanModal({ s, onClose, onSubscribe, onManage, onBilling, onCancelPlan, onSaveLimit, busy }) {
+function PlanModal({ s, onClose, onSubscribe, onBilling, onCancelPlan, busy }) {
   const pct = s.limit ? Math.min(100, Math.round((s.used / s.limit) * 100)) : 0;
   const own = s.plans ? s.plans.find((p) => p.rank === s.planId) : null; // the plan they have, which may be Spark (no storage, so s.plan is Plus)
   return (
@@ -146,8 +146,6 @@ function PlanModal({ s, onClose, onSubscribe, onManage, onBilling, onCancelPlan,
           <p className="st-note">{s.lifetime ? 'Aduna Plus is on for this account for good.' : s.renews ? `Renews around ${day(s.paidThrough)} for $${((s.currency === 'cad' ? s.plan.cadCents : s.plan.cents) / 100).toFixed(2)}${s.currency === 'cad' ? ' CAD' : ''}.` : `Your plan ends on ${day(s.paidThrough)}. Your files are kept for 14 days after that.`} Your files stay yours and never get cleared to make room for anyone else.</p>
           <p className="st-head">Included with {s.plan.name}</p>
           <ul className="st-perks st-included">{perksFor(s.plan).map((p) => <li key={p}>{p}</li>)}</ul>
-          <p className="st-head">Upload limit <span>(optional)</span></p>
-          <LimitForm current={s.uploadLimit} max={Math.round(s.limit / GB)} onSave={onSaveLimit} busy={busy} requireChange />
         </>
       ) : (
         <>
@@ -169,8 +167,8 @@ function PlanModal({ s, onClose, onSubscribe, onManage, onBilling, onCancelPlan,
           {s.status === 'ended' && <p className="st-note">Your last plan ended{s.paidThrough ? ' on ' + day(s.paidThrough) : ''}. Files are kept for 14 days after that, then the normal clean-up applies again.</p>}
         </>
       )}
+      <p className="st-note muted small">Your files, messages, profile and upload limit are in Settings &rsaquo; Storage.</p>
       <div className="st-actions">
-        <button className="btn st-left" onClick={onManage}>Manage files</button>
         {s.planId && !s.paused && <a className="btn" href="/payments">Payments</a>}
         {s.planId && !s.lifetime && s.status !== 'none' && <button className="btn" onClick={onBilling} disabled={busy}>Billing</button>}
         {s.renews && <button className="btn danger-btn" onClick={onCancelPlan} disabled={busy}>Cancel plan</button>}
@@ -191,11 +189,12 @@ export function StorageDock({ storage, setStorage }) {
 
   const reload = useCallback(() => api('/storage').then(setStorage).catch(() => {}), [setStorage]);
   useEffect(() => {
-    const open = (e) => { const d = e.detail || {}; if (d.files) setModal('files'); else if (d.plan) subscribeRef.current(d.plan); else setModal('plan'); };
+    const open = (e) => { const d = e.detail || {}; if (d.plan) subscribeRef.current(d.plan); else setModal('plan'); };
     window.addEventListener('aduna:plus', open);
     return () => window.removeEventListener('aduna:plus', open);
   }, []);
   useEffect(() => { reload(); const f = () => reload(); window.addEventListener('focus', f); return () => window.removeEventListener('focus', f); }, [reload]);
+  useEffect(() => { setOwnUploadLimit(storage ? storage.uploadLimit : 0); }, [storage]); // the per-file limit, so a too-big file is refused before it is sent
 
   // an upload that does not fit asks for the cleanup window and waits for the answer
   useEffect(() => {
@@ -279,14 +278,13 @@ export function StorageDock({ storage, setStorage }) {
         {s.subscriber && s.limit && <span className="st-track"><i className={pct >= 95 ? 'full' : pct >= 80 ? 'warn' : ''} style={{ width: fillPct(s.used, s.limit) + '%' }} /></span>}
         {!s.subscriber && s.freeLimit && <span className="st-track"><i className={s.readOnly || freePct >= 95 ? 'full' : freePct >= 80 ? 'warn' : ''} style={{ width: fillPct(s.used, s.freeLimit) + '%' }} /></span>}
       </button>
-      {modal === 'plan' && <PlanModal s={s} busy={busy} onClose={() => setModal(null)} onSubscribe={(plan) => { setModal(null); subscribe(plan); }} onManage={() => setModal('files')} onBilling={billing} onCancelPlan={cancelPlan} onSaveLimit={(gb) => saveLimit(gb)} />}
+      {modal === 'plan' && <PlanModal s={s} busy={busy} onClose={() => setModal(null)} onSubscribe={(plan) => { setModal(null); subscribe(plan); }} onBilling={billing} onCancelPlan={cancelPlan} />}
       {ask && (
         <Modal title="Do you want a storage limit?" onClose={() => { ask.resolve(false); setAsk(null); }}>
           <p className="st-note">With Plus your files are never removed. You can keep uploading with no limit, or set one yourself so uploads stop at a size you choose. You can change this any time in Storage.</p>
           <LimitForm current={null} onSave={(gb) => saveLimit(gb, true)} busy={busy} saveLabel="Save and upload" />
         </Modal>
       )}
-      {modal === 'files' && <CleanupModal onDone={() => { setModal('plan'); reload(); }} onCancel={() => setModal('plan')} />}
       {full && <CleanupModal needed={full.needed} fileName={full.fileName} limitMB={full.freeLimitMB || 0} readOnly={!!full.readOnly} plusBytes={s.plan.bytes}
         onUpgrade={full.canUpgrade && s.purchases ? () => { finishFull(false); subscribe(); } : null}
         onDone={() => finishFull(true)} onCancel={() => finishFull(false)} />}
@@ -297,18 +295,180 @@ export function StorageDock({ storage, setStorage }) {
 const CATEGORIES = [
   { id: 'files', label: 'Files', icon: 'file', note: 'Photos, videos and other attachments you sent' },
   { id: 'messages', label: 'Messages', icon: 'message', note: 'Everything you wrote in servers, groups and DMs' },
-  { id: 'avatar', label: 'Profile picture', icon: 'user', note: 'Your picture, including its animated copy' },
-  { id: 'banner', label: 'Banner', icon: 'camera', note: 'Your banner, including its animated copy' },
+  { id: 'profile', label: 'Profile', icon: 'user', note: 'Profile picture, banner, song, username, display name, bio and the rest of your profile' },
 ];
 
-// Settings > Storage: the same usage as the bar, split by what took the room. Each kind is a shade of the accent colour (see 18-storage.css).
+// The file manager inside Settings > Storage: all your files, oldest first, tick some and delete them.
+function FileManager({ onChanged }) {
+  const [files, setFiles] = useState(null);
+  const [pick, setPick] = useState(new Set());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const load = useCallback(() => api('/storage/files').then((r) => { setFiles(r.files); setPick(new Set()); }).catch((e) => setErr(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  const sum = useMemo(() => (files || []).filter((f) => pick.has(f.id)).reduce((t, f) => t + f.size, 0), [files, pick]);
+  const toggle = (id) => setPick((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  async function remove() {
+    if (!(await askConfirm({ title: 'Delete files', body: `Delete ${pick.size} file${pick.size === 1 ? '' : 's'}? Messages that held them will show them as expired.`, confirmLabel: 'Delete' }))) return;
+    setBusy(true); setErr('');
+    try { await api('/storage/delete', { method: 'POST', body: { ids: [...pick] } }); toast('Files deleted.'); await load(); onChanged?.(); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  return (
+    <div className="st-section">
+      <p className="st-head">File manager</p>
+      {err && <p className="error-text">{err}</p>}
+      {!files && !err && <p className="muted small">Loading your files…</p>}
+      {files && files.length === 0 && <p className="muted small">You have no stored files.</p>}
+      {files && files.length > 0 && (
+        <>
+          <ul className="st-list" aria-label="Your files, oldest first">
+            {files.map((f) => {
+              const t = typeInfo(f);
+              return (
+                <li key={f.id}>
+                  <label className={'st-row keep-case' + (pick.has(f.id) ? ' on' : '')}>
+                    <input type="checkbox" checked={pick.has(f.id)} onChange={() => toggle(f.id)} />
+                    <span className="st-ico"><Icon name={t.icon} size={18} /></span>
+                    <span className="st-main">
+                      <span className="st-name">{f.name || t.label}</span>
+                      <span className="st-sub">{WHERE[f.where] || 'File'} · {day(f.createdAt)}</span>
+                    </span>
+                    <span className="st-type">{t.label}</span>
+                    <b className="st-size">{fmt(f.size)}</b>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="st-actions">
+            <span className="muted small">{pick.size ? `${pick.size} selected · ${fmt(sum)}` : 'Nothing selected'}</span>
+            <button className="btn" onClick={() => setPick(pick.size === files.length ? new Set() : new Set(files.map((f) => f.id)))} disabled={busy}>{pick.size === files.length ? 'Select none' : 'Select all'}</button>
+            <button className="btn primary" onClick={remove} disabled={busy || !pick.size}><Icon name="trash" size={14} /> {busy ? 'Deleting…' : 'Delete selected'}</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// An upload limit of your own, for everyone (free or Plus): the biggest a single file can be. None = a file can be any size (your storage still counts).
+function UploadLimit({ s, onSaved }) {
+  const MB = 1024 ** 2;
+  const maxMB = Math.floor((s.uploadLimitMax || GB) / MB);
+  const cur = s.uploadLimit || 0;
+  const [mode, setMode] = useState(cur ? 'set' : 'none');
+  const [unit, setUnit] = useState(cur >= GB ? 'GB' : 'MB');
+  const [val, setVal] = useState(cur ? String(Math.round((cur / (cur >= GB ? GB : MB)) * 10) / 10) : '500');
+  const [busy, setBusy] = useState(false);
+  const mb = Number(val) * (unit === 'GB' ? 1024 : 1);
+  const valid = mode === 'none' || (Number.isFinite(mb) && mb >= 1 && mb <= maxMB);
+  const changed = mode === 'none' ? !!cur : !cur || Math.round(mb) !== Math.round(cur / MB);
+  async function save() {
+    setBusy(true);
+    try {
+      const r = await api('/storage/limit', { method: 'POST', body: { mb: mode === 'none' ? null : Math.round(mb) } });
+      toast(mode === 'none' ? 'Upload limit removed.' : `Upload limit set to ${fmt(Math.round(mb) * MB)}.`);
+      onSaved?.(r);
+    } catch (e) { toast(e.message, 'error'); }
+    setBusy(false);
+  }
+  return (
+    <div className="st-section">
+      <p className="st-head">Upload limit <span>(optional)</span></p>
+      <div className="st-limit" role="radiogroup" aria-label="Upload limit">
+        <label className={'st-row st-radio keep-case' + (mode === 'none' ? ' on' : '')}>
+          <input type="radio" name="own-limit" checked={mode === 'none'} onChange={() => setMode('none')} />
+          <span className="st-main"><span className="st-name">No upload limit</span><span className="st-sub">A file can be any size. Only your storage counts.</span></span>
+        </label>
+        <label className={'st-row st-radio keep-case' + (mode === 'set' ? ' on' : '')}>
+          <input type="radio" name="own-limit" checked={mode === 'set'} onChange={() => setMode('set')} />
+          <span className="st-main"><span className="st-name">Set an upload limit</span><span className="st-sub">Each file can be at most this big. A bigger file is refused. You can change it any time.</span></span>
+          {mode === 'set' && (
+            <span className="st-gb">
+              <input type="number" min="1" step="1" value={val} onChange={(e) => setVal(e.target.value)} aria-label="Upload limit" aria-invalid={!valid} />
+              <select className="st-unit" value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit"><option>MB</option><option>GB</option></select>
+            </span>
+          )}
+        </label>
+        {mode === 'set' && !valid && <p className="st-hint">Enter a size from 1 MB to {fmt(maxMB * MB)}.</p>}
+        <button className="btn primary" onClick={save} disabled={busy || !valid || !changed}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+// Auto-remove, for everyone and OFF by default (nobody needs it): your own messages and/or files older than a time you pick are removed for you.
+function AutoRemove({ s, onSaved }) {
+  const days = s.autoRemoveDays || [1, 7, 30, 90, 180, 365];
+  const cur = s.autoRemove;
+  const label = (d) => (d === 1 ? '1 day' : d === 7 ? '1 week' : d === 30 ? '1 month' : d === 90 ? '3 months' : d === 180 ? '6 months' : d === 365 ? '1 year' : d + ' days');
+  const [on, setOn] = useState(!!cur);
+  const [n, setN] = useState(cur ? cur.days : 30);
+  const [msgs, setMsgs] = useState(cur ? cur.messages : true);
+  const [files, setFiles] = useState(cur ? cur.files : true);
+  const [busy, setBusy] = useState(false);
+  const valid = !on || msgs || files;
+  const changed = on ? !cur || cur.days !== n || cur.messages !== msgs || cur.files !== files : !!cur;
+  async function save() {
+    if (on && !(await askConfirm({ title: 'Turn on auto-remove', body: `Your own ${msgs && files ? 'messages and files' : msgs ? 'messages' : 'files'} older than ${label(n)} will be deleted automatically, including ones that are already that old. Other people\u2019s messages stay. This cannot be undone.`, confirmLabel: 'Turn on' }))) return;
+    setBusy(true);
+    try {
+      const r = await api('/storage/auto-remove', { method: 'POST', body: on ? { days: n, messages: msgs, files, confirm: true } : { days: null } });
+      toast(on ? `Auto-remove is on: older than ${label(n)}.` : 'Auto-remove is off.');
+      onSaved?.(r);
+    } catch (e) { toast(e.message, 'error'); }
+    setBusy(false);
+  }
+  return (
+    <div className="st-section">
+      <p className="st-head">Auto-remove <span>(optional)</span></p>
+      <div className="st-limit" role="radiogroup" aria-label="Auto-remove">
+        <label className={'st-row st-radio keep-case' + (!on ? ' on' : '')}>
+          <input type="radio" name="auto-remove" checked={!on} onChange={() => setOn(false)} />
+          <span className="st-main"><span className="st-name">Off</span><span className="st-sub">Nothing is removed unless you delete it yourself.</span></span>
+        </label>
+        <label className={'st-row st-radio keep-case' + (on ? ' on' : '')}>
+          <input type="radio" name="auto-remove" checked={on} onChange={() => setOn(true)} />
+          <span className="st-main"><span className="st-name">Remove old items automatically</span><span className="st-sub">Your own messages and files older than the time you pick are deleted for you.</span></span>
+          {on && (
+            <span className="st-gb">
+              <select className="st-unit" value={n} onChange={(e) => setN(Number(e.target.value))} aria-label="Older than">{days.map((d) => <option key={d} value={d}>{label(d)}</option>)}</select>
+            </span>
+          )}
+        </label>
+        {on && (
+          <>
+            <label className="st-row keep-case"><input type="checkbox" checked={msgs} onChange={(e) => setMsgs(e.target.checked)} /><span className="st-main"><span className="st-name">Messages</span></span></label>
+            <label className="st-row keep-case"><input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} /><span className="st-main"><span className="st-name">Files</span></span></label>
+            {!valid && <p className="st-hint">Pick messages, files or both.</p>}
+          </>
+        )}
+        <button className="btn primary" onClick={save} disabled={busy || !valid || !changed}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+// Settings > Storage: the same usage as the bar, split by what took the room, plus the file manager, Clear messages and your upload limit.
+// Each kind is a shade of the accent colour (see 18-storage.css).
 export function StorageSettings({ storage }) {
   const [s, setS] = useState(storage);
   const [err, setErr] = useState('');
+  const [clearing, setClearing] = useState(false);
   useEffect(() => { if (storage) setS(storage); }, [storage]);
-  useEffect(() => { api('/storage').then(setS).catch((e) => setErr(e.message)); }, []);
+  const refresh = useCallback(() => api('/storage').then(setS).catch((e) => setErr(e.message)), []);
+  useEffect(() => { refresh(); }, [refresh]);
+  async function clearMessages() {
+    if (!(await askConfirm({ title: 'Clear your messages', body: 'This deletes every message you wrote in servers, groups and DMs, and the files attached to them. Other people\u2019s messages stay. This cannot be undone.', confirmLabel: 'Clear messages' }))) return;
+    setClearing(true);
+    try { const r = await api('/storage/clear-messages', { method: 'POST', body: { confirm: true } }); setS(r); toast(`${r.removed.toLocaleString()} message${r.removed === 1 ? '' : 's'} cleared.`); }
+    catch (e) { toast(e.message, 'error'); }
+    setClearing(false);
+  }
   if (!s) return err ? <p className="error-text">{err}</p> : <p className="muted small">Loading…</p>;
-  const b = s.breakdown || { files: s.used, messages: 0, messageCount: 0, avatar: 0, banner: 0 };
+  const b = s.breakdown || { files: s.used, messages: 0, messageCount: 0, profile: 0 };
   const limit = s.subscriber ? s.limit : s.freeLimit;
   const scale = limit || s.used || 1; // with no limit the bar shows how the used part is shared out
   const pct = limit ? Math.min(100, Math.round((s.used / limit) * 100)) : 0;
@@ -329,17 +489,18 @@ export function StorageSettings({ storage }) {
             <span className={'st-swatch st-' + c.id} aria-hidden="true"><Icon name={c.icon} size={16} /></span>
             <span className="st-main">
               <span className="st-name">{c.label}</span>
-              <span className="st-sub">{c.id === 'messages' ? `${b.messageCount.toLocaleString()} message${b.messageCount === 1 ? '' : 's'} · ` : ''}{c.note}</span>
+              <span className="st-sub">{c.id === 'messages' ? `${(b.messageCount || 0).toLocaleString()} message${b.messageCount === 1 ? '' : 's'} · ` : ''}{c.note}</span>
             </span>
             <b className="st-size">{fmt(b[c.id] || 0)}</b>
+            {c.id === 'messages' && <button className="btn danger-btn" onClick={clearMessages} disabled={clearing || !b.messageCount}><Icon name="trash" size={14} /> {clearing ? 'Clearing…' : 'Clear messages'}</button>}
           </li>
         ))}
       </ul>
-      <p className="st-note">Messages are never removed to make room. They stay until you delete them. Attachments are the only thing that can be cleared{s.subscriber ? '.' : ', and on free storage old ones can expire.'}</p>
-      <div className="st-actions">
-        {!s.subscriber && s.purchases && <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('aduna:plus'))}><Icon name="bag" size={14} /> Get {fmt(s.plan.bytes)}</button>}
-        <button className="btn primary" onClick={() => window.dispatchEvent(new CustomEvent('aduna:plus', { detail: { files: true } }))}>Manage files</button>
-      </div>
+      <p className="st-note">Messages are never removed to make room. They stay until you delete them, or until your own auto-remove time if you turn it on. Attachments are the only thing that can be cleared{s.subscriber ? '.' : ', and on free storage old ones can expire.'}</p>
+      {!s.subscriber && s.purchases && <div className="st-actions"><button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('aduna:plus'))}><Icon name="bag" size={14} /> Get {fmt(s.plan.bytes)}</button></div>}
+      <UploadLimit key={s.uploadLimit || 'none'} s={s} onSaved={setS} />
+      <AutoRemove key={s.autoRemove ? `${s.autoRemove.days}-${s.autoRemove.messages}-${s.autoRemove.files}` : 'off'} s={s} onSaved={setS} />
+      <FileManager onChanged={refresh} />
     </>
   );
 }

@@ -90,7 +90,7 @@ export function SettingsScreen({ me, storage = null, initialTab = 'profile', onC
           {tab === 'activity' && <><h1>{t('tabActivity')}</h1><ActivitySettings me={me} onSaved={onSaved} /></>}
           {tab === 'recap' && recap && recap.year && <><h1>{t('Year in review')}</h1><RecapSettings me={me} recap={recap} /></>}
           {tab === 'voice' && <><h1>{t('tabVoice')}</h1><VoiceSettings me={me} /></>}
-          {tab === 'security' && <><h1>{t('tabSecurity')}</h1><SecuritySettings me={me} onSaved={onSaved} getSocketId={getSocketId} /></>}
+          {tab === 'security' && <><h1>{t('tabSecurity')}</h1><SecuritySettings me={me} onSaved={onSaved} getSocketId={getSocketId} onLogout={onLogout} /></>}
           {tab === 'whatsnew' && <><h1>{t('tabWhatsNew')}</h1><WhatsNewSettings /></>}
           {tab === 'storage' && <><h1>{t('Storage')}</h1><StorageSettings storage={storage} /></>}
           {tab === 'pages' && <><h1>{t('External pages')}</h1><ExternalPages me={me} /></>}

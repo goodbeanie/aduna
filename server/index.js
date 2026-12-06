@@ -11,7 +11,7 @@ const { sniffImage, sniffAny, cleanGif, stillGif, trimImage } = require('./image
 const animated = require('./animated'); // animated profile pictures, banners and server icons (a GIF cut to size with ffmpeg)
 const credits = require('./credits');
 const storagePlan = require('./storage');
-const storageBudgetLib = require('./storage-budget'); // how much a free person may keep (see the file's header); on unless FREE_STORAGE_CAP=0
+const storageBudgetLib = require('./storage-budget'); // how much a free person may keep (see the file's header); off unless FREE_STORAGE_CAP=1
 const artistsLib = require('./artists'); // artists: apply, get reviewed, sell badges in the shop (see the "artists" block below)
 const affiliateLib = require('./affiliate'); // affiliates: send a video about Aduna, get reviewed, earn credits (see the "affiliates" block below)
 const foundingLib = require('./founding'); // the first 1,000 people to join get the Founding Member badge (see founding.js)
@@ -121,7 +121,9 @@ const referencedImages = () => new Set([
   ...postsLib.imageIds(store.db.posts), // the pictures of posts
 ].filter(Boolean));
 const now = () => Date.now();
-const MAX_FILE = 20 * 1024 * 1024;          // largest file a person can attach
+// No per-file limit any more: how much a person can upload is their storage (plan or free limit) and the custom limit they may set in Storage.
+// This is only the ceiling for one request, so the server never has to hold an enormous file in memory (FILE_CEILING_MB, default 1024).
+const MAX_FILE = Math.max(20, Number(process.env.FILE_CEILING_MB) || 1024) * 1024 * 1024;
 const FILE_SLACK = 4096;                    // DM files are encrypted in the browser, which adds a few bytes
 // Attachments are NOT removed because of their age. They only go when space runs out (makeRoom in the upload route: the oldest files of
 // people without Aduna Plus make way for new ones, and a person over their free limit has to delete some). A server owner who wants an
@@ -2123,7 +2125,7 @@ app.post('/api/files', auth, safetyHeader, fileLimiter, express.raw({ type: '*/*
   const voiceUp = req.query.kind === 'channel' && isVoiceAtt(upName, upMime) && buf.length <= 10 * 1024 * 1024;
   const scope = fileScope(req.user.id, req.query.kind, String(req.query.target || ''), voiceUp);
   if (!scope) return res.status(403).json({ error: 'You cannot send files here' });
-  if (req.query.kind !== 'dm' && buf.length > MAX_FILE) return res.status(413).json({ error: 'File is too large (max 20 MB)' });
+  if (req.query.kind !== 'dm' && buf.length > MAX_FILE) return res.status(413).json({ error: `File is too large for this server (max ${Math.round(MAX_FILE / 1024 ** 2)} MB)` });
   // A channel file is not encrypted, so it is looked at here (before anything is made room for). DM and group files are ciphertext:
   // the sender's app checks those, and the readers' apps check them again.
   let real = null;
@@ -2133,22 +2135,27 @@ app.post('/api/files', auth, safetyHeader, fileLimiter, express.raw({ type: '*/*
     // a recorded voice message must really be audio: a zip or a PDF with a voice message's name is refused
     if (voiceUp && real.kind !== 'audio' && real.kind !== 'video' && real.kind !== 'unknown') return res.status(403).json({ error: 'You cannot send files here' });
   }
-  // Plus has the plan's 10 GB; a person may also set a smaller upload limit of their own (optional, nothing asks them).
-  if (storagePlan.isSubscriber(req.user, now())) {
-    const mine = storagePlan.plusLimitOf(req.user);
-    const over = storagePlan.overQuota((await store.userStorage(req.user.id)).total, buf.length, storagePlan.effectiveLimit(req.user));
-    const planSize = storagePlan.planBytes(req.user);
-    if (over) return res.status(409).json({ error: mine !== null && mine < planSize ? 'You reached the upload limit you set' : 'Your storage is full', code: 'storage_full', ...over, selfSet: mine !== null && mine < planSize });
-  } else {
-    // a free person has a limit of their own while the free-storage cap is on (server/storage-budget.js). Over it, new attachments are refused,
-    // nothing is deleted, and the app opens the cleanup window (with a Get 10 GB button) through the same 'storage_full' answer a full plan uses.
-    const cap = storageBudget.limitBytes();
-    if (cap !== null) {
-      const used = (await store.userStorage(req.user.id)).total;
-      const over = storagePlan.overQuota(used, buf.length, cap);
-      if (over) return res.status(409).json({ error: used > cap ? 'Attachments are read-only: you are over the free storage limit. Delete some files or get more room, because older files could be removed.' : 'Your free storage is full', code: 'storage_full', ...over,
-        readOnly: used > cap, freeLimitMB: storageBudget.view().limitMB, canUpgrade: true, plusBytes: storagePlan.PLAN.bytes });
+  // How much this person may keep: the plan (Plus 10 GB, Premium 20 GB) or the free limit.
+  const sub = storagePlan.isSubscriber(req.user, now());
+  // The upload limit a person may set in Storage (free or Plus, optional) is per file: one upload bigger than it is refused. It does not
+  // count their total storage. DM and group files are encrypted in the browser, which adds a few bytes.
+  const mine = storagePlan.customLimitOf(req.user);
+  if (mine !== null && buf.length > mine + (req.query.kind === 'channel' ? 0 : FILE_SLACK)) {
+    return res.status(413).json({ error: `This file is over the upload limit you set (${Math.round(mine / 1024 ** 2)} MB). You can change it in Settings > Storage.`, code: 'upload_limit' });
+  }
+  const limit = sub ? storagePlan.planBytes(req.user) : storageBudget.limitBytes(); // null: a free person with no cap switched on
+  if (limit !== null) {
+    const used = (await store.userStorage(req.user.id)).total;
+    const over = storagePlan.overQuota(used, buf.length, limit);
+    if (over) {
+      if (sub) return res.status(409).json({ error: 'Your storage is full', code: 'storage_full', ...over, selfSet: false });
+      // a free person's own limit (server/storage-budget.js). Over it, new attachments are refused, nothing is deleted, and the app opens the
+      // cleanup window (with a Get 10 GB button) through the same 'storage_full' answer a full plan uses.
+      return res.status(409).json({ error: used > limit ? 'Attachments are read-only: you are over the free storage limit. Delete some files or get more room, because older files could be removed.' : 'Your free storage is full', code: 'storage_full', ...over,
+        readOnly: used > limit, freeLimitMB: storageBudget.view().limitMB, canUpgrade: true, plusBytes: storagePlan.PLAN.bytes });
     }
+  }
+  if (!sub) {
     // everybody else shares the pool: when it is full, the oldest files of people without a plan make way
     const out = await storagePlan.makeRoom({ store, bytes: buf.length + 64, protect: storagePlan.protectedIds(db(), now()) });
     if (out.length) flagGone(out);
@@ -4982,14 +4989,96 @@ async function moderationSweep() {
   return out;
 }
 
+// Reactions and poll votes a person left on other people's channel messages (the group ones are taken off in groups.eraseUser).
+function forgetReactions(id) {
+  for (const m of Object.values(db().messages)) {
+    let reacted = false, voted = false;
+    for (const [emoji, who] of Object.entries(m.reactions || {})) {
+      if (!Array.isArray(who) || !who.includes(id)) continue;
+      const rest = who.filter((x) => x !== id);
+      if (rest.length) m.reactions[emoji] = rest; else delete m.reactions[emoji];
+      reacted = true;
+    }
+    for (const o of (m.poll && m.poll.options) || []) {
+      if (Array.isArray(o.votes) && o.votes.includes(id)) { o.votes = o.votes.filter((x) => x !== id); voted = true; }
+    }
+    if (reacted) io.to('channel:' + m.channelId).emit('reaction:update', { kind: 'channel', messageId: m.id, reactions: m.reactions });
+    if (voted) io.to('channel:' + m.channelId).emit('poll:update', { channelId: m.channelId, messageId: m.id, poll: m.poll });
+  }
+}
+// What other people kept about a person: who they blocked, whose DMs they muted, which chats they hid.
+function forgetSocial(id) {
+  for (const o of Object.values(db().users)) {
+    let hit = false;
+    for (const key of ['blocked', 'mutedDms']) {
+      if (Array.isArray(o[key]) && o[key].includes(id)) { o[key] = o[key].filter((x) => x !== id); hit = true; }
+    }
+    if (o.hiddenDms && id in o.hiddenDms) { delete o.hiddenDms[id]; hit = true; }
+    if (hit) socialChanged(o.id);
+  }
+}
+// Reports the person filed on servers, bots, accounts, themes and emoji (the ones on posts go in postsLib.removeUser), and boosts they paid for
+// on servers they were only a member of.
+function forgetFiled(id) {
+  const mine = (r) => r && r.by === id;
+  for (const col of [db().servers, db().bots, db().users, db().themes]) {
+    for (const x of Object.values(col || {})) if (Array.isArray(x.reports) && x.reports.some(mine)) x.reports = x.reports.filter((r) => !mine(r));
+  }
+  for (const e of Object.values(db().emojis)) if (Array.isArray(e.reports) && e.reports.includes(id)) e.reports = e.reports.filter((x) => x !== id);
+  for (const s of Object.values(db().servers)) {
+    if (!Array.isArray(s.boosts) || !s.boosts.some((b) => b.userId === id)) continue;
+    s.boosts = s.boosts.filter((b) => b.userId !== id);
+    broadcastServer(s);
+  }
+}
+// What a person made or answered in a server they only belonged to. Returns the ids of the stored sounds to delete.
+function scrubServer(s, id) {
+  const audio = [];
+  if (Array.isArray(s.sounds)) s.sounds = s.sounds.filter((x) => { if (x.by !== id) return true; audio.push(x.audio); return false; });
+  if (Array.isArray(s.webhooks)) s.webhooks = s.webhooks.filter((h) => h.userId !== id); // a webhook keeps its maker's display name
+  if (Array.isArray(s.gatherings)) {
+    s.gatherings = s.gatherings.filter((g) => g.by !== id);
+    for (const g of s.gatherings) if (g.rsvps) delete g.rsvps[id];
+  }
+  if (Array.isArray(s.automodLog)) s.automodLog = s.automodLog.filter((l) => l.userId !== id); // the log keeps a preview of the blocked text
+  if (Array.isArray(s.allowed)) s.allowed = s.allowed.filter((x) => x !== id);
+  automodLib.forgive(s, id);
+  for (const c of s.channels || []) {
+    if (!Array.isArray(c.todos)) continue;
+    c.todos = c.todos.filter((t) => t.by !== id);
+    for (const t of c.todos) if (t.doneBy === id) t.doneBy = null;
+  }
+  return audio.filter(Boolean);
+}
+// An artist's shop items. Ones nobody else owns are deleted with their pictures; ones other people bought stay for them, off sale and with
+// no link back to the artist. Returns the ids of the stored pictures to delete.
+function dropArtistItems(id) {
+  const images = [];
+  for (const b of Object.values(db().badges)) {
+    if (b.artistId !== id) continue;
+    if (ownersOf(b.id, id)) { delete b.artistId; delete b.createdBy; delete b.reviewNote; b.price = null; continue; }
+    if (b.image) images.push(b.image);
+    images.push(...stickersLib.stickersOf(b).map((x) => x.id));
+    delete db().badges[b.id];
+  }
+  return images;
+}
+
 // Deleting an account turns the record into an empty shell with the same id ("Deleted user", no email, no keys, no password), so old messages, DMs and
 // groups still point at something. Everything else of theirs goes: they are signed out everywhere; servers they own are deleted (the others they simply
 // leave); friendships, bots and uploaded pictures are removed; and with `purge` their channel messages too. Direct messages are end-to-end
 // encrypted and belong to both people, so they stay. The username and email become free to register again (suspend keeps them reserved).
-async function deleteAccount(u, { purge }) {
-  const id = u.id, out = { servers: 0, serversDeleted: 0, messages: 0, bots: 0 };
+// With `full` (the person deleting their OWN account, POST /api/me/delete) it goes further and removes everything from or about them: all
+// their direct messages (sent and received), group messages and group memberships, every file they uploaded, their emoji and themes, their
+// profile song, their sign-up application and their call history, plus their game progress, their reactions and poll votes, their shop items,
+// and what they added in servers they only belonged to (sounds, webhooks, events, to-do items). Only the bare "Deleted user" shell stays, and the payment records the
+// law makes us keep.
+async function deleteAccount(u, { purge, full = false }) {
+  const id = u.id, out = { servers: 0, serversDeleted: 0, messages: 0, bots: 0, dms: 0, groups: 0, files: 0 };
   const avatar = u.avatarImage || null, banner = u.bannerImage || null, avatarAnim = u.avatarAnim || null, bannerAnim = u.bannerAnim || null;
+  const song = (u.song && u.song.id) || null, mail = String(u.email || '').toLowerCase(), uname = String(u.username || '').toLowerCase();
   const passHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10); // nobody knows this password
+  const imageIds = song ? [song] : [];
   await revokeAllSessions(u);
   const shell = {
     id, username: 'deleted-' + crypto.randomBytes(4).toString('hex'), passHash, displayName: 'Deleted user', bio: '', avatarColor: '#8c6b4f', avatarEmoji: '',
@@ -4998,7 +5087,7 @@ async function deleteAccount(u, { purge }) {
   for (const k of Object.keys(u)) delete u[k];
   Object.assign(u, shell);
   recap.forget(RECAP_DIR, id);
-  if (db().artists && db().artists[id]) delete db().artists[id];
+  if (db().artists && db().artists[id]) { imageIds.push(...(db().artists[id].pieces || []).filter(Boolean)); delete db().artists[id]; } // the pieces of their application go too
   if (db().affiliates && db().affiliates[id]) delete db().affiliates[id]; // their videos and link name go with the account
   const postImages = postsLib.removeUser(db().posts, id); // their posts go, and their likes and comments on other people's
   followsLib.removeUser(db().follows, id); // and who they follow and who follows them
@@ -5011,6 +5100,7 @@ async function deleteAccount(u, { purge }) {
     if (s.memberRoles) delete s.memberRoles[id];
     if (s.onboarded) delete s.onboarded[id];
     if (s.joinedAt) delete s.joinedAt[id];
+    if (full) imageIds.push(...scrubServer(s, id));
     broadcastServer(s);
   }
   for (const [k, f] of Object.entries(db().friendships)) {
@@ -5026,6 +5116,32 @@ async function deleteAccount(u, { purge }) {
     out.messages = mine.length;
     store.deleteFiles(mine.flatMap((m) => (m.attachments || []).map((a) => a.id).filter(Boolean))).catch((e) => console.error(e));
   }
+  if (full) {
+    const fileIds = [];
+    forgetReactions(id);
+    forgetSocial(id);
+    forgetFiled(id);
+    for (const col of [db().wordle, db().contexto, db().puzzle]) if (col && col[id]) delete col[id]; // their game progress and streaks
+    imageIds.push(...dropArtistItems(id));
+    // every direct message to or from them (the other person's copy goes too: it is data about this person)
+    for (const m of Object.values(db().dms).filter((x) => x.from === id || x.to === id)) {
+      delete db().dms[m.id];
+      fileIds.push(...(m.files || []));
+      io.to('user:' + m.from).to('user:' + m.to).emit('message:deleted', { kind: 'dm', messageId: m.id, convo: m.convo, from: m.from, to: m.to });
+      out.dms++;
+    }
+    const g = groups.actions.eraseUser(id); // their group messages, and they leave every group
+    out.groups = g.groups; out.messages += g.messages; fileIds.push(...g.files);
+    for (const r of Object.values(db().calllog)) if (r.a === id || r.b === id || String(r.convo || '').split(':').includes(id)) delete db().calllog[r.id];
+    for (const e of Object.values(db().emojis)) if (e.ownerId === id) { delete db().emojis[e.id]; if (e.imageId) imageIds.push(e.imageId); }
+    for (const t of Object.values(db().themes || {})) if (t.ownerId === id) delete db().themes[t.id];
+    for (const t of Object.values(db().devthemes || {})) if (t.ownerId === id) { for (const im of t.images || []) if (im.imageId) imageIds.push(im.imageId); delete db().devthemes[t.id]; }
+    for (const [k, a] of Object.entries(db().applications || {})) if ((mail && String(a.email || '').toLowerCase() === mail) || String(a.username || '').toLowerCase() === uname) delete db().applications[k];
+    fileIds.push(...(await store.userFiles(id)).map((r) => r.id)); // everything they uploaded, wherever it was sent
+    const gone = await store.deleteFiles([...new Set(fileIds)]);
+    if (gone.length) flagGone(gone);
+    out.files = gone.length;
+  }
   store.save();
   await store.flush();
   if (avatar) store.deleteImage(avatar).catch(() => {});
@@ -5033,6 +5149,7 @@ async function deleteAccount(u, { purge }) {
   if (avatarAnim) store.deleteImage(avatarAnim).catch(() => {});
   if (bannerAnim) store.deleteImage(bannerAnim).catch(() => {});
   for (const img of postImages) store.deleteImage(img).catch(() => {});
+  for (const img of imageIds) store.deleteImage(img).catch(() => {});
   return out;
 }
 // ----- the appropriateness checker (server/appropriate.js) -----
@@ -5120,6 +5237,29 @@ app.post('/api/admin/users/:id/delete', auth, adminOnly, ah(async (req, res) => 
   const name = u.username;
   const out = await deleteAccount(u, { purge: req.body?.purge !== false });
   adminLogAdd(req.user, 'delete account', name, `${out.serversDeleted} servers, ${out.messages} messages, ${out.bots} bots removed`);
+  res.json({ ok: true, ...out });
+}));
+
+// Delete my own account. Everything from or about the person is removed (deleteAccount with `full`): the account, servers they own, friendships,
+// bots, posts, every message (channels, DMs both ways, groups), every file and picture they uploaded, emoji, themes, profile song, call history and
+// their sign-up application. Only the bare "Deleted user" shell stays, so other people's lists do not break, plus the payment records the law makes
+// us keep. Asks for the password (and the 2FA code if it is on) and the username typed exactly; a running storage plan is cancelled first so
+// nobody is charged after deleting. The official server's owner has to hand it over first.
+app.post('/api/me/delete', auth, ah(async (req, res) => {
+  const u = req.user, b = req.body || {};
+  if (u.bot) return res.status(403).json({ error: 'Bots cannot delete accounts' });
+  if (str(b.confirm).trim().toLowerCase() !== String(u.username).toLowerCase()) return res.status(400).json({ error: 'Type your username exactly to confirm' });
+  const dflt = defaultServer();
+  if (dflt && dflt.ownerId === u.id) return res.status(400).json({ error: 'This account owns the official Aduna server. Transfer it first.' });
+  if (!(await passwordOk(req, res, u, b.password))) return;
+  if (u.totp && u.totp.enabled && !codeOk(req, res, u, b.code)) return;
+  loginGuard.success(u.username, req.ip);
+  if (storagePlan.activePlan(u, now()) && !storagePlan.hasLifetime(u) && credits.purchasesEnabled()) {
+    try { await storagePlan.cancelSubscription({ user: u, now: now() }); }
+    catch (e) { console.error('Could not cancel the plan before deleting an account:', e.message); return res.status(502).json({ error: 'Could not cancel your storage plan, so nothing was deleted. Cancel it from Manage billing, then try again.' }); }
+  }
+  const out = await deleteAccount(u, { purge: true, full: true });
+  adminLogAdd({ username: 'account owner' }, 'delete account', u.username, 'the person deleted their own account');
   res.json({ ok: true, ...out });
 }));
 
@@ -6278,12 +6418,36 @@ credits.register(app, {
   storageChanged: (uid) => { if (storageApi) storageApi.push(uid); },
   sponsoredEvent: (ev) => sponsoredLib.handleEvent(ev, db(), now()), // a sponsored server's payment or refund from Stripe's signed webhook
 });
+// Storage > Clear messages: removes every message this person wrote (channels, DMs, groups) and the attachments those messages held.
+// Other people's messages are never touched. Returns how many messages went. `before` (ms, optional): only messages older than that (Storage > Auto-remove).
+function clearMyMessages(uid, before = Infinity) {
+  let count = 0;
+  const fileIds = [];
+  for (const m of Object.values(db().messages).filter((x) => x.authorId === uid && (x.createdAt || 0) < before)) {
+    delete db().messages[m.id];
+    fileIds.push(...(m.attachments || []).map((a) => a.id).filter(Boolean));
+    io.to('channel:' + m.channelId).emit('message:deleted', { kind: 'channel', messageId: m.id, channelId: m.channelId });
+    count++;
+  }
+  for (const m of Object.values(db().dms).filter((x) => x.from === uid && (x.createdAt || 0) < before)) {
+    delete db().dms[m.id];
+    fileIds.push(...(m.files || []));
+    io.to('user:' + m.from).to('user:' + m.to).emit('message:deleted', { kind: 'dm', messageId: m.id, convo: m.convo, from: m.from, to: m.to });
+    count++;
+  }
+  const g = groups.actions.clearFrom(uid, before);
+  count += g.count; fileIds.push(...g.files);
+  store.save();
+  if (fileIds.length) store.deleteFiles(fileIds).then((gone) => { if (gone.length) flagGone(gone); }).catch((e) => console.error(e));
+  return count;
+}
 // Free storage budget: the free people's own limit, worked out every 6 hours from how many people pay (server/storage-budget.js).
-// Dry run (only logged) only when FREE_STORAGE_CAP=0 is set. Nothing is deleted when someone is over it: they just cannot add attachments.
+// Dry run (only logged) unless FREE_STORAGE_CAP=1 is set: by default free people have no limit. Nothing is deleted when someone is over it: they just cannot add attachments.
 const storageBudget = storageBudgetLib.create({
   store, db,
   isSubscriber: (u, t) => storagePlan.isSubscriber(u, t),
   isLifetime: (u) => storagePlan.hasLifetime(u),
+  fixedMB: process.env.FREE_LIMIT_MB === undefined || process.env.FREE_LIMIT_MB === '' ? 500 : Number(process.env.FREE_LIMIT_MB) || 0, // every free person gets this flat limit (500 MB); FREE_LIMIT_MB=0 goes back to the dynamic one (350 MB down)
   getMeta: (k) => store.getMeta(k), setMeta: (k, v) => store.setMeta(k, v),
   log: console,
 });
@@ -6294,6 +6458,7 @@ storageApi = storagePlan.register(app, {
   notify: (uid, v) => io.to('user:' + uid).emit('storage:update', v),
   userChanged: (uid) => { const u = db().users[uid]; if (u) emitUserUpdate(u); }, // the Plus badge on their profile turned on or off
   filesGone: (ids) => flagGone(ids),
+  clearMessages: (uid, before) => clearMyMessages(uid, before), // Storage > Clear messages (all of them) and Auto-remove (only the older ones)
   fileLabels: () => {
     const m = new Map();
     for (const msg of Object.values(store.db.messages)) for (const a of msg.attachments || []) if (a.id) m.set(a.id, { name: a.name, type: a.type, where: 'channel' });
@@ -6502,7 +6667,8 @@ app.use((err, req, res, _next) => {
   if (err.type === 'entity.too.large') {
     if (req.path.startsWith('/api/emoji')) return res.status(413).json({ error: 'Emoji is too large (max 256 KB)' });
     if (req.is('json')) return res.status(413).json({ error: 'That is too much text to send in one request' }); // a field far over its limit is not a file
-    return res.status(413).json({ error: 'File is too large (max 20 MB, or 1 MB for profile pictures)' });
+    if (req.path.startsWith('/api/files')) return res.status(413).json({ error: `File is too large for this server (max ${Math.round(MAX_FILE / 1024 ** 2)} MB)` });
+    return res.status(413).json({ error: 'File is too large (max 1 MB for profile pictures)' }); // the other upload routes name their own limits first
   }
   if (err.code === 'STORAGE_FULL') return res.status(507).json({ error: 'Uploads are paused: the storage limit has been reached. Try again later.' });
   if (err.status && err.status < 500) return res.status(err.status).json({ error: 'Bad request' });
@@ -7273,6 +7439,10 @@ async function start() {
   };
   await budgetRun();
   if (process.env.NODE_ENV !== 'test') setInterval(budgetRun, 6 * 3600_000).unref();
+  // Storage > Auto-remove (optional, off for everybody until they turn it on): hourly, each person's own old messages/files go
+  const autoRun = async () => { try { const r = storageApi ? await storageApi.sweepAuto() : null; if (r && (r.messages || r.files)) console.log('Auto-remove:', JSON.stringify(r)); } catch (e) { console.error('Auto-remove sweep failed:', e.message); } };
+  await autoRun();
+  if (process.env.NODE_ENV !== 'test') setInterval(autoRun, 3600_000).unref();
   const eventSweep = () => { try { gatheringSweep(); } catch (e) { console.error('Event reminder sweep failed:', e.message); } };
   eventSweep(); // an event that came due while the server was off: a late "starting now" is dropped, one that is still useful goes out
   if (process.env.NODE_ENV !== 'test') setInterval(eventSweep, 30_000).unref(); // tests call gatheringSweep() themselves

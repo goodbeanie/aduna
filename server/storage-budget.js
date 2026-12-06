@@ -23,7 +23,7 @@
 //
 // Nothing is ever deleted here. A person over the limit can still see, download and delete their files; only NEW uploads are refused until
 // they are back under it (index.js POST /api/files). Free people are warned (in the app) about their limit and that older files could be
-// removed to make room. The cap is ON by default; set FREE_STORAGE_CAP=0 on the server to go back to a dry run, where the worker only works
+// removed to make room. The cap is OFF by default (nobody is restricted); set FREE_STORAGE_CAP to anything except 0/off/false/no (for example 1) on the server to switch it on. While it is off the worker only works
 // out and logs what the limit WOULD be and uploads behave as before.
 
 const MB = 1024 * 1024, GB = 1024 ** 3;
@@ -94,10 +94,12 @@ const levelOf = (limitMB, cfg = CFG) => (limitMB >= cfg.ceilingMB ? 'healthy' : 
 // The enforcer. d: { store (ownerBytes), db() -> store.db, isSubscriber(u, now), isLifetime(u), getMeta?, setMeta?, enabled?(), now?, cfg?, log? }
 function create(d) {
   const cfg = d.cfg || CFG;
+  // A flat limit for every free person (d.fixedMB, e.g. 500), instead of the dynamic one worked out below. 0/unset: dynamic.
+  const fixed = Number(d.fixedMB) > 0 ? Math.round(Number(d.fixedMB)) : 0;
   const nowMs = () => (d.now ? d.now() : Date.now());
-  const enabled = d.enabled || (() => process.env.FREE_STORAGE_CAP !== '0');
+  const enabled = d.enabled || (() => { const v = String(process.env.FREE_STORAGE_CAP || '').trim().toLowerCase(); return v !== '' && !['0', 'off', 'false', 'no'].includes(v); }); // OFF unless FREE_STORAGE_CAP is set to anything except 0/off/false/no (1, on, true, ...). It only switches the cap on; the size is the dynamic limit below.
   const META = 'storage-budget';
-  let st = { limitMB: cfg.ceilingMB, paid: 0, free: 0, paidBytes: 0, over: 0, level: 'healthy', updatedAt: 0, announced: false, poolBytes: null };
+  let st = { limitMB: fixed || cfg.ceilingMB, paid: 0, free: 0, paidBytes: 0, over: 0, level: 'healthy', updatedAt: 0, announced: false, poolBytes: null };
   let overIds = new Set();
 
   const view = () => ({ ...st, enabled: !!enabled() });
@@ -109,7 +111,7 @@ function create(d) {
   async function load() {
     if (!d.getMeta) return;
     try { const raw = await d.getMeta(META); if (raw) st = { ...st, ...JSON.parse(raw) }; } catch { /* unreadable: start from the ceiling */ }
-    st.limitMB = clamp(Math.round(num(st.limitMB, cfg.ceilingMB)), cfg.floorMB, cfg.ceilingMB);
+    st.limitMB = fixed || clamp(Math.round(num(st.limitMB, cfg.ceilingMB)), cfg.floorMB, cfg.ceilingMB);
   }
 
   // One run. onOver(ids, limitMB) is called with the free people who have just gone over the limit (to show them the warning).
@@ -127,7 +129,7 @@ function create(d) {
         if (!(d.isLifetime && d.isLifetime(u))) paid++;             // creator accounts have Plus for free: their files cost, they bring nothing in
       } else { free++; freeUsers.push(u.id); }
     }
-    const limitMB = nextLimitMB(st.limitMB, { paid, free, paidBytes }, cfg);
+    const limitMB = fixed || nextLimitMB(st.limitMB, { paid, free, paidBytes }, cfg);
     const cap = limitMB * MB;
     const nowOver = new Set(freeUsers.filter((id) => (bytes.get(String(id)) || 0) > cap).map(String));
     const fresh = [...nowOver].filter((id) => !overIds.has(id));

@@ -31,14 +31,36 @@ ready.then(() => httpServer.listen(0, async () => {
     const { server: hub } = await call('/servers', { method: 'POST', token: alice.token, body: { name: 'Hub' } });
     const cid = hub.channels[0].id;
 
-    // ---- 20 MB limit ----
+    // ---- no per-file limit any more; a person's own upload limit (Storage) stops uploads instead ----
     const MB = 1024 * 1024;
-    assert.strictEqual((await upload(alice.token, 'channel', cid, Buffer.alloc(20 * MB, 1))).status, 200, 'exactly 20 MB is allowed');
+    assert.strictEqual((await upload(alice.token, 'channel', cid, Buffer.alloc(20 * MB, 1))).status, 200, '20 MB is allowed');
     let r = await upload(alice.token, 'channel', cid, Buffer.alloc(20 * MB + 1, 1));
-    assert.strictEqual(r.status, 413); assert.ok(/20 MB/.test(r.error), 'message names the 20 MB limit, got: ' + r.error);
-    r = await upload(alice.token, 'channel', cid, Buffer.alloc(25 * MB, 1));
-    assert.strictEqual(r.status, 413); assert.ok(/20 MB/.test(r.error));
-    step('20 MB attachments allowed, anything larger refused with a clear message');
+    assert.strictEqual(r.status, 200, 'over 20 MB is allowed now, got: ' + r.error);
+    step('no 20 MB per-file limit');
+    r = await call('/storage/limit', { method: 'POST', token: alice.token, body: { mb: 1 } });
+    assert.strictEqual(r.uploadLimit, MB, 'a free person can set a custom upload limit');
+    r = await upload(alice.token, 'channel', cid, Buffer.alloc(2 * MB, 1));
+    assert.strictEqual(r.status, 413); assert.strictEqual(r.code, 'upload_limit', 'a file over the per-file limit is refused');
+    r = await upload(alice.token, 'channel', cid, Buffer.alloc(MB, 1));
+    assert.strictEqual(r.status, 200, 'a file within the limit still goes through even when total storage is bigger than it');
+    r = await call('/storage/limit', { method: 'POST', token: alice.token, body: { mb: null } });
+    assert.strictEqual(r.uploadLimit, null);
+    step('custom upload limit is per file, and can be removed');
+
+    // ---- optional auto-remove: off by default, needs a confirm, only the allowed times ----
+    r = await call('/storage', { token: alice.token });
+    assert.strictEqual(r.autoRemove, null, 'auto-remove is off by default');
+    r = await call('/storage/auto-remove', { method: 'POST', token: alice.token, body: { days: 30, messages: true, files: false } });
+    assert.strictEqual(r.status, 400, 'turning it on needs a confirm');
+    r = await call('/storage/auto-remove', { method: 'POST', token: alice.token, body: { days: 3, messages: true, files: true, confirm: true } });
+    assert.strictEqual(r.status, 400, 'only the offered times are allowed');
+    r = await call('/storage/auto-remove', { method: 'POST', token: alice.token, body: { days: 30, messages: false, files: false, confirm: true } });
+    assert.strictEqual(r.status, 400, 'it must remove messages, files or both');
+    r = await call('/storage/auto-remove', { method: 'POST', token: alice.token, body: { days: 30, messages: true, files: false, confirm: true } });
+    assert.deepStrictEqual(r.autoRemove, { days: 30, messages: true, files: false });
+    r = await call('/storage/auto-remove', { method: 'POST', token: alice.token, body: { days: null } });
+    assert.strictEqual(r.autoRemove, null);
+    step('auto-remove is optional, off by default, and can be turned off');
 
     // ---- size-based expiry rule: small files 14 days, big files 5 days (dates backdated in the database) ----
     {

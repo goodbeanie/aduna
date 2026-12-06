@@ -24,7 +24,7 @@ import { isRecapToken, parseRecapShare } from './recap.js';
 import { RecapShareCard } from './RecapShare.jsx';
 import { PostShareCard, isPostToken, parsePostShare } from './PostShare.jsx';
 import { callSummary } from './callhistory.js';
-import { FILE_DAYS, LARGE_FILE_DAYS, MAX_ATTACH, MAX_FILE, discardUpload, previewText, sizeLabel, uploadFile } from './files.js';
+import { FILE_DAYS, LARGE_FILE_DAYS, MAX_ATTACH, MAX_FILE, MAX_FILE_LABEL, discardUpload, previewText, sizeLabel, uploadFile } from './files.js';
 import { canCompress, compressVideo } from './compress.js';
 const AUTO_VIDEO_MIN = 4 * 1024 * 1024;   // videos bigger than this are compressed automatically before they are sent
 const AUTO_VIDEO_BPS = 1_800_000;         // ...to at most about 1.8 Mbit/s of picture, a good size for chat
@@ -555,7 +555,7 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
     const f = bigVideos[0];
     setBigVideos((l) => l.slice(1));
     if (!f) return;
-    if (!yes) return setErr(`${f.name || 'The video'} was not added: it is over 20 MB`);
+    if (!yes) return setErr(`${f.name || 'The video'} was not added: it is over ${MAX_FILE_LABEL}`);
     if (pendingRef.current.length >= MAX_ATTACH) return setErr(`You can attach up to ${MAX_ATTACH} files per message`);
     setErr('');
     startUpload(f, true);
@@ -773,7 +773,7 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
             {pop === 'attach' && (
               <div className="pop attach-pop" role="menu">
                 <button role="menuitem" disabled={!files?.scope || files.attach === false} onClick={() => { setPop(null); camInput.current?.click(); }}><Icon name="camera" size={18} />Camera</button>
-                <button role="menuitem" disabled={!files?.scope || files.attach === false} title={files?.attach === false ? 'You do not have permission to attach files here' : `Max 20 MB each (bigger videos can be compressed); removed after ${FILE_DAYS} days (${LARGE_FILE_DAYS} if over 10 MB)`} onClick={() => { setPop(null); fileInput.current?.click(); }}><Icon name="file" size={18} />Files</button>
+                <button role="menuitem" disabled={!files?.scope || files.attach === false} title={files?.attach === false ? 'You do not have permission to attach files here' : `No size limit besides your storage (bigger videos can be compressed); removed after ${FILE_DAYS} days (${LARGE_FILE_DAYS} if over 10 MB)`} onClick={() => { setPop(null); fileInput.current?.click(); }}><Icon name="file" size={18} />Files</button>
                 {onPoll && <button role="menuitem" onClick={() => { setPop(null); setPollOpen(true); }}><Icon name="poll" size={18} />Poll</button>}
                 {onWheel && <button role="menuitem" onClick={() => { setPop(null); setWheelOpen(true); }}><Icon name="wheel" size={18} />Spin the wheel</button>}
                 {wordle && <button role="menuitem" aria-haspopup="menu" onClick={() => setPop('games')}><Icon name="gamepad" size={18} />Minigames<span className="menu-more" style={{ marginLeft: 'auto', opacity: 0.6 }} aria-hidden="true">›</span></button>}
@@ -815,7 +815,7 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
       {puzzleOpen && wordle && <PuzzleModal scopes={wordle.scopes} users={users} onShare={async (token) => { await onSend(token, null, []); stick.current = true; }} onClose={() => setPuzzleOpen(false)} />}
       {bigVideos[0] && (
         <Modal title="Compress this video?" onClose={() => answerBigVideo(false)}>
-          <p className="muted"><b>{bigVideos[0].name || 'This video'}</b> is {sizeLabel(bigVideos[0].size)}, over the 20 MB limit. Would you like to compress it so it can be sent?</p>
+          <p className="muted"><b>{bigVideos[0].name || 'This video'}</b> is {sizeLabel(bigVideos[0].size)}, over the {MAX_FILE_LABEL} limit. Would you like to compress it so it can be sent?</p>
           <p className="muted small">It is compressed on your device and takes about as long as the video lasts. The picture will be a bit smaller and softer. Your original file is not changed.</p>
           <div className="modal-foot">
             <button className="btn" onClick={() => answerBigVideo(false)}>Don't send</button>

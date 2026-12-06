@@ -9,7 +9,10 @@ import { EXPLICIT_MSG, refuseExplicit, scanImage, settleType, sniffType } from '
 const SAFETY = { 'X-Aduna-Safety': '1' };
 const RELOAD_MSG = 'Aduna was updated. Reload the page or restart the app, then try again.';
 
-export const MAX_FILE = 20 * 1024 * 1024;
+// There is no per-file limit any more: what you can upload is your storage and the upload limit you may set in Storage. This is only the
+// most the server takes in one request (server FILE_CEILING_MB, 1 GB by default), so a file past it is refused before it is read.
+export const MAX_FILE = 1024 * 1024 * 1024;
+export const MAX_FILE_LABEL = '1 GB';
 // The server deletes attachments after FILE_DAYS days, or LARGE_FILE_DAYS for files over LARGE_FILE_BYTES (see server/index.js).
 export const FILE_DAYS = 14;
 export const LARGE_FILE_DAYS = 5;
@@ -49,6 +52,9 @@ export const setStorageFullHandler = (fn) => { storageFullHandler = fn; };
 // Set by the storage window: a Plus person's first upload asks "do you want a storage limit?"; resolves true once they answered, false if they backed out.
 let plusLimitHandler = null;
 export const setPlusLimitHandler = (fn) => { plusLimitHandler = fn; };
+// The per-file upload limit the person set in Settings > Storage (bytes, 0 = none). Set by the storage dock, so a too-big file is refused before it is sent.
+let ownUploadLimit = 0;
+export const setOwnUploadLimit = (n) => { ownUploadLimit = Number(n) > 0 ? Number(n) : 0; };
 
 // scope: { kind: 'channel', target: channelId } or { kind: 'dm', target: userId, privKey, theirPublic }
 //        or { kind: 'group', target: groupId, key, epoch } (key = the current epoch's AES key; the epoch is stored in the attachment)
@@ -56,7 +62,8 @@ export async function uploadFile(file, scope, onProgress) {
   file = await shrinkImage(file); // photos are compressed before anything else (imageShrink.js), so they also count smaller against the size limit
   await refuseExplicit(file); // looks at the bytes, not the name: pictures and videos are checked, anything else passes
   const type = settleType(file.type, await sniffType(file));
-  if (file.size > MAX_FILE) throw new Error(`${file.name} is larger than 20 MB`);
+  if (file.size > MAX_FILE) throw new Error(`${file.name} is larger than ${MAX_FILE_LABEL}`);
+  if (ownUploadLimit && file.size > ownUploadLimit) throw new Error(`${file.name} is over your upload limit of ${sizeLabel(ownUploadLimit)}. You can change it in Settings > Storage.`);
   if (!file.size) throw new Error(`${file.name} is empty`);
   let body = await file.arrayBuffer();
   if (scope.kind === 'dm') body = await encryptBytesFor(scope.privKey, scope.theirPublic, body);

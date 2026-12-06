@@ -4,6 +4,7 @@ import { rewrapIdentity, makeRecoveryFromPassword, sealIdentityForDevice } from 
 import { passkeysSupported, addPasskey, removePasskey, thisDeviceName } from './passkeys.js';
 import { RecoveryKeyCard } from './Recovery.jsx';
 import * as notify from './notify.js';
+import { askConfirm } from './Dialogs.jsx';
 
 // Settings > Security: change the password, recovery key, email recovery, two-factor login, passkeys, approving a sign-in on another
 // device, and sign out of every device at once.
@@ -464,7 +465,50 @@ function LogoutEverywhere({ getSocketId }) {
   );
 }
 
-export function SecuritySettings({ me, onSaved, getSocketId }) {
+// Delete the account for good: removes everything from or about you. Needs your username typed, your password and (with 2FA) the code.
+function DeleteAccount({ me, onLogout }) {
+  const [typed, setTyped] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const ready = typed.trim().toLowerCase() === String(me.username || '').toLowerCase() && !!password && (!me.twoFactor || !!code.trim());
+
+  const run = async () => {
+    if (!ready || busy) return;
+    if (!(await askConfirm({ title: 'Delete your account', body: 'This permanently deletes your account and everything from or about you: your messages (including direct messages, on both sides), files, servers you own, posts, friends, bots and profile. It cannot be undone.', confirmLabel: 'Delete everything' }))) return;
+    setBusy(true); setMsg('');
+    try {
+      await api('/me/delete', { method: 'POST', body: { confirm: typed.trim(), password, code: me.twoFactor ? code.trim() : undefined } });
+      await onLogout(); // every session of the account is gone; this also wipes the keys, drafts and read positions kept on this device
+    } catch (e) {
+      setMsg(e.message || 'Could not delete the account. Try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Delete account">
+      <p className="muted">Permanently deletes your account and removes all data from or about you: messages (including direct messages and group messages), files, servers you own, posts, friends, bots, emoji, themes and your profile. A running storage plan is cancelled first. This cannot be undone.</p>
+      <label htmlFor="sec-del-name">TYPE YOUR USERNAME ({me.username})</label>
+      <input id="sec-del-name" value={typed} autoComplete="off" spellCheck={false} disabled={busy} onChange={(e) => setTyped(e.target.value)} />
+      <label htmlFor="sec-del-pass">YOUR PASSWORD</label>
+      <input id="sec-del-pass" type="password" value={password} autoComplete="current-password" disabled={busy} onChange={(e) => setPassword(e.target.value)} />
+      {me.twoFactor && (
+        <>
+          <label htmlFor="sec-del-code">2FA CODE</label>
+          <input id="sec-del-code" value={code} inputMode="numeric" autoComplete="one-time-code" disabled={busy} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && run()} />
+        </>
+      )}
+      <div className="notify-actions">
+        <button className="btn danger" disabled={busy || !ready} onClick={run}>{busy ? 'Deleting…' : 'Delete my account'}</button>
+      </div>
+      {msg && <p className="error-text small" role="alert">{msg}</p>}
+    </Section>
+  );
+}
+
+export function SecuritySettings({ me, onSaved, getSocketId, onLogout }) {
   return (
     <div className="security-settings">
       <ChangePassword me={me} getSocketId={getSocketId} />
@@ -474,6 +518,7 @@ export function SecuritySettings({ me, onSaved, getSocketId }) {
       <Passkeys me={me} onSaved={onSaved} />
       <ApproveSignIn me={me} />
       <LogoutEverywhere getSocketId={getSocketId} />
+      <DeleteAccount me={me} onLogout={onLogout} />
     </div>
   );
 }

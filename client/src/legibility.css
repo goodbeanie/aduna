@@ -32,3 +32,9 @@
 
 /* ---------- 2. server rail unread counts: 9px was below what most people can read at a glance ---------- */
 .rail-btn .badge { right: -8px; top: -8px; min-width: 14px; height: 14px; padding: 0 4px; font-size: 11px; border-radius: 4px; }
+
+/* ---------- 3. grouped-message hover time: one line, and it never makes the row taller ---------- */
+/* The time ("7:09 PM") is wider than the 40px gutter, so it wrapped to two lines and made the hovered row taller than its neighbours (a gap
+   above and below it). It now sits on one line, right-aligned in the gutter, and spills into the row's left padding instead of wrapping. */
+.msg .gutter { position: relative; white-space: nowrap; padding-top: 0; }
+.msg .gutter .hover-time { position: absolute; right: 0; top: 5px; line-height: 1; white-space: nowrap; }

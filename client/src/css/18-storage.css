@@ -58,8 +58,8 @@ html[data-grad] .storage-bar { background: color-mix(in srgb, var(--bg3) 70%, tr
 .st-limit > .btn { align-self: flex-start; margin-top: 4px; }
 .st-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* Settings > Storage: one shade of the accent (--ink) per kind, strongest first, mixed toward the page colour so every theme gets four steps that differ */
-.st-split, .st-swatch { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); }
-.st-cats { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); }
+.st-split, .st-swatch { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-profile: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); }
+.st-cats { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-profile: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); }
 .st-split { display: flex; gap: 1px; }
 .st-split .st-seg { flex: none; height: 100%; border-radius: 0; transition: width .3s ease; }
 .st-split.warn .st-seg { box-shadow: inset 0 -3px 0 var(--idle); }
@@ -67,13 +67,22 @@ html[data-grad] .storage-bar { background: color-mix(in srgb, var(--bg3) 70%, tr
 .st-seg.st-files, .st-swatch.st-files { background: var(--st-files); }
 .st-seg.st-messages, .st-swatch.st-messages { background: var(--st-messages); }
 .st-seg.st-avatar, .st-swatch.st-avatar { background: var(--st-avatar); }
+.st-seg.st-profile, .st-swatch.st-profile { background: var(--st-profile); }
 .st-seg.st-banner, .st-swatch.st-banner { background: var(--st-banner); }
 .st-cats { list-style: none; margin: 12px 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; }
 .st-cat { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); min-width: 0; }
 .st-cat:last-child { border-bottom: 0; }
 .st-cat .st-sub { white-space: normal; }
 .st-swatch { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; color: var(--on-ink); }
-.st-swatch.st-banner, .st-swatch.st-avatar { color: var(--text); }
+.st-swatch.st-banner, .st-swatch.st-avatar, .st-swatch.st-profile { color: var(--text); }
+.st-section { margin-top: 22px; }
+.st-section > .st-head { margin-bottom: 8px; }
+.st-unit { height: 34px; padding: 0 6px; font-size: 14px; }
+.st-actions .danger-btn { margin-left: 0; }
+/* The Clear messages button stays on one line, icon beside the text, and is never squeezed by the description next to it. */
+.st-cat .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; width: auto; }
+.st-cat .btn svg { flex: none; }
+@media (max-width: 520px) { .st-cat { flex-wrap: wrap; } .st-cat .st-main { flex: 1 1 140px; } .st-cat .btn { margin-left: 46px; } }
 /* Aduna Plus card. The logo is the supplied artwork split into layers: the body and the letters are masks filled with the text colour (so they work on dark themes), the star and the plus keep their own colours. */
 .pc-card { display: flex; flex-direction: column; gap: 16px; padding: 18px; margin: 16px 0 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg2); }
 .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

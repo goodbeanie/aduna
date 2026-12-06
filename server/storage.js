@@ -74,6 +74,21 @@ const plusLimitOf = (u) => (u && typeof u.plusLimit === 'number' && u.plusLimit 
 // the limit uploads are checked against: the plan, or the person's own smaller limit
 const effectiveLimit = (u) => { const m = plusLimitOf(u); return m !== null && m < planBytes(u) ? m : planBytes(u); };
 
+// A custom upload limit is for everyone, free or Plus (u.uploadLimit, bytes, 1 MB or more). It is PER FILE: one upload bigger than it is
+// refused. It does not count the person's total storage (that is the plan or the free limit). Optional, nothing asks anyone: null = none.
+// (The older Plus u.plusLimit was a limit on total storage and is no longer used for this.)
+const MIN_CUSTOM_BYTES = 1024 ** 2;
+const MAX_CUSTOM_BYTES = 1 * GB; // the server's per-request ceiling (FILE_CEILING_MB in index.js, 1 GB by default)
+const customLimitOf = (u) => (u && typeof u.uploadLimit === 'number' && u.uploadLimit >= MIN_CUSTOM_BYTES ? u.uploadLimit : null);
+
+// Optional auto-remove (u.autoRemove = { days, messages, files, since }), for everyone, free or Plus. OFF by default: nobody needs it. When a person turns it on,
+// their OWN messages and/or files older than `days` days are removed by an hourly sweep (never anybody else's). null = off.
+const AUTO_DAYS = [1, 7, 30, 90, 180, 365];
+const autoRemoveOf = (u) => {
+  const a = u && u.autoRemove;
+  return a && typeof a === 'object' && AUTO_DAYS.includes(a.days) && (a.messages || a.files) ? { days: a.days, messages: !!a.messages, files: !!a.files } : null;
+};
+
 // null when `add` more bytes fit in the plan; otherwise how far over it would be
 const overQuota = (used, add, limit = PLAN.bytes) => (used + add > limit ? { used, limit, needed: used + add - limit } : null);
 // the oldest files whose sizes add up to at least `needed` (what the cleanup window ticks first)
@@ -305,10 +320,13 @@ function register(app, d) {
       currency: (s && s.currency) || 'usd', // what this person pays in (USD until they have bought in CAD)
       paidThrough: s && s.paidThrough ? s.paidThrough : null,
       renews: !!active && !!s && s.status === 'active',
-      used,                                // everything they added: files, messages, profile picture and banner (see breakdown)
-      breakdown: parts && { files: parts.files, messages: parts.messages, messageCount: parts.messageCount, avatar: parts.avatar, banner: parts.banner },
+      used,                                // everything they added: files, messages and the profile (see breakdown)
+      breakdown: parts && { files: parts.files, messages: parts.messages, messageCount: parts.messageCount, profile: parts.profile, avatar: parts.avatar, banner: parts.banner },
       limit: sub ? planBytes(u) : null, // Plus: the plan's 10 GB (Premium 20 GB). free and Spark: see freeLimit
-      uploadLimit: sub ? plusLimitOf(u) : null, // Plus: the optional upload limit the person set for themselves (null: none)
+      uploadLimit: customLimitOf(u), // the optional per-file upload limit the person set for themselves, Plus or free (null: none)
+      uploadLimitMax: MAX_CUSTOM_BYTES, // the most it can be set to
+      autoRemove: autoRemoveOf(u),    // optional auto-remove of the person's own old messages/files (null: off, the default)
+      autoRemoveDays: AUTO_DAYS,      // the choices the app offers
       freeLimit: cap,                 // bytes a free person may keep (null: no limit of their own)
       readOnly: cap !== null && used > cap, // over it: new attachments are refused until files are deleted or the person upgrades (their files are kept)
       purchases: pay && open,
@@ -357,19 +375,70 @@ function register(app, d) {
     res.json({ files, suggest: needed ? pickOldest(files, needed).map((f) => f.id) : [] });
   }));
 
-  // A Plus person sets an optional upload limit: body { gb: null } for none, or { gb: 5 } for 5 GB. Between 1 GB and the plan's 10 GB.
+  // Anyone sets an optional per-file upload limit of their own: body { mb: null } for none, or { mb: 500 } (or { gb: 5 }). From 1 MB up to 1 GB.
   app.post('/api/storage/limit', d.auth, d.ah(async (req, res) => {
-    if (!isSubscriber(req.user, nowMs())) return res.status(403).json({ error: 'Setting an upload limit is part of Plus' });
-    const gb = req.body ? req.body.gb : undefined;
-    if (gb === null) req.user.plusLimit = null;
+    const body = req.body || {};
+    const raw = body.mb !== undefined ? body.mb : body.gb !== undefined ? (body.gb === null ? null : Number(body.gb) * 1024) : undefined;
+    if (raw === undefined) return res.status(400).json({ error: 'Pick an upload limit, or none' });
+    if (raw === null) { req.user.uploadLimit = null; req.user.plusLimit = null; }
     else {
-      const n = Number(gb);
-      if (!Number.isFinite(n) || n < MIN_LIMIT_BYTES / GB || n > planBytes(req.user) / GB) return res.status(400).json({ error: `Pick an upload limit between 1 and ${planBytes(req.user) / GB} GB, or none` });
-      req.user.plusLimit = Math.round(n * GB);
+      const view = await viewOf(req.user);
+      const n = Number(raw), maxMB = Math.floor(view.uploadLimitMax / 1024 ** 2);
+      if (!Number.isFinite(n) || n < MIN_CUSTOM_BYTES / 1024 ** 2 || n > maxMB) return res.status(400).json({ error: `Pick an upload limit between 1 MB and ${maxMB} MB, or none` });
+      req.user.uploadLimit = Math.round(n * 1024 ** 2);
+      req.user.plusLimit = null;
     }
     d.save();
     push(req.user.id);
     res.json(await viewOf(req.user));
+  }));
+
+  // Storage > Auto-remove (optional, off by default): body { days: null } turns it off; { days: 30, messages: true, files: false, confirm: true } turns it on.
+  // Turning it on needs `confirm: true` because the next sweep removes what is already older than that.
+  app.post('/api/storage/auto-remove', d.auth, d.ah(async (req, res) => {
+    const b = req.body || {};
+    if (b.days === null) req.user.autoRemove = null;
+    else {
+      const days = Number(b.days), messages = b.messages === true, files = b.files === true;
+      if (!AUTO_DAYS.includes(days) || (!messages && !files)) return res.status(400).json({ error: 'Pick how old, and whether to remove messages, files or both' });
+      if (b.confirm !== true) return res.status(400).json({ error: 'Confirm that you want old items removed automatically' });
+      req.user.autoRemove = { days, messages, files, since: nowMs() };
+    }
+    d.save();
+    push(req.user.id);
+    res.json(await viewOf(req.user));
+  }));
+
+  // The hourly sweep (index.js): removes the OWN messages and files older than each person's chosen time, only for people who turned it on.
+  async function sweepAuto() {
+    const t = nowMs(), out = { messages: 0, files: 0 };
+    for (const u of Object.values((d.db() && d.db().users) || {})) {
+      const a = autoRemoveOf(u);
+      if (!a) continue;
+      const cutoff = t - a.days * DAY;
+      try {
+        if (a.messages && d.clearMessages) out.messages += d.clearMessages(u.id, cutoff) || 0;
+        if (a.files) {
+          const old = (await d.store.userFiles(u.id)).filter((r) => Number(r.created_at) < cutoff).map((r) => r.id);
+          if (old.length) { const gone = await d.store.deleteFiles(old); if (gone.length && d.filesGone) d.filesGone(gone); out.files += gone.length; }
+        }
+        push(u.id);
+      } catch (e) { console.error('Auto-remove failed for one person:', e.message); }
+    }
+    if (out.messages) d.save();
+    return out;
+  }
+
+  // Storage > Clear messages: removes every message this person wrote (servers, groups and DMs) and the attachments those held.
+  // Never anybody else's messages. Needs `confirm: true` in the body so a stray request cannot do it.
+  app.post('/api/storage/clear-messages', d.auth, d.ah(async (req, res) => {
+    if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'Confirm that you want to clear your messages' });
+    if (!d.clearMessages) return res.status(503).json({ error: 'Clearing messages is not available' });
+    if (limited(req, res, 3)) return;
+    const removed = d.clearMessages(req.user.id);
+    d.save();
+    push(req.user.id);
+    res.json({ removed, ...(await viewOf(req.user)) });
   }));
 
   // delete some of your own files (never anybody else's); the messages that held them show "expired"
@@ -432,10 +501,10 @@ function register(app, d) {
     } catch (e) { console.error(e.message); res.status(502).json({ error: 'Could not cancel with Stripe. Try again later.' }); }
   }));
 
-  return { push, viewOf };
+  return { push, viewOf, sweepAuto };
 }
 
 module.exports = {
-  PLAN, PLANS, planById, GRACE_MS, PAID_FOR_MS, activePlan, planBytes, isSubscriber, hasLifetime, setLifetime, isProtected, protectedIds, plusLimitOf, effectiveLimit, overQuota, pickOldest, makeRoom,
+  PLAN, PLANS, planById, GRACE_MS, PAID_FOR_MS, AUTO_DAYS, autoRemoveOf, activePlan, planBytes, isSubscriber, hasLifetime, setLifetime, isProtected, protectedIds, plusLimitOf, customLimitOf, effectiveLimit, overQuota, pickOldest, makeRoom,
   createCheckout, confirmSession, syncSubscription, cancelSubscription, portalUrl, applySession, handleEvent, register,
 };

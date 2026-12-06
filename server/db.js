@@ -599,21 +599,32 @@ function messageUsage() {
   msgUsage = { at, byUser };
   return byUser;
 }
-// the still and the animated copy of the profile picture and of the banner
+// Everything on the profile: the still and the animated copy of the profile picture and of the banner, an uploaded profile song, and the
+// profile's own text (username, display name, bio, pronouns, games, song title, colours, emoji ...), counted as the saved JSON of those fields.
+const PROFILE_TEXT_FIELDS = ['username', 'displayName', 'bio', 'pronouns', 'games', 'avatarEmoji', 'avatarColor', 'accentColor', 'bannerColor', 'status', 'customStatus'];
 async function profileImageBytes(u) {
   const keys = ['avatarImage', 'avatarAnim', 'bannerImage', 'bannerAnim'];
   const ids = keys.map((k) => u && u[k]).filter((x) => typeof x === 'string' && FILE_ID.test(x));
+  const songId = u && u.song && typeof u.song.id === 'string' && FILE_ID.test(u.song.id) ? u.song.id : null;
+  if (songId) ids.push(songId);
   const size = new Map();
   if (ids.length) for (const r of (await q('SELECT id, GREATEST(size, octet_length(data)) AS n FROM images WHERE id = ANY($1::text[])', [ids])).rows) size.set(r.id, Number(r.n));
   const sum = (...ks) => ks.reduce((n, k) => n + (size.get(u && u[k]) || 0), 0);
-  return { avatar: sum('avatarImage', 'avatarAnim'), banner: sum('bannerImage', 'bannerAnim') };
+  let text = 0;
+  if (u) {
+    for (const k of PROFILE_TEXT_FIELDS) if (u[k] !== undefined && u[k] !== null) text += Buffer.byteLength(JSON.stringify(u[k]));
+    if (u.song) text += Buffer.byteLength(JSON.stringify({ title: u.song.title, mime: u.song.mime, kind: u.song.kind }));
+  }
+  return { avatar: sum('avatarImage', 'avatarAnim'), banner: sum('bannerImage', 'bannerAnim'), song: songId ? size.get(songId) || 0 : 0, text };
 }
-// bytes by kind. `total` is the number the storage bar shows and the upload limits count.
+// bytes by kind. `profile` is the picture, banner, song and profile text together (avatar and banner are kept for the two images alone).
+// `total` is the number the storage bar shows and the upload limits count.
 async function userStorage(uid) {
   const files = await userFileBytes(uid);
   const m = messageUsage().get(String(uid)) || { count: 0, bytes: 0 };
   const pic = await profileImageBytes(db.users[uid]);
-  return { files, messages: m.bytes, messageCount: m.count, avatar: pic.avatar, banner: pic.banner, total: files + m.bytes + pic.avatar + pic.banner };
+  const profile = pic.avatar + pic.banner + pic.song + pic.text;
+  return { files, messages: m.bytes, messageCount: m.count, avatar: pic.avatar, banner: pic.banner, profile, total: files + m.bytes + profile };
 }
 
 const id = () => crypto.randomBytes(8).toString('hex');

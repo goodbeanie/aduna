@@ -457,6 +457,46 @@ function create(deps) {
       toMembers(g).emit('message:deleted', { kind: 'group', messageId: msg.id, groupId: g.id });
       return { ok: true };
     },
+    // Storage > Clear messages: every group message this person wrote. Returns how many went and the files they held.
+    clearFrom(uid, before = Infinity) {
+      const files = []; let count = 0;
+      for (const msg of Object.values(db().gmsgs)) {
+        if (msg.from !== uid || (msg.createdAt || 0) >= before) continue;
+        const g = Object.values(db().groups).find((x) => x.id === msg.group);
+        delete db().gmsgs[msg.id];
+        files.push(...(msg.files || [])); count++;
+        if (g) toMembers(g).emit('message:deleted', { kind: 'group', messageId: msg.id, groupId: g.id });
+      }
+      return { count, files };
+    },
+    // Account deletion: the person's group messages go (clearFrom), they leave every group (their key wraps are dropped from every epoch),
+    // and a group with fewer than two people left is deleted with its messages. Their reactions on other people's group messages are taken off too.
+    // Returns the files that were held.
+    eraseUser(uid) {
+      const out = actions.clearFrom(uid), files = [...out.files];
+      let groupsLeft = 0;
+      for (const g of Object.values(db().groups)) {
+        if (!g.members.includes(uid)) continue;
+        groupsLeft++;
+        const members = g.members.filter((x) => x !== uid);
+        if (members.length < 2) { dropGroup(g, g.members); continue; }
+        g.members = members;
+        for (const k of Object.values(g.keys)) { if (k.wraps) delete k.wraps[uid]; }
+        if (g.ownerId === uid) g.ownerId = members[0];
+        sendUpdate(g);
+      }
+      for (const msg of Object.values(db().gmsgs)) {
+        const mine = Object.entries(msg.reactions || {}).filter(([, who]) => Array.isArray(who) && who.includes(uid));
+        if (!mine.length) continue;
+        for (const [emoji, who] of mine) {
+          msg.reactions[emoji] = who.filter((x) => x !== uid);
+          if (!msg.reactions[emoji].length) delete msg.reactions[emoji];
+        }
+        const g = db().groups[msg.group];
+        if (g) toMembers(g).emit('reaction:update', { kind: 'group', messageId: msg.id, reactions: msg.reactions });
+      }
+      return { messages: out.count, groups: groupsLeft, files };
+    },
     // for reaction:toggle: { msg, emit } or { error }
     reactionTarget(uid, messageId) {
       const msg = typeof messageId === 'string' ? db().gmsgs[messageId] : null;
