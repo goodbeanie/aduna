@@ -76,6 +76,7 @@ const botfetch = require('./botfetch');
 const webhooksLib = require('./webhooks'); // incoming webhooks and the GitHub integration (rules only; the routes sit next to the bot routes, see "webhooks" below)
 const linkpreview = require('./linkpreview');
 const linkSafeLib = require('./linksafe'); // unsafe link protection: the blocklist and the Safe Browsing lookup (see the "unsafe links" block below)
+const linkPreviewLib = require('./linkpreview'); // the cards under a message with a link: title, description, picture (see the "link previews" block below)
 const translateLib = require('./translate'); // "Translate messages" (Settings > Language): server channels only, see the "translate messages" block below
 const { createBotHost } = require('./bothost');
 const { createIce } = require('./turn');
@@ -5332,6 +5333,49 @@ app.delete('/api/admin/links/:domain', auth, adminOnly, needCreator, (req, res) 
   linksChanged();
   res.json({ ok: true, ...linkAdminView() });
 });
+
+// ----- link previews: the card under a message with a link -----
+// A message in a server channel that contains a link gets a card with the page's title, description and picture. A YouTube link gets the video's title and
+// thumbnail (the card opens YouTube; nothing of YouTube is loaded into Aduna). Like translate below, the browser asks by MESSAGE ID and never sends an address of its
+// own, so this cannot be used to make the server fetch an address somebody picked: only links already in a message the person can read. Direct messages and
+// groups are end-to-end encrypted, so they get no cards. linkpreview.js does the fetching and holds the safety rules (public addresses only, size and time
+// limits, cached, rate limited); pictures are passed on from here so readers never contact the site. A link gets a card only when it is not on the blocklist
+// and Safe Browsing does not list it; the browser also drops the ones its own checks find suspicious (lookalikes, shorteners, downloads).
+const previewer = linkPreviewLib.createPreviewer();
+const embedHits = new security.RateWindow(60, 60_000);
+app.post('/api/channels/:id/embeds', auth, ah(async (req, res) => {
+  const f = channelFor(req.params.id, req.user.id);
+  if (!f) return res.status(403).json({ error: 'Forbidden' });
+  if (!embedHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
+  const ids = [...new Set(Array.isArray(req.body && req.body.ids) ? req.body.ids.filter((i) => typeof i === 'string') : [])].slice(0, 20);
+  const own = linkSafeLib.hostOf(req.protocol + '://' + (req.headers.host || ''));
+  const embeds = {};
+  await Promise.all(ids.map(async (id) => {
+    const m = db().messages[id];
+    if (!m || m.channelId !== f.channel.id || m.system || typeof m.content !== 'string') return;
+    const urls = linkPreviewLib.linksIn(m.content, own);
+    if (!urls.length) return;
+    const safe = await linkSafeLib.checkUrls({ urls, domains: linkBlockDomains(), safeBrowsing });
+    const cards = [];
+    for (const r of safe.results) {
+      if (r.level !== 'ok') continue;
+      const yt = linkPreviewLib.youtubeId(r.url);
+      const got = await previewer.preview(yt ? 'https://www.youtube.com/watch?v=' + yt : r.url); // the plain watch address: no playlist or tracking parameters
+      if (!got.ok) continue;
+      const p = got.preview;
+      cards.push({ url: r.url, site: p.site, title: p.title, description: p.description, image: p.image ? '/api/embeds/image?u=' + encodeURIComponent(p.image) : '', video: !!yt });
+    }
+    if (cards.length) embeds[m.id] = cards;
+  }));
+  res.json({ embeds });
+}));
+// A picture a previewed page named, passed on from here (only those: this is not a way to fetch any address). Public, like the other pictures an <img> loads.
+app.get('/api/embeds/image', ah(async (req, res) => {
+  const r = await previewer.image(typeof req.query.u === 'string' ? req.query.u : '');
+  if (!r.ok) return res.status(404).json({ error: 'Not found' });
+  res.set({ 'Content-Type': r.type, 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+  res.send(r.body);
+}));
 
 // ----- translate messages -----
 // Settings > Language > "Translate messages". The browser asks for messages by id, never with text of its own, so this cannot be used to translate

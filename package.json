@@ -9,6 +9,7 @@
     "test:features": "node server/features-early-test.js",
     "test:servertag": "node server/servertag-test.js",
     "test:translate": "node server/translate-test.js",
+    "test:linkpreview": "node server/linkpreview-test.js",
     "test:storagebudget": "node server/storage-budget-test.js",
     "test:boosts": "node server/boosts-test.js",
     "test:supporter": "node server/supporter-test.js",

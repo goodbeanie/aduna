@@ -59,6 +59,12 @@ export function checkLive(url) {
 const THREAT_WORDS = { phishing: 'phishing (it tries to steal logins)', malware: 'malware', 'unwanted software': 'unwanted software', 'harmful app': 'a harmful app', listed: 'a known unsafe site' };
 
 // ---------- the link ----------
+// Whether an address passes the browser's own checks (and the blocklist), for things that show a link without being one: the cards under a message.
+export function useLinkOk(href) {
+  const v = useSyncExternalStore(subscribe, getVersion);
+  return useMemo(() => analyzeLink(href, blocked).level === 'ok', [href, v]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 // href: the address. shown: what the link says. live: true where the server may look the address up by itself (server channels). anchor: props for the <a>.
 export function SafeLink({ href, shown, live = false, anchor }) {
   const v = useSyncExternalStore(subscribe, getVersion);

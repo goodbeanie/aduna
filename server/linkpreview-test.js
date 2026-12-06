@@ -162,5 +162,19 @@ const html = (head) => Buffer.from(`<!doctype html><html><head>${head}</head><bo
   assert.deepStrictEqual(res, [true, true, true, true, false, false], 'the server-wide limit holds');
   console.log('ok: server-wide rate limit');
 
+  // what to preview in a message
+  assert.deepStrictEqual(P.linksIn('look https://a.example.com/x, and (https://b.example.com/y).'), ['https://a.example.com/x', 'https://b.example.com/y']);
+  assert.deepStrictEqual(P.linksIn('https://a.example.com https://b.example.com https://c.example.com'), ['https://a.example.com', 'https://b.example.com'], 'at most two cards a message');
+  assert.deepStrictEqual(P.linksIn('no card <https://a.example.com/x> please'), [], '<link> asks for no card');
+  assert.deepStrictEqual(P.linksIn('`https://a.example.com` and ```\nhttps://b.example.com\n```'), [], 'links in code get no card');
+  assert.deepStrictEqual(P.linksIn('https://aduna.example.org/invite/abc and https://a.example.com', 'aduna.example.org'), ['https://a.example.com'], 'own address skipped');
+  assert.deepStrictEqual(P.linksIn('https://a.example.com/x https://a.example.com/x'), ['https://a.example.com/x'], 'no repeats');
+  assert.deepStrictEqual(P.linksIn(null), []);
+  assert.strictEqual(P.youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10'), 'dQw4w9WgXcQ');
+  assert.strictEqual(P.youtubeId('https://youtu.be/dQw4w9WgXcQ?si=abc'), 'dQw4w9WgXcQ');
+  assert.strictEqual(P.youtubeId('https://m.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  for (const no of ['https://www.youtube.com/', 'https://www.youtube.com/watch?v=short', 'https://example.com/watch?v=dQw4w9WgXcQ', 'https://notyoutube.com/watch?v=dQw4w9WgXcQ', 'nope']) assert.strictEqual(P.youtubeId(no), '', no);
+  console.log('ok: links in a message, YouTube ids');
+
   console.log('link preview tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

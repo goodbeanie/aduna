@@ -131,6 +131,38 @@ function sniffImage(b) {
   return null;
 }
 
+// ---- what to preview in a message ----
+// The addresses in a message's text that deserve a card: at most `max`, none inside code, none written as <https://...> (the way to say "no card, please"),
+// none that point at `ownHost` (Aduna's own invite links already have their own card). Trailing punctuation is not part of the address.
+function linksIn(text, ownHost = '', max = 2) {
+  const plain = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ').replace(/<https?:\/\/[^\s>]+>/gi, ' ');
+  const out = [];
+  for (let m of plain.match(/https?:\/\/[^\s<>]+/gi) || []) {
+    m = m.replace(/[.,;:!?)"'\]*_~|]+$/, '');
+    let host = '';
+    try { host = new URL(m).hostname.toLowerCase().replace(/\.$/, ''); } catch { continue; }
+    if (!host || (ownHost && host === String(ownHost).toLowerCase()) || out.includes(m)) continue;
+    out.push(m);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+// The 11 character id of a YouTube video link (watch, youtu.be, shorts, live, embed), or ''.
+function youtubeId(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase().replace(/^www\./, '');
+    let id = '';
+    if (h === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+    else if (h === 'youtube.com' || h === 'm.youtube.com' || h === 'music.youtube.com') {
+      if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+      else id = (/^\/(?:shorts|live|embed)\/([\w-]{11})(?:[/?#]|$)/.exec(u.pathname) || [])[1] || '';
+    }
+    return /^[\w-]{11}$/.test(id) ? id : '';
+  } catch { return ''; }
+}
+
 function createPreviewer({ httpImpl = { http, https }, lookup = dns.lookup, now = Date.now, limits = {} } = {}) {
   const L = { ...LIMITS, ...limits };
   const pageCache = new Map();   // url -> { at, result }
@@ -258,4 +290,4 @@ function createPreviewer({ httpImpl = { http, https }, lookup = dns.lookup, now 
   return { preview, image, clear: () => { pageCache.clear(); imageCache.clear(); adverts.clear(); imageBytes = 0; } };
 }
 
-module.exports = { LIMITS, blockedAddress, normalizeUrl, publicLookup, parseHtml, decodeEntities, clean, sniffImage, createPreviewer };
+module.exports = { LIMITS, blockedAddress, normalizeUrl, publicLookup, parseHtml, decodeEntities, clean, sniffImage, linksIn, youtubeId, createPreviewer };
