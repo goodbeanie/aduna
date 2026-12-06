@@ -191,7 +191,7 @@ export function StorageDock({ storage, setStorage }) {
 
   const reload = useCallback(() => api('/storage').then(setStorage).catch(() => {}), [setStorage]);
   useEffect(() => {
-    const open = (e) => { const plan = e.detail && e.detail.plan; if (plan) subscribeRef.current(plan); else setModal('plan'); };
+    const open = (e) => { const d = e.detail || {}; if (d.files) setModal('files'); else if (d.plan) subscribeRef.current(d.plan); else setModal('plan'); };
     window.addEventListener('aduna:plus', open);
     return () => window.removeEventListener('aduna:plus', open);
   }, []);
@@ -290,6 +290,56 @@ export function StorageDock({ storage, setStorage }) {
       {full && <CleanupModal needed={full.needed} fileName={full.fileName} limitMB={full.freeLimitMB || 0} readOnly={!!full.readOnly} plusBytes={s.plan.bytes}
         onUpgrade={full.canUpgrade && s.purchases ? () => { finishFull(false); subscribe(); } : null}
         onDone={() => finishFull(true)} onCancel={() => finishFull(false)} />}
+    </>
+  );
+}
+
+const CATEGORIES = [
+  { id: 'files', label: 'Files', icon: 'file', note: 'Photos, videos and other attachments you sent' },
+  { id: 'messages', label: 'Messages', icon: 'message', note: 'Everything you wrote in servers, groups and DMs' },
+  { id: 'avatar', label: 'Profile picture', icon: 'user', note: 'Your picture, including its animated copy' },
+  { id: 'banner', label: 'Banner', icon: 'camera', note: 'Your banner, including its animated copy' },
+];
+
+// Settings > Storage: the same usage as the bar, split by what took the room. Each kind is a shade of the accent colour (see 18-storage.css).
+export function StorageSettings({ storage }) {
+  const [s, setS] = useState(storage);
+  const [err, setErr] = useState('');
+  useEffect(() => { if (storage) setS(storage); }, [storage]);
+  useEffect(() => { api('/storage').then(setS).catch((e) => setErr(e.message)); }, []);
+  if (!s) return err ? <p className="error-text">{err}</p> : <p className="muted small">Loading…</p>;
+  const b = s.breakdown || { files: s.used, messages: 0, messageCount: 0, avatar: 0, banner: 0 };
+  const limit = s.subscriber ? s.limit : s.freeLimit;
+  const scale = limit || s.used || 1; // with no limit the bar shows how the used part is shared out
+  const pct = limit ? Math.min(100, Math.round((s.used / limit) * 100)) : 0;
+  const tone = s.readOnly || pct >= 95 ? 'full' : pct >= 80 ? 'warn' : '';
+  return (
+    <>
+      <div className="st-stat"><b>{fmt(s.used)}</b><span>{limit ? `of ${fmt(limit)} used` : 'stored'}</span></div>
+      <div className={'st-track big st-split ' + tone} role="img" aria-label={`Storage: ${fmt(s.used)}${limit ? ' of ' + fmt(limit) : ''}`}>
+        {CATEGORIES.map((c) => b[c.id] > 0 && <i key={c.id} className={'st-seg st-' + c.id} title={`${c.label}: ${fmt(b[c.id])}`} style={{ width: Math.max(0.6, (b[c.id] / scale) * 100) + '%' }} />)}
+      </div>
+      <div className="st-scale">
+        <span>{limit ? `${pctLabel(s.used, limit)} used` : 'No limit'}</span>
+        <span>{limit ? `${fmt(Math.max(0, limit - s.used))} free` : ''}</span>
+      </div>
+      <ul className="st-cats" aria-label="What is using your storage">
+        {CATEGORIES.map((c) => (
+          <li key={c.id} className="st-cat">
+            <span className={'st-swatch st-' + c.id} aria-hidden="true"><Icon name={c.icon} size={16} /></span>
+            <span className="st-main">
+              <span className="st-name">{c.label}</span>
+              <span className="st-sub">{c.id === 'messages' ? `${b.messageCount.toLocaleString()} message${b.messageCount === 1 ? '' : 's'} · ` : ''}{c.note}</span>
+            </span>
+            <b className="st-size">{fmt(b[c.id] || 0)}</b>
+          </li>
+        ))}
+      </ul>
+      <p className="st-note">Messages are never removed to make room. They stay until you delete them. Attachments are the only thing that can be cleared{s.subscriber ? '.' : ', and on free storage old ones can expire.'}</p>
+      <div className="st-actions">
+        {!s.subscriber && s.purchases && <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('aduna:plus'))}><Icon name="bag" size={14} /> Get {fmt(s.plan.bytes)}</button>}
+        <button className="btn primary" onClick={() => window.dispatchEvent(new CustomEvent('aduna:plus', { detail: { files: true } }))}>Manage files</button>
+      </div>
     </>
   );
 }

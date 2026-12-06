@@ -1724,6 +1724,7 @@ async function setProfileImage(u, field, buf) {
   await store.deleteImage(old);
   await store.deleteImage(oldAnim);
   emitUserUpdate(u);
+  if (storageApi) storageApi.push(u.id);
   return selfView(u);
 }
 
@@ -1734,6 +1735,7 @@ async function setProfileAnim(u, rule, buf) {
   await store.flush();
   await store.deleteImage(old);
   emitUserUpdate(u);
+  if (storageApi) storageApi.push(u.id);
   return selfView(u);
 }
 
@@ -2127,7 +2129,7 @@ app.post('/api/files', auth, safetyHeader, fileLimiter, express.raw({ type: '*/*
   // Plus has the plan's 10 GB; a person may also set a smaller upload limit of their own (optional, nothing asks them).
   if (storagePlan.isSubscriber(req.user, now())) {
     const mine = storagePlan.plusLimitOf(req.user);
-    const over = storagePlan.overQuota(await store.userFileBytes(req.user.id), buf.length, storagePlan.effectiveLimit(req.user));
+    const over = storagePlan.overQuota((await store.userStorage(req.user.id)).total, buf.length, storagePlan.effectiveLimit(req.user));
     const planSize = storagePlan.planBytes(req.user);
     if (over) return res.status(409).json({ error: mine !== null && mine < planSize ? 'You reached the upload limit you set' : 'Your storage is full', code: 'storage_full', ...over, selfSet: mine !== null && mine < planSize });
   } else {
@@ -2135,7 +2137,7 @@ app.post('/api/files', auth, safetyHeader, fileLimiter, express.raw({ type: '*/*
     // nothing is deleted, and the app opens the cleanup window (with a Get 10 GB button) through the same 'storage_full' answer a full plan uses.
     const cap = storageBudget.limitBytes();
     if (cap !== null) {
-      const used = await store.userFileBytes(req.user.id);
+      const used = (await store.userStorage(req.user.id)).total;
       const over = storagePlan.overQuota(used, buf.length, cap);
       if (over) return res.status(409).json({ error: used > cap ? 'Attachments are read-only: you are over the free storage limit. Delete some files or get more room, because older files could be removed.' : 'Your free storage is full', code: 'storage_full', ...over,
         readOnly: used > cap, freeLimitMB: storageBudget.view().limitMB, canUpgrade: true, plusBytes: storagePlan.PLAN.bytes });

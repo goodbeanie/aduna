@@ -576,6 +576,46 @@ async function pruneFiles(keep, minAgeMs = 3600_000) {
   await deleteFiles(rows.map((r) => r.id).filter((x) => !keep.has(x)));
 }
 
+// ---------- everything a person has stored (Settings > Storage) ----------
+// A message weighs as much as its saved JSON (the string `written` already holds), so counting costs no extra encoding. One pass over the
+// three message collections gives the numbers for everybody and is reused for a minute. Nothing here ever removes a message.
+const USAGE_TTL_MS = 60_000;
+let msgUsage = { at: 0, byUser: new Map() };
+function messageUsage() {
+  const at = Date.now();
+  if (at - msgUsage.at < USAGE_TTL_MS) return msgUsage.byUser;
+  const byUser = new Map();
+  for (const [t, authorKey] of [['messages', 'authorId'], ['dms', 'from'], ['gmsgs', 'from']]) {
+    const cur = indexes[t] && db[t] === indexes[t].proxy ? indexes[t].target : db[t];
+    for (const rid in cur) {
+      const uid = cur[rid] && cur[rid][authorKey];
+      if (typeof uid !== 'string') continue;
+      const json = written[t].get(rid);
+      const e = byUser.get(uid) || { count: 0, bytes: 0 };
+      e.count += 1; e.bytes += json ? json.length : 300; // 300: a message that is not saved yet
+      byUser.set(uid, e);
+    }
+  }
+  msgUsage = { at, byUser };
+  return byUser;
+}
+// the still and the animated copy of the profile picture and of the banner
+async function profileImageBytes(u) {
+  const keys = ['avatarImage', 'avatarAnim', 'bannerImage', 'bannerAnim'];
+  const ids = keys.map((k) => u && u[k]).filter((x) => typeof x === 'string' && FILE_ID.test(x));
+  const size = new Map();
+  if (ids.length) for (const r of (await q('SELECT id, GREATEST(size, octet_length(data)) AS n FROM images WHERE id = ANY($1::text[])', [ids])).rows) size.set(r.id, Number(r.n));
+  const sum = (...ks) => ks.reduce((n, k) => n + (size.get(u && u[k]) || 0), 0);
+  return { avatar: sum('avatarImage', 'avatarAnim'), banner: sum('bannerImage', 'bannerAnim') };
+}
+// bytes by kind. `total` is the number the storage bar shows and the upload limits count.
+async function userStorage(uid) {
+  const files = await userFileBytes(uid);
+  const m = messageUsage().get(String(uid)) || { count: 0, bytes: 0 };
+  const pic = await profileImageBytes(db.users[uid]);
+  return { files, messages: m.bytes, messageCount: m.count, avatar: pic.avatar, banner: pic.banner, total: files + m.bytes + pic.avatar + pic.banner };
+}
+
 const id = () => crypto.randomBytes(8).toString('hex');
 const inviteCode = () => crypto.randomBytes(4).toString('hex');
 
@@ -608,7 +648,7 @@ module.exports = {
   get vapid() { return vapidKeys; },
   init, close, save, flush, reload: load, id, inviteCode, query: q, getMeta, setMeta, closeHooks, messagesIn, dmsOfUser, dmsInConvo,
   putImage, getImage, deleteImage, pruneImages, putFile, fileMeta, getFileBytes, markAttached, deleteFiles, expireFiles, pruneFiles,
-  backfillFileOwners, userFileBytes, ownerBytes, userFiles, poolBytesUsed, setProtectedOwners, setPoolLimit, vmRoom, vmBytesUsed,
+  backfillFileOwners, userFileBytes, userStorage, ownerBytes, userFiles, poolBytesUsed, setProtectedOwners, setPoolLimit, vmRoom, vmBytesUsed,
   get usingR2() { return !!r2; },
   get usingVm() { return !!disk; },
   get usingPostsDisk() { return !!postsDisk; },

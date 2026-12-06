@@ -292,7 +292,8 @@ function register(app, d) {
     const now = nowMs(), s = rec(u), sub = isSubscriber(u, now), active = activePlan(u, now);
     const pay = credits.purchasesEnabled();
     const open = !d.paymentsOpen || d.paymentsOpen(u); // false while a creator has Payments switched off for this person
-    const used = await d.store.userFileBytes(u.id);
+    const parts = d.store.userStorage ? await d.store.userStorage(u.id) : null; // fakes in the tests only have userFileBytes
+    const used = parts ? parts.total : await d.store.userFileBytes(u.id);
     const cap = !sub && d.freeBudget ? d.freeBudget.limitBytes() : null; // a free person's own limit (null: none, or the cap is not switched on)
     return {
       plan: sub ? PLANS[active] : PLAN, // the plan they have with storage (Plus when none or Spark, which is what the storage card offers)
@@ -304,7 +305,8 @@ function register(app, d) {
       currency: (s && s.currency) || 'usd', // what this person pays in (USD until they have bought in CAD)
       paidThrough: s && s.paidThrough ? s.paidThrough : null,
       renews: !!active && !!s && s.status === 'active',
-      used,
+      used,                                // everything they added: files, messages, profile picture and banner (see breakdown)
+      breakdown: parts && { files: parts.files, messages: parts.messages, messageCount: parts.messageCount, avatar: parts.avatar, banner: parts.banner },
       limit: sub ? planBytes(u) : null, // Plus: the plan's 10 GB (Premium 20 GB). free and Spark: see freeLimit
       uploadLimit: sub ? plusLimitOf(u) : null, // Plus: the optional upload limit the person set for themselves (null: none)
       freeLimit: cap,                 // bytes a free person may keep (null: no limit of their own)

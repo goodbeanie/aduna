@@ -11,6 +11,7 @@ const SETTINGS = [
   ['notifications', 'Notifications', 'bell', 'sound mute alerts'],
   ['voice', 'Voice & Video', 'mic', 'microphone camera input output'],
   ['security', 'Security', 'lock', 'password two factor sessions'],
+  ['storage', 'Storage', 'bag', 'space files messages usage plus limit'],
   ['whatsnew', "What's new", 'bulb', 'updates changelog'],
   ['developer', 'Developer', 'code', 'bots api'],
   ['artist', 'Artist', 'palette', 'badges frames shop'],

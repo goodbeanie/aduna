@@ -11,10 +11,11 @@ import { LanguageSettings } from './Setup.jsx';
 import { ActivitySettings } from './Activity.jsx';
 import { RecapSettings, useRecap } from './Recap.jsx';
 import { ExternalPages } from './ExternalPages.jsx';
+import { StorageSettings } from './Storage.jsx';
 import { useLang } from './i18n.js';
 import { askConfirm } from './Dialogs.jsx';
 
-const TABS = [['profile', 'tabProfile', 'smile'], ['activity', 'tabActivity', 'play'], ['appearance', 'tabAppearance', 'palette'], ['language', 'tabLanguage', 'globe'], ['notifications', 'tabNotifications', 'bell'], ['voice', 'tabVoice', 'mic'], ['security', 'tabSecurity', 'lock'], ['whatsnew', 'tabWhatsNew', 'bulb'], ['pages', 'External pages', 'link']];
+const TABS = [['profile', 'tabProfile', 'smile'], ['activity', 'tabActivity', 'play'], ['appearance', 'tabAppearance', 'palette'], ['language', 'tabLanguage', 'globe'], ['notifications', 'tabNotifications', 'bell'], ['voice', 'tabVoice', 'mic'], ['security', 'tabSecurity', 'lock'], ['storage', 'Storage', 'bag'], ['whatsnew', 'tabWhatsNew', 'bulb'], ['pages', 'External pages', 'link']];
 
 // Only offered once the server has built a recap (GET /api/recap has a year). The label is plain English on purpose, so i18n.js stays as it is.
 const RECAP_TAB = ['recap', 'Year in review', 'calendar'];
@@ -28,6 +29,7 @@ const KEYWORDS = {
   notifications: 'sound alerts mute desktop',
   voice: 'microphone mic camera audio input output zoom screen share shortcut hotkey keybind',
   security: 'password two factor 2fa sessions login email',
+  storage: 'space files messages usage plus limit photos pictures banner delete',
   whatsnew: 'updates changelog release',
   pages: 'developer bots api themes artist shop affiliate payments posts admin dev art',
   recap: 'wrapped stats summary annual yearly review',
@@ -35,7 +37,7 @@ const KEYWORDS = {
 };
 
 // Full-screen settings: a section list on the left (a tab bar on phones) and the chosen section on the right.
-export function SettingsScreen({ me, initialTab = 'profile', onClose, onSaved, onPrefs, onLogout, getSocketId }) {
+export function SettingsScreen({ me, storage = null, initialTab = 'profile', onClose, onSaved, onPrefs, onLogout, getSocketId }) {
   const { t } = useLang();
   const [tab, setTab] = useState(initialTab);
   const [q, setQ] = useState('');
@@ -90,6 +92,7 @@ export function SettingsScreen({ me, initialTab = 'profile', onClose, onSaved, o
           {tab === 'voice' && <><h1>{t('tabVoice')}</h1><VoiceSettings me={me} /></>}
           {tab === 'security' && <><h1>{t('tabSecurity')}</h1><SecuritySettings me={me} onSaved={onSaved} getSocketId={getSocketId} /></>}
           {tab === 'whatsnew' && <><h1>{t('tabWhatsNew')}</h1><WhatsNewSettings /></>}
+          {tab === 'storage' && <><h1>{t('Storage')}</h1><StorageSettings storage={storage} /></>}
           {tab === 'pages' && <><h1>{t('External pages')}</h1><ExternalPages me={me} /></>}
           {tab === 'badges' && me.creator && <><h1>{t('tabBadges')}</h1><BadgeSettings /></>}
           {tab === 'appearance' && <><h1>{t('tabAppearance')}</h1><AppearancePicker /></>}

@@ -1544,7 +1544,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           onPosts={hasFeature(me, 'social-posts') ? () => location.assign('/posts/u/' + encodeURIComponent(modal.id)) : undefined}
           onAddFriend={() => requestFriend(users[modal.id].username).catch((e) => showToast(e.message, 'error'))} onAccept={() => acceptFriend(modal.id)} />
       )}
-      {modal?.type === 'edit' && <SettingsScreen initialTab={modal.tab} me={me} onClose={() => setModal(null)} onSaved={(u) => { setMe((m) => ({ ...m, ...u })); addUsers([u]); }} onPrefs={(p) => setMe((m) => ({ ...m, notifPrefs: p }))} onLogout={logout} getSocketId={() => socketRef.current?.id} />}
+      {modal?.type === 'edit' && <SettingsScreen initialTab={modal.tab} storage={storage} me={me} onClose={() => setModal(null)} onSaved={(u) => { setMe((m) => ({ ...m, ...u })); addUsers([u]); }} onPrefs={(p) => setMe((m) => ({ ...m, notifPrefs: p }))} onLogout={logout} getSocketId={() => socketRef.current?.id} />}
       <DialogHost />
       <SitePreviewBar onEdit={() => location.assign(toolPageFor('developer'))} />
     </div>
