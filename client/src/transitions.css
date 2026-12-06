@@ -1,0 +1,28 @@
+/* Smooth changes between pages. Friends, Explore, the shop, Posts, voice and every other page is a <section class="chat"> inside .main-cell,
+   and React mounts a fresh one when you switch pages, so a short fade on mount is all it takes. Settings (full screen) and dialogs fade in the same way.
+   Opacity only, so nothing shifts and a page never jumps. Switching between channels of the same kind keeps the page mounted, so it stays instant.
+   Closing is done by exitfade.js, which keeps a copy of the closed screen on top for a moment (.is-leaving below) and fades it out.
+   Remove the import of this file in main.jsx to undo. */
+
+@keyframes pg-fade { from { opacity: 0; } }
+@keyframes pg-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes pg-out { to { opacity: 0; } }
+@keyframes pg-sheet-out { to { opacity: 0; transform: translateY(28px); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .main-cell > .chat { animation: pg-fade .22s ease-out; }
+  .settings-screen { animation: pg-fade .2s ease-out; }
+  .overlay { animation: pg-fade .16s ease-out; }
+
+  /* the copy of a screen that was just closed: fades away, cannot be clicked, and nothing inside it starts its own animation again */
+  .is-leaving { pointer-events: none !important; animation: pg-out .16s ease-in forwards !important; }
+  .is-leaving * { animation: none !important; pointer-events: none !important; }
+}
+
+/* desktop dialogs also rise a few pixels on the way in; on a phone they slide up as a sheet (even.css) and slide back down on the way out */
+@media (prefers-reduced-motion: no-preference) and (min-width: 721px) {
+  .modal:where(:not(.cp, .bare)) { animation: pg-rise .2s cubic-bezier(.2, .8, .2, 1); }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 720px) {
+  .is-leaving > .modal:where(:not(.cp, .bare)) { animation: pg-sheet-out .18s ease-in forwards !important; }
+}

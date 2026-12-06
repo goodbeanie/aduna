@@ -16,6 +16,7 @@ import { ServerModal, ChannelModal, CategoryModal, InviteModal, NewDmModal, User
 import { api, connectSocket, emitAck, markSignedIn, endSession, adoptLegacyToken } from './api.js';
 import { SettingsScreen } from './Settings.jsx';
 import { SitePreviewBar } from './DevThemes.jsx';
+import { toolPageFor } from './toolpages.js';
 import { BotTag } from './Bots.jsx';
 import { commandsFor } from './BotCommands.jsx';
 import { ServerTagChip } from './ServerTag.jsx';
@@ -1491,7 +1492,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       <NotifyPrompt />
       <CommandPalette servers={servers} users={users} convos={convos} meId={me.id}
         onChannel={(sv, c) => { lastChan.current[sv.id] = c.id; setView({ kind: 'server', serverId: sv.id, channelId: c.id }); setShowList(false); setMembersOpen(false); setModal(null); }}
-        onDm={openDm} onSettings={(tab) => setModal({ type: 'edit', tab })} />
+        onDm={openDm} onSettings={(tab) => { const page = toolPageFor(tab); if (page) location.assign(page); else setModal({ type: 'edit', tab }); }} />
       <SavedLayer meId={me.id} />
       <UpdatePrompt />
       <SiteUpdateNotice />
@@ -1545,7 +1546,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       )}
       {modal?.type === 'edit' && <SettingsScreen initialTab={modal.tab} me={me} onClose={() => setModal(null)} onSaved={(u) => { setMe((m) => ({ ...m, ...u })); addUsers([u]); }} onPrefs={(p) => setMe((m) => ({ ...m, notifPrefs: p }))} onLogout={logout} getSocketId={() => socketRef.current?.id} />}
       <DialogHost />
-      <SitePreviewBar onEdit={() => setModal({ type: 'edit', tab: 'developer' })} />
+      <SitePreviewBar onEdit={() => location.assign(toolPageFor('developer'))} />
     </div>
     </InviteContext.Provider>
   );

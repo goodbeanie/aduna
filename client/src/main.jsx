@@ -32,6 +32,7 @@ import AdminPage from './AdminPage.jsx';
 import Payments from './Payments.jsx';
 import Affiliate from './Affiliate.jsx';
 import PostsPage from './PostsPage.jsx';
+import ToolPage from './ToolPages.jsx';
 import './even.css'; // last on purpose: small evenness fixes that must win over every older layer
 import './sidebar.css'; // after even.css: the one sidebar pass (spacing, labels, icon weight, states)
 import './friends.css'; // after sidebar.css: the Friends page rows (one column, hover, quiet actions)
@@ -48,12 +49,14 @@ import './panels.css'; // after everything: where the server bar and the side an
 import './sectionopts.css'; // the Customize dialog of one part of the app (SectionOptions.jsx)
 import './rail-folders.css'; // server bar folders and drag to reorder (ServerRail.jsx)
 import './glass.css'; // after everything: the Glass theme's glows and frosted dialogs/menus (only when that theme is on; remove this line to undo)
+import './transitions.css'; // the fade between pages, into Settings and into dialogs (remove this line to undo)
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { initTheme, applyTheme, loadTheme, DEFAULT_CUSTOM } from './themes.js';
 import { initPanels } from './panels.js';
 import { initDevTheme } from './devtheme.js';
 import { startPhrases } from './phrases.js';
 import { initKeyboard } from './keyboard.js';
+import { initExitFade } from './exitfade.js';
 
 try { document.documentElement.dataset.density = localStorage.getItem('aduna-density') === 'compact' ? 'compact' : 'cozy'; } catch { /* storage blocked: stay cozy */ }
 
@@ -64,14 +67,17 @@ initPanels();
   if (previewSeed) applyTheme({ ...loadTheme(), id: 'custom', custom: { ...DEFAULT_CUSTOM, ...previewSeed, stops: null } });
 }
 initKeyboard();
-
+initExitFade(); // Settings and dialogs fade out when they close (exitfade.js + transitions.css)
 startPhrases();
-// /admin is the admin page (admins only), /payments is the plan and purchase history, /affiliate is the affiliate program; everything else is the app
+// /admin is the admin page (admins only), /payments is the plan and purchase history, /affiliate is the affiliate program, /dev is the developer page (bots and themes),
+// /art is the artist page (shop items); everything else is the app
 const path = location.pathname;
 const onAdmin = /^\/admin\/?$/.test(path);
 const onPayments = /^\/payments\/?$/.test(path);
 const onAffiliate = /^\/affiliate\/?$/.test(path);
 const onPosts = /^\/posts(\/.*)?$/.test(path);
+const onDev = /^\/dev\/?$/.test(path);
+const onArt = /^\/art\/?$/.test(path);
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
     <React.Suspense fallback={null}>
@@ -79,7 +85,9 @@ createRoot(document.getElementById('root')).render(
         : onPayments ? <Payments />
           : onAffiliate ? <Affiliate />
             : onPosts ? <PostsPage />
-              : <App />}
+              : onDev ? <ToolPage kind="dev" />
+                : onArt ? <ToolPage kind="art" />
+                  : <App />}
     </React.Suspense>
   </ErrorBoundary>
 );

@@ -6515,8 +6515,8 @@ if (fs.existsSync(dist)) {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  // /payments, /affiliate and /posts (a feed, one post: /posts/<id>, or one person's profile: /posts?user=<id>) need a signed-in person; anyone else goes to the app's sign-in first.
-  app.get(/^\/(?:payments|affiliate|posts(?:\/[A-Za-z0-9_-]{1,64})?)\/?$/, (req, res, next) => {
+  // /payments, /affiliate, /dev, /art and /posts (a feed, one post: /posts/<id>, or one person's profile: /posts?user=<id>) need a signed-in person; anyone else goes to the app's sign-in first.
+  app.get(/^\/(?:payments|affiliate|dev|art|posts(?:\/[A-Za-z0-9_-]{1,64})?)\/?$/, (req, res, next) => {
     const me = userFromToken(security.readSessionCookie(req.headers, secureReq(req)));
     if (!me || needsVerify(me)) return res.redirect(302, '/app');
     res.set('Cache-Control', 'no-store');

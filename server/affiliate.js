@@ -113,7 +113,7 @@ function checkLink(platform, raw) {
 // ----- link names (aduna.dpdns.org/<name>) -----
 // Names that are real pages or sound official. The list is on purpose too long rather than too short.
 const RESERVED = new Set(('admin api app affiliate affiliates login logout signup register invite invites join payments payment shop store settings profile profiles ' +
-  'terms privacy download downloads clips clip creator creators artist artists help support staff team mod mods moderator moderators official aduna security ' +
+  'terms privacy download downloads clips clip creator creators artist artists dev developer art help support staff team mod mods moderator moderators official aduna security ' +
   'status about blog news press legal contact abuse report reports webhook webhooks bot bots oauth auth static assets public updates favicon robots sitemap ' +
   'www mail email root system null undefined me you everyone here channels servers server dm dms friends groups gift gifts boost boosts plus premium credits ' +
   'reset recover recovery verify forgot password passkey passkeys fonts sounds icons deco badges tossface landing manifest socket').split(/\s+/));

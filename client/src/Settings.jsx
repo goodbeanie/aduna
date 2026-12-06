@@ -5,16 +5,14 @@ import { AppearancePicker } from './Appearance.jsx';
 import { NotificationSettings } from './Notifications.jsx';
 import { VoiceSettings } from './VoiceSettings.jsx';
 import { SecuritySettings } from './Security.jsx';
-import { DeveloperSettings } from './Bots.jsx';
-import { DeveloperThemes } from './DevThemes.jsx';
 import { BadgeSettings } from './Badges.jsx';
-import { ArtistSettings } from './Artist.jsx';
 import { WhatsNewSettings } from './WhatsNew.jsx';
 import { LanguageSettings } from './Setup.jsx';
 import { ActivitySettings } from './Activity.jsx';
 import { RecapSettings, useRecap } from './Recap.jsx';
 import { useLang } from './i18n.js';
 import { askConfirm } from './Dialogs.jsx';
+import { toolPageFor } from './toolpages.js';
 
 const TABS = [['profile', 'tabProfile', 'smile'], ['activity', 'tabActivity', 'play'], ['appearance', 'tabAppearance', 'palette'], ['language', 'tabLanguage', 'globe'], ['notifications', 'tabNotifications', 'bell'], ['voice', 'tabVoice', 'mic'], ['security', 'tabSecurity', 'lock'], ['whatsnew', 'tabWhatsNew', 'bulb'], ['developer', 'tabDeveloper', 'code'], ['artist', 'tabArtist', 'palette']];
 
@@ -40,7 +38,7 @@ const KEYWORDS = {
 // Full-screen settings: a section list on the left (a tab bar on phones) and the chosen section on the right.
 export function SettingsScreen({ me, initialTab = 'profile', onClose, onSaved, onPrefs, onLogout, getSocketId }) {
   const { t } = useLang();
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState(toolPageFor(initialTab) ? 'profile' : initialTab); // Developer and Artist are pages of their own (/dev, /art), not tabs
   const [q, setQ] = useState('');
   const recap = useRecap();
   const all = [...TABS.slice(0, 2), ...(recap && recap.year ? [RECAP_TAB] : []), ...TABS.slice(2), ...(me.creator ? [['badges', 'tabBadges', 'star']] : [])];
@@ -67,17 +65,23 @@ export function SettingsScreen({ me, initialTab = 'profile', onClose, onSaved, o
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && shown.length) { setTab(shown[0][0]); }
+            if (e.key === 'Enter' && shown.length) { const page = toolPageFor(shown[0][0]); if (page) location.assign(page); else setTab(shown[0][0]); }
             if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); }
           }}
           placeholder={t('search') === 'search' ? 'Search settings' : t('search')}
           aria-label="Search settings"
         />
-        {shown.map(([id, label, icon]) => (
-          <button key={id} className={'settings-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>
-            <Icon name={icon} size={18} /><span>{t(label)}</span>
-          </button>
-        ))}
+        {shown.map(([id, label, icon]) => (toolPageFor(id)
+          ? (
+            <a key={id} className="settings-tab" href={toolPageFor(id)}>
+              <Icon name={icon} size={18} /><span>{t(label)}</span><Icon name="chevron" size={14} className="tp-go" />
+            </a>
+          )
+          : (
+            <button key={id} className={'settings-tab' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>
+              <Icon name={icon} size={18} /><span>{t(label)}</span>
+            </button>
+          )))}
         {!shown.length && <p className="muted small settings-nomatch">No settings match “{q}”.</p>}
         <div className="spacer" />
         <button className="settings-tab danger-text" onClick={confirmLogout}><span>{t('logOut')}</span></button>
@@ -93,9 +97,7 @@ export function SettingsScreen({ me, initialTab = 'profile', onClose, onSaved, o
           {tab === 'voice' && <><h1>{t('tabVoice')}</h1><VoiceSettings me={me} /></>}
           {tab === 'security' && <><h1>{t('tabSecurity')}</h1><SecuritySettings me={me} onSaved={onSaved} getSocketId={getSocketId} /></>}
           {tab === 'whatsnew' && <><h1>{t('tabWhatsNew')}</h1><WhatsNewSettings /></>}
-          {tab === 'developer' && <><h1>{t('tabDeveloper')}</h1><DeveloperSettings me={me} onSaved={onSaved} /><DeveloperThemes me={me} /></>}
           {tab === 'badges' && me.creator && <><h1>{t('tabBadges')}</h1><BadgeSettings /></>}
-          {tab === 'artist' && <><h1>{t('tabArtist')}</h1><ArtistSettings me={me} /></>}
           {tab === 'appearance' && <><h1>{t('tabAppearance')}</h1><AppearancePicker /></>}
           {tab === 'language' && <><h1>{t('tabLanguage')}</h1><LanguageSettings me={me} onSaved={onSaved} /></>}
         </div>
