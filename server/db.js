@@ -579,7 +579,7 @@ async function pruneFiles(keep, minAgeMs = 3600_000) {
 // ---------- everything a person has stored (Settings > Storage) ----------
 // A message weighs as much as its saved JSON (the string `written` already holds), so counting costs no extra encoding. One pass over the
 // three message collections gives the numbers for everybody and is reused for a minute. Nothing here ever removes a message.
-const USAGE_TTL_MS = 60_000;
+const USAGE_TTL_MS = 10_000;
 let msgUsage = { at: 0, byUser: new Map() };
 function messageUsage() {
   const at = Date.now();

@@ -1690,6 +1690,13 @@ app.patch('/api/me', authAny, async (req, res) => {
   res.json({ user: ownUser(u), mailFailed });
 });
 
+// A new message changes the storage number by a few hundred bytes, so tell the person's apps once the usage cache (10 s) has had time to refresh.
+const msgStorageTimers = new Map();
+function noteMessageStorage(uid) {
+  if (!uid || msgStorageTimers.has(uid)) return;
+  msgStorageTimers.set(uid, setTimeout(() => { msgStorageTimers.delete(uid); if (storageApi) storageApi.push(uid); }, 11_000).unref());
+}
+
 // ----- profile images (avatar / banner) -----
 // The browser resizes and re-encodes the picture before upload; the server still checks the real
 // file signature and dimensions, never the Content-Type header. Images are stored encrypted in the
@@ -6716,6 +6723,7 @@ function voiceTick() {
 // (client/public/sw.js). `reply: 'inline'` lets the phone answer without opening the app (POST /api/channels/:id/quick-reply).
 const imgPath = (id) => (id ? `/api/images/${id}` : undefined);
 function pushChannelMessage(f, msg, kind, uid) {
+  noteMessageStorage(uid);
   const author = db().users[uid];
   const preview = stickersLib.idOf(msg.content) ? stickersLib.LABEL : clip(msg.content.replace(MENTION_TOKEN, '@someone'), 120) || wheels.wheelPreview(msg.wheel) || 'Sent an attachment';
   const url = `/app?n=c:${f.server.id}:${f.channel.id}`;
@@ -6915,6 +6923,7 @@ io.on('connection', (socket) => {
       reactions: {}, createdAt: now(),
     };
     db().dms[msg.id] = msg;
+    noteMessageStorage(uid);
     // The server cannot read an end-to-end encrypted DM, so the browser says whether it said "Trick or Treat" or carried a GIF.
     // That only counts towards an event quest after the checks in events.js (friends, 5 different people, account age, event open).
     if (p.quest === 'trick' || p.quest === 'gif') credits.events.noteDm(db().users[uid], to, p.quest, { dev: isCreator(db().users[uid]), minAgeMs: credits.EARN.minAccountAgeMs });
