@@ -10,10 +10,11 @@ import { WhatsNewSettings } from './WhatsNew.jsx';
 import { LanguageSettings } from './Setup.jsx';
 import { ActivitySettings } from './Activity.jsx';
 import { RecapSettings, useRecap } from './Recap.jsx';
+import { ExternalPages } from './ExternalPages.jsx';
 import { useLang } from './i18n.js';
 import { askConfirm } from './Dialogs.jsx';
 
-const TABS = [['profile', 'tabProfile', 'smile'], ['activity', 'tabActivity', 'play'], ['appearance', 'tabAppearance', 'palette'], ['language', 'tabLanguage', 'globe'], ['notifications', 'tabNotifications', 'bell'], ['voice', 'tabVoice', 'mic'], ['security', 'tabSecurity', 'lock'], ['whatsnew', 'tabWhatsNew', 'bulb']];
+const TABS = [['profile', 'tabProfile', 'smile'], ['activity', 'tabActivity', 'play'], ['appearance', 'tabAppearance', 'palette'], ['language', 'tabLanguage', 'globe'], ['notifications', 'tabNotifications', 'bell'], ['voice', 'tabVoice', 'mic'], ['security', 'tabSecurity', 'lock'], ['whatsnew', 'tabWhatsNew', 'bulb'], ['pages', 'External pages', 'link']];
 
 // Only offered once the server has built a recap (GET /api/recap has a year). The label is plain English on purpose, so i18n.js stays as it is.
 const RECAP_TAB = ['recap', 'Year in review', 'calendar'];
@@ -28,6 +29,7 @@ const KEYWORDS = {
   voice: 'microphone mic camera audio input output zoom screen share shortcut hotkey keybind',
   security: 'password two factor 2fa sessions login email',
   whatsnew: 'updates changelog release',
+  pages: 'developer bots api themes artist shop affiliate payments posts admin dev art',
   recap: 'wrapped stats summary annual yearly review',
   badges: 'creator shop',
 };
@@ -88,6 +90,7 @@ export function SettingsScreen({ me, initialTab = 'profile', onClose, onSaved, o
           {tab === 'voice' && <><h1>{t('tabVoice')}</h1><VoiceSettings me={me} /></>}
           {tab === 'security' && <><h1>{t('tabSecurity')}</h1><SecuritySettings me={me} onSaved={onSaved} getSocketId={getSocketId} /></>}
           {tab === 'whatsnew' && <><h1>{t('tabWhatsNew')}</h1><WhatsNewSettings /></>}
+          {tab === 'pages' && <><h1>{t('External pages')}</h1><ExternalPages me={me} /></>}
           {tab === 'badges' && me.creator && <><h1>{t('tabBadges')}</h1><BadgeSettings /></>}
           {tab === 'appearance' && <><h1>{t('tabAppearance')}</h1><AppearancePicker /></>}
           {tab === 'language' && <><h1>{t('tabLanguage')}</h1><LanguageSettings me={me} onSaved={onSaved} /></>}
