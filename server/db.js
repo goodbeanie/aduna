@@ -25,6 +25,8 @@
 //                       or without R2, is not counted in STORAGE_LIMIT_GB, and is sealed like everything else. If the disk is nearly full
 //                       (under 2 GB left) new post pictures go to the usual place. Take the variable away and the pictures already in the
 //                       folder stop loading, so keep it set, and back the folder up with the rest of the VM (it is not in the database).
+//   POSTS_STORAGE_GB    how many GB the posts folder may hold (default unset or 0 = only the disk limit above). Once it is full, new post
+//                       pictures go to the usual place instead, so posting keeps working. Read on every upload.
 //   DB_SCHEMA           use a separate Postgres schema (used by the tests).
 //
 // Startup is asynchronous: call `await store.init()` before serving requests.
@@ -399,9 +401,16 @@ function postsDiskSetup() {
     async free() { try { const s = await fs.promises.statfs(root); return Number(s.bavail) * Number(s.bsize); } catch { return null; } },
   };
 }
-// room on the posts folder's disk: the disk itself is never filled up (2 GB stay free for the system)
+async function postsBytesUsed() {
+  const { rows } = await q("SELECT COALESCE(SUM(size), 0) AS n FROM images WHERE loc = 'posts'");
+  return Number(rows[0].n);
+}
+// room on the posts folder for `bytes` more: within POSTS_STORAGE_GB when that is set (read on every upload), and with the disk itself
+// never filled up (2 GB stay free for the system)
 async function postsRoom(bytes) {
   if (!postsDisk) return false;
+  const gb = Number(process.env.POSTS_STORAGE_GB);
+  if (gb > 0 && (await postsBytesUsed()) + bytes > gb * 1024 ** 3) return false;
   const left = await postsDisk.free();
   return left === null || left - bytes >= MIN_DISK_LEFT;
 }
@@ -603,6 +612,7 @@ module.exports = {
   get usingR2() { return !!r2; },
   get usingVm() { return !!disk; },
   get usingPostsDisk() { return !!postsDisk; },
+  postsBytesUsed,
   get vmLimitBytes() { return disk ? disk.limitBytes : 0; },
   r2BytesUsed,
   storageLimitBytes: limitBytes,

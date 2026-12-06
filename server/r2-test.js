@@ -95,6 +95,12 @@ const step = (m) => console.log('✓', m);
   const otherId = await store.putImage(makePng(8, 8, 'not-a-post'), { checked: true });
   assert.ok(objects.has(`/aduna-test/images/${otherId}`) && !fs.existsSync(path.join(postsDir, 'images', otherId)), 'other pictures still go to R2');
   await store.deleteImage(otherId);
+  assert.ok((await store.postsBytesUsed()) > 0, 'the posts folder usage is counted');
+  process.env.POSTS_STORAGE_GB = String(10 / 1024 ** 3); // 10 bytes: the folder is full
+  const spill = await store.putImage(makePng(8, 8, 'spill'), { checked: true, posts: true });
+  assert.ok(objects.has(`/aduna-test/images/${spill}`) && !fs.existsSync(path.join(postsDir, 'images', spill)), 'past POSTS_STORAGE_GB new post pictures go to R2');
+  await store.deleteImage(spill);
+  delete process.env.POSTS_STORAGE_GB;
   await store.deleteImage(pid);
   assert.ok(!fs.existsSync(path.join(postsDir, 'images', pid)), 'deleting the picture removes the file');
   assert.strictEqual(await store.getImage(pid), null);
