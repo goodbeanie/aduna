@@ -1196,5 +1196,15 @@
       { "title": "Videos and GIFs", "text": "One bad frame now blurs a video or GIF. It takes two explicit frames to block it, or one that is certain." },
       { "title": "Private messages", "text": "Pictures in private messages are still checked on your device, using the same new rules. The server never sees them." }
     ]
+  },
+  {
+    "id": "2026.12.5.2",
+    "date": "2026-12-05",
+    "title": "Link cards, leave a group from the list, affiliate link names",
+    "items": [
+      { "title": "Link cards", "text": "A message in a server channel with a link now shows a card under it with the page's title, description and picture. A YouTube link shows the video's title and thumbnail. Put a link inside < and > to leave the card off. Direct messages and groups are encrypted, so they never get cards, and links that look unsafe don't get one either." },
+      { "title": "Leave a group from the list", "text": "A group chat in your direct messages list now has an X. Press it and confirm to leave the group. If only one other person would be left, the group is deleted." },
+      { "title": "New link name for affiliates", "text": "On the Affiliate page, an approved affiliate can ask for a different link name. A reviewer approves it or sends it back with a note. Once it is approved the old link stops working." }
+    ]
   }
 ]
