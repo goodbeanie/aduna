@@ -18,6 +18,7 @@
 .side-name .boosted-tag { margin-left: 0; }
 /* the purple gradient stroke on a boosted server: a ring drawn inside the box, so the box keeps its own background */
 .boosted-ring:not(.rail-btn)::after, .rail-btn.boosted-ring::before { content: ''; position: absolute; inset: 0; z-index: 1; padding: 2px; border-radius: inherit; background: linear-gradient(135deg, #a78bfa, #7c3aed 50%, #d946ef); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
+.rail-btn .badge { z-index: 2; }
 .invite-card.boosted-ring { border-color: transparent; }
 .explore-section { margin: 18px 4px 10px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .explore-section:first-of-type { margin-top: 4px; }
