@@ -10,7 +10,7 @@
 // Every route is behind the 'social-posts' feature release.
 //
 // A post can have one video instead of pictures: PUT /api/posts/video takes the raw video (any format ffmpeg reads, at most 30 seconds), postvideo.js shrinks it to
-// a small 720p MP4, it is checked and stored, and the answer is its id, which POST /api/posts takes as { video: <id> }. The video is played from GET /api/posts/video/:id.
+// a small 540p MP4, it is checked and stored, and the answer is its id, which POST /api/posts takes as { video: <id> }. The video is played from GET /api/posts/video/:id.
 
 const express = require('express');
 const security = require('./security');

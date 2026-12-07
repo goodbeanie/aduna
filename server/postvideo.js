@@ -1,9 +1,9 @@
 'use strict';
-// Videos in posts. The person picks a video (up to 30 seconds) and it is shrunk with ffmpeg before it is stored: H.264 at 720p or less, a low
-// quality setting with a bitrate ceiling, mono audio at a low bitrate, no metadata. A 30 second clip ends up around 3 to 4 MB.
+// Videos in posts. The person picks a video (up to 30 seconds) and it is shrunk with ffmpeg before it is stored: H.264 at 540p or less, a low
+// quality setting with a bitrate ceiling, mono audio at a low bitrate, no metadata. A 30 second clip ends up around 1.5 to 2.5 MB (at most about 2.8 MB).
 // The compressed copy is what gets checked for nudity and what everybody watches. The original is never kept.
 //
-// 720p means the video fits inside 1280x720 (720x1280 when it is upright). A smaller video is not made bigger.
+// 540p means the video fits inside 960x540 (540x960 when it is upright). A smaller video is not made bigger.
 // ffmpeg is found like everywhere else: FFMPEG_PATH, the ffmpeg-static package, or ffmpeg on the PATH.
 // POST_VIDEO_PRESET (default veryfast) is the x264 preset. A slower one (medium, slow) gives smaller files and takes longer.
 const { execFile } = require('child_process');
@@ -17,12 +17,12 @@ const LIMITS = {
   slack: 0.6,                 // a "30 second" clip is often 30.03 seconds long
   maxSide: 7680,
   maxOutput: 8 * 1024 * 1024, // far above what the settings below make, only a safety net
-  long: 1280,
-  short: 720,
+  long: 960,
+  short: 540,
   fps: 30,
-  crf: 32,                    // higher is smaller and blurrier
-  maxrate: '1000k',           // keeps busy scenes from growing
-  bufsize: '2000k',
+  crf: 34,                    // higher is smaller and blurrier
+  maxrate: '700k',            // keeps busy scenes from growing
+  bufsize: '1400k',
   audio: '48k',
   probeMs: 20_000,
   encodeMs: 150_000,
@@ -80,7 +80,7 @@ function parseInfo(text) {
   };
 }
 
-// Frame rate down to 30 when it is higher, then fit inside 1280x720 (720x1280 for an upright video) without growing or stretching.
+// Frame rate down to 30 when it is higher, then fit inside 960x540 (540x960 for an upright video) without growing or stretching.
 // Both sides stay even, which H.264 needs. ffmpeg turns phone videos upright before the filters, so iw and ih are what people see.
 function videoFilter(info) {
   const box = `w='min(iw,if(gte(iw,ih),${LIMITS.long},${LIMITS.short}))':h='min(ih,if(gte(iw,ih),${LIMITS.short},${LIMITS.long}))'`;
@@ -103,7 +103,7 @@ function encodeArgs(input, output, info) {
 
 const tooLong = () => fail(`Videos can be ${LIMITS.maxSeconds} seconds at most`);
 
-// buf: the video the person picked, in any format ffmpeg reads. Returns { buf, width, height, duration } with an MP4 that is at most 720p and
+// buf: the video the person picked, in any format ffmpeg reads. Returns { buf, width, height, duration } with an MP4 that is at most 540p and
 // LIMITS.maxSeconds long. Throws an Error with a message for the person; `status` on it is the HTTP status to answer with (400 unless noted).
 async function makePostVideo(buf) {
   if (!Buffer.isBuffer(buf) || !buf.length) throw fail('Choose a video');
