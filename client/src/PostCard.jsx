@@ -22,32 +22,60 @@ const MAX_COMMENT = 500; // LIMITS.comment in server/posts.js
 
 const videoUrl = (id) => `/api/posts/video/${id}`;
 
-// The video of a post. In the feed (reel) it plays by itself, without sound, while it is mostly on screen, loops, and a tap on it turns the sound on or off;
-// in a card it has the browser's own controls and waits to be played.
+// Sound is shared by every post video: they all open muted, and once one is unmuted they all are (the sound button on a reel, or the browser's own
+// control on a card). When the last video leaves the screen (the Posts page is closed) it goes back to muted for next time.
+let soundOn = false;
+let videosShown = 0;
+const soundListeners = new Set();
+const setSound = (on) => { if (soundOn === on) return; soundOn = on; soundListeners.forEach((f) => f(on)); };
+function usePostSound() {
+  const [on, setOn] = useState(soundOn);
+  useEffect(() => {
+    videosShown += 1;
+    soundListeners.add(setOn);
+    setOn(soundOn);
+    return () => {
+      soundListeners.delete(setOn);
+      videosShown -= 1;
+      if (videosShown <= 0) { videosShown = 0; soundOn = false; }
+    };
+  }, []);
+  return [on, setSound];
+}
+
+// The video of a post. In the feed (reel) it plays by itself, without sound, while it is mostly on screen, loops, and a tap on it pauses or plays it
+// (the sound button turns the sound on or off for all of them); in a card it has the browser's own controls and waits to be played.
 function PostVideo({ video, reel }) {
   const ref = useRef(null);
-  const [muted, setMuted] = useState(true);
+  const [sound, changeSound] = usePostSound();
+  const [stopped, setStopped] = useState(false); // paused by a tap (not by scrolling away)
   useEffect(() => {
     const el = ref.current;
     if (!el || !reel || typeof IntersectionObserver === 'undefined') return undefined;
     const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting && e.intersectionRatio >= 0.6) el.play().catch(() => {}); // a browser may refuse to play by itself: the person taps instead
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) { setStopped(false); el.play().catch(() => {}); } // a browser may refuse to play by itself: the person taps instead
       else el.pause();
     }, { threshold: [0, 0.6] });
     io.observe(el);
     return () => io.disconnect();
   }, [reel, video.id]);
+  const tap = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.paused) { setStopped(false); el.play().catch(() => {}); } else { setStopped(true); el.pause(); }
+  };
   if (reel) {
     return (
       <>
-        <video ref={ref} className="rl-video" src={videoUrl(video.id)} loop muted={muted} playsInline preload="metadata" aria-label="Video" onClick={() => setMuted(!muted)} />
-        <button type="button" className="rl-sound" title={muted ? 'Sound on' : 'Sound off'} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'} aria-pressed={!muted} onClick={() => setMuted(!muted)}>
-          <Icon name={muted ? 'speakeroff' : 'speaker'} size={20} />
+        <video ref={ref} className="rl-video" src={videoUrl(video.id)} loop muted={!sound} playsInline preload="metadata" aria-label="Video" onClick={tap} />
+        {stopped && <span className="rl-paused" aria-hidden="true"><Icon name="play" size={34} /></span>}
+        <button type="button" className="rl-sound" title={sound ? 'Sound off' : 'Sound on'} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} aria-pressed={sound} onClick={() => changeSound(!sound)}>
+          <Icon name={sound ? 'speaker' : 'speakeroff'} size={20} />
         </button>
       </>
     );
   }
-  return <video className="pst-video" src={videoUrl(video.id)} controls playsInline preload="metadata" aria-label="Video" width={video.width || undefined} height={video.height || undefined} style={video.width && video.height ? { aspectRatio: `${video.width} / ${video.height}` } : undefined} />;
+  return <video ref={ref} className="pst-video" src={videoUrl(video.id)} controls muted={!sound} onVolumeChange={(e) => changeSound(!e.currentTarget.muted)} playsInline preload="metadata" aria-label="Video" width={video.width || undefined} height={video.height || undefined} style={video.width && video.height ? { aspectRatio: `${video.width} / ${video.height}` } : undefined} />;
 }
 
 // The text of a post with its #hashtags and @names as buttons. Same word rules as TAG and MENTION in server/posts.js; an @name only
