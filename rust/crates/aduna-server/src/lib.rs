@@ -1,7 +1,10 @@
+pub mod auth;
 pub mod config;
 pub mod health;
 pub mod perms;
+pub mod session;
 pub mod state;
+pub mod text;
 
 use axum::routing::get;
 use axum::Router;

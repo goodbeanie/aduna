@@ -12,7 +12,9 @@ async fn main() {
     };
     let config = Config::from_env();
     let port = config.port;
-    let app = router(AppState::new(store.clone(), config));
+    let app_state = AppState::new(store.clone(), config);
+    app_state.load_limits().await;
+    let app = router(app_state);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.unwrap_or_else(|e| fatal(e));
     tracing::info!("Aduna (Rust) is listening on port {port}");
