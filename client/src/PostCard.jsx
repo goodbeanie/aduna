@@ -21,6 +21,7 @@ import { usePostColor } from './postcolor.js';
 const MAX_COMMENT = 500; // LIMITS.comment in server/posts.js
 
 const videoUrl = (id) => `/api/posts/video/${id}`;
+let heartId = 0; // keys for the hearts of a double tap (see PostCard)
 
 // Sound is shared by every post video: they all open muted, and once one is unmuted they all are (the sound button on a reel, or the browser's own
 // control on a card). When the last video leaves the screen (the Posts page is closed) it goes back to muted for next time.
@@ -53,16 +54,29 @@ function PostVideo({ video, reel }) {
     const el = ref.current;
     if (!el || !reel || typeof IntersectionObserver === 'undefined') return undefined;
     const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting && e.intersectionRatio >= 0.6) { setStopped(false); el.play().catch(() => {}); } // a browser may refuse to play by itself: the person taps instead
-      else el.pause();
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) {
+        setStopped(false);
+        el.play().catch((err) => {
+          // Some browsers (iPhone Safari above all) will not start a video with sound on its own, even after the person turned the sound on. Rather than
+          // leave it stuck on its first frame, it plays without sound and the shared sound goes back to off: one tap on the speaker turns it on again.
+          if (err && err.name === 'NotAllowedError' && !el.muted) { el.muted = true; setSound(false); el.play().catch(() => {}); }
+        });
+      } else el.pause();
     }, { threshold: [0, 0.6] });
     io.observe(el);
     return () => io.disconnect();
   }, [reel, video.id]);
-  const tap = () => {
-    const el = ref.current;
-    if (!el) return;
-    if (el.paused) { setStopped(false); el.play().catch(() => {}); } else { setStopped(true); el.pause(); }
+  // A tap pauses or plays after a moment, so that the two taps of a double tap (a like, see PostCard) do not flicker the video on the way.
+  const tapTimer = useRef(0);
+  useEffect(() => () => clearTimeout(tapTimer.current), []);
+  const tap = (e) => {
+    clearTimeout(tapTimer.current);
+    if (e.detail > 1) return; // the second tap of a double tap: not a pause
+    tapTimer.current = setTimeout(() => {
+      const el = ref.current;
+      if (!el) return;
+      if (el.paused) { setStopped(false); el.play().catch(() => {}); } else { setStopped(true); el.pause(); }
+    }, 220);
   };
   if (reel) {
     return (
@@ -327,6 +341,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [hearts, setHearts] = useState([]); // the hearts that pop up where the feed was double tapped, until their animation ends
   const viewRef = useCountView(post);
   const pics = picsOf(post);
   const recapShare = useMemo(() => (post.recap ? parseRecapShare(post.recap) : null), [post.recap]);
@@ -363,6 +378,20 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     catch (e) { toast(e.message, 'error'); }
   }
 
+  // A double tap on the post likes it (it never takes a like back) and a heart pops up where the finger was, even if the post was liked already.
+  const doubleTap = (e) => {
+    if (e.target.closest && e.target.closest('button, a')) return;
+    if (!post.liked) like();
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX ? e.clientX - r.left : r.width / 2, y = e.clientY ? e.clientY - r.top : r.height / 2;
+    setHearts((l) => [...l.slice(-3), { id: ++heartId, x, y, rot: Math.round(Math.random() * 24 - 12) }]);
+  };
+  const heartEls = hearts.map((h) => (
+    <span key={h.id} className={reel ? 'rl-heart' : 'pst-heart'} style={{ left: h.x, top: h.y, '--rot': h.rot + 'deg' }} aria-hidden="true" onAnimationEnd={() => setHearts((l) => l.filter((x) => x.id !== h.id))}>
+      <Icon name="heart" size={96} style={{ fill: 'currentColor' }} />
+    </span>
+  ));
+
   const href = '/posts/' + post.id;
   const dialogs = (
     <>
@@ -382,7 +411,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       <article className={'rl' + (songSrc ? ' has-song' : '')} ref={viewRef} data-post={post.id} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
         <div className={'rl-glow' + (glow ? ' on' : '')} aria-hidden="true" />
         <div className="rl-frame">
-          <div className="rl-stage" onDoubleClick={() => { if (!post.liked) like(); }}>
+          <div className="rl-stage" onDoubleClick={doubleTap}>
             {pics.length > 1 ? (
               <PicStrip pics={pics} state={strip} variant="reel" />
             ) : pics.length ? (
@@ -400,6 +429,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
               </div>
             )}
             {post.hidden && <div className="rl-hidden">Other people reported this post, so only you can see it until a moderator looks at it.</div>}
+            {heartEls}
             {songSrc && <ReelSong song={post.song} />}
             <div className="rl-info">
               <div className="rl-who">
@@ -452,8 +482,13 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       {post.hidden && <div className="pst-hidden"><Icon name="alert" size={14} className="inline-icon" /> Other people reported this post, so only you can see it until a moderator looks at it.</div>}
       {post.text && <p className="pst-text"><PostText text={post.text} mentions={post.mentions} onTag={onTag} onUser={onUser} /></p>}
       {tags.length > 0 && <div className="pst-tags">{tags.map((t) => <button key={t} type="button" className="pst-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
-      {pics.length > 1 && <PicStrip pics={pics} state={strip} arrows />}
-      {pics.length === 1 && <img className="pst-pic" src={imageUrl(pics[0].id)} width={pics[0].width || undefined} height={pics[0].height || undefined} style={pics[0].width && pics[0].height ? { aspectRatio: `${pics[0].width} / ${pics[0].height}` } : undefined} alt="" loading="lazy" />}
+      {pics.length > 1 && <div className="pst-media pst-media-many" onDoubleClick={doubleTap}><PicStrip pics={pics} state={strip} arrows />{heartEls}</div>}
+      {pics.length === 1 && (
+        <div className="pst-media pst-media-one" onDoubleClick={doubleTap}>
+          <img className="pst-pic" src={imageUrl(pics[0].id)} width={pics[0].width || undefined} height={pics[0].height || undefined} style={pics[0].width && pics[0].height ? { aspectRatio: `${pics[0].width} / ${pics[0].height}` } : undefined} alt="" loading="lazy" draggable="false" />
+          {heartEls}
+        </div>
+      )}
       {post.video && <PostVideo video={post.video} />}
       {post.song && <div className="pst-song"><ProfileSong song={post.song} heading={false} /></div>}
       {recapShare && <RecapShareCard share={recapShare} back="Back to posts" />}

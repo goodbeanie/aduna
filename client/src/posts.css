@@ -131,6 +131,12 @@
 .pst-tag { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 .pst-tag:hover { text-decoration: underline; }
 .pst-pic { display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; border-radius: 8px; background: var(--bg); }
+/* the pictures of a card: a double click on them likes the post and a heart pops up there (same animation as the reels, reels.css) */
+.pst-media { position: relative; overflow: hidden; border-radius: 8px; -webkit-user-select: none; user-select: none; }
+.pst-heart { position: absolute; z-index: 4; width: 96px; height: 96px; margin: -48px 0 0 -48px; display: grid; place-items: center; color: #ff3b5c; pointer-events: none; filter: drop-shadow(0 4px 16px rgba(0, 0, 0, .45)); animation: rl-heart-pop .85s cubic-bezier(.2, .8, .3, 1) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .pst-heart { animation: rl-heart-fade .7s ease forwards; }
+}
 /* a video in a post: in the card it is as wide as the post (a tall one is held to the height of the screen), in the composer it is a preview with a remove button */
 .pst-video { display: block; width: 100%; max-height: 640px; object-fit: contain; border-radius: 8px; background: #000; }
 .pst-vid { position: relative; max-width: 320px; margin: 8px 0; border-radius: 8px; overflow: hidden; background: #000; }
@@ -234,6 +240,9 @@ button.pf-stat:hover span { color: var(--text); text-decoration: underline; }
   .pst-list { border-width: 1px 0; border-radius: 0; background: none; }
   .pst-card { gap: 8px; padding: 14px; }
   .pst-pic { width: calc(100% + 28px); max-width: none; margin: 0 -14px; border-radius: 0; max-height: 75vh; max-height: 75dvh; }
+  .pst-media-one, .pst-media-many { margin: 0 -14px; border-radius: 0; }
+  .pst-media-one .pst-pic { width: 100%; margin: 0; }
+  .pst-media-many .pp-card { width: 100%; margin: 0; }
   .pst-foot { gap: 0; margin: 0 -10px -4px; }
   .pst-act { min-height: 40px; padding: 8px 12px; }
   .pst-act-icon { padding: 8px 10px; }
