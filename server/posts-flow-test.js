@@ -138,8 +138,8 @@ function makePng(w, h) {
     assert.ok(!(await store.getImage(bobVideo.id)), 'a discarded video is deleted');
     assert.strictEqual((await call(`/posts/image/${bobPic.id}`, { method: 'DELETE', token: T(bob) })).status, 200);
 
-    // what a video holds over 500 KB is counted in its author's storage, and goes when the post does
-    const bigMp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(900 * 1024, 7)]);
+    // what a video holds over 2.5 MB is counted in its author's storage, and goes when the post does
+    const bigMp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(3 * 1024 * 1024, 7)]);
     videoLib.makePostVideo = async () => ({ buf: bigMp4, width: 720, height: 1280, duration: 20 });
     const base0 = (await store.userStorage(id(cat))).videos;
     r = await putVideo(Buffer.from('big'), T(cat));
@@ -148,7 +148,7 @@ function makePng(w, h) {
     assert.strictEqual(r.status, 200, JSON.stringify(r));
     const bigPost = r.post;
     const withBig = await store.userStorage(id(cat));
-    assert.strictEqual(withBig.videos - base0, store.videoOverflow(bigMp4.length), 'the part over 500 KB is the author\'s');
+    assert.strictEqual(withBig.videos - base0, store.videoOverflow(bigMp4.length), 'the part over 2.5 MB is the author\'s');
     assert.ok(withBig.total >= withBig.videos, 'and it is in the total the storage bar shows');
     assert.strictEqual((await store.userStorage(id(bob))).videos, 0, 'nobody else is charged');
     assert.strictEqual((await call(`/posts/${bigPost.id}`, { method: 'DELETE', token: T(cat) })).status, 200);
