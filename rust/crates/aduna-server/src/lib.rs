@@ -1,5 +1,6 @@
 pub mod config;
 pub mod health;
+pub mod perms;
 pub mod state;
 
 use axum::routing::get;
