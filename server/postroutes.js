@@ -123,6 +123,9 @@ function create(deps) {
       let out;
       try { out = await avif.convert(original); }
       catch (e) { return res.status(e.status || 500).json({ error: e.message }); }
+      // what the picture holds over 2.5 MB comes out of the author's own storage, so it has to fit there (an AVIF almost never gets that big)
+      const over = await storageOver(me, store.postOverflow(out.buf.length));
+      if (over) return res.status(409).json({ error: 'This picture does not fit in your storage. Free up some room in Settings > Storage first.', code: 'storage_full', ...over });
       const id = await store.putImage(out.buf, { checked: true, posts: true });
       pending.set(id, { uid: me.id, at: now(), width: out.width, height: out.height });
       res.json({ image: { id, width: out.width, height: out.height } });
@@ -149,9 +152,9 @@ function create(deps) {
       catch (e) { return res.status(e.status || 500).json({ error: e.message || 'That video could not be processed' }); }
       await mediacheck.guardPublic(made.buf); // refuses nudity and suggestive videos (MEDIA_REFUSED, a 422)
       // what the video holds over 2.5 MB comes out of the author's own storage, so it has to fit there
-      const over = await storageOver(me, store.videoOverflow(made.buf.length));
+      const over = await storageOver(me, store.postOverflow(made.buf.length));
       if (over) return res.status(409).json({ error: 'This video does not fit in your storage. Free up some room in Settings > Storage first.', code: 'storage_full', ...over });
-      const id = await store.putImage(made.buf, { checked: true, posts: true, video: true });
+      const id = await store.putImage(made.buf, { checked: true, posts: true });
       pending.set(id, { uid: me.id, at: now(), width: made.width, height: made.height, duration: made.duration, video: true });
       res.json({ video: { id, width: made.width, height: made.height, duration: made.duration } });
     }));

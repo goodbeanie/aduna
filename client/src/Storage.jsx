@@ -296,7 +296,7 @@ const CATEGORIES = [
   { id: 'files', label: 'Files', icon: 'file', note: 'Photos, videos and other attachments you sent' },
   { id: 'messages', label: 'Messages', icon: 'message', note: 'Everything you wrote in servers, groups and DMs' },
   { id: 'profile', label: 'Profile', icon: 'user', note: 'Profile picture, banner, song, username, display name, bio and the rest of your profile' },
-  { id: 'videos', label: 'Post videos', icon: 'video', note: 'The part of your post videos over 2.5 MB' },
+  { id: 'postMedia', label: 'Posts', icon: 'video', note: 'The part of each post picture or video over 2.5 MB' },
 ];
 
 // The file manager inside Settings > Storage: all your files, oldest first, tick some and delete them.

@@ -402,19 +402,19 @@ function postsDiskSetup() {
     async free() { try { const s = await fs.promises.statfs(root); return Number(s.bavail) * Number(s.bsize); } catch { return null; } },
   };
 }
-// A post video only counts for its first 2.5 MB in the posts folder. The rest of it is counted in its author's storage (userStorage below).
-const VIDEO_FREE_BYTES = 2.5 * 1024 * 1024;
+// A post picture or video only counts for its first 2.5 MB in the posts folder (each file on its own). The rest of it is counted in its author's storage (userStorage below).
+const POST_FREE_BYTES = 2.5 * 1024 * 1024;
 const SEAL_OVERHEAD = 28; // iv + auth tag
-const videoOverflow = (plainBytes) => Math.max(0, plainBytes + SEAL_OVERHEAD - VIDEO_FREE_BYTES);
-const postVideoIds = (uid = null) => Object.values(db.posts).filter((p) => p && p.video && typeof p.video.id === 'string' && (uid === null || p.authorId === uid)).map((p) => p.video.id);
-async function videoExtraBytes(ids, inPostsOnly = false) {
+const postOverflow = (plainBytes) => Math.max(0, plainBytes + SEAL_OVERHEAD - POST_FREE_BYTES);
+const postMediaIds = (uid = null) => Object.values(db.posts).filter((p) => p && (uid === null || p.authorId === uid)).flatMap((p) => [...(Array.isArray(p.images) ? p.images.map((i) => i && i.id) : []), p.image, p.video && p.video.id]).filter((id) => typeof id === 'string');
+async function postExtraBytes(ids, inPostsOnly = false) {
   if (!ids.length) return 0;
-  const { rows } = await q(`SELECT COALESCE(SUM(GREATEST(size - $2, 0)), 0) AS n FROM images WHERE id = ANY($1::text[])${inPostsOnly ? " AND loc = 'posts'" : ''}`, [ids, VIDEO_FREE_BYTES]);
+  const { rows } = await q(`SELECT COALESCE(SUM(GREATEST(size - $2, 0)), 0) AS n FROM images WHERE id = ANY($1::text[])${inPostsOnly ? " AND loc = 'posts'" : ''}`, [ids, POST_FREE_BYTES]);
   return Number(rows[0].n);
 }
 async function postsBytesUsed() {
   const { rows } = await q("SELECT COALESCE(SUM(size), 0) AS n FROM images WHERE loc = 'posts'");
-  return Number(rows[0].n) - (await videoExtraBytes(postVideoIds(), true));
+  return Number(rows[0].n) - (await postExtraBytes(postMediaIds(), true));
 }
 // room on the posts folder for a new file: `counted` bytes are what it adds to the folder's count (within POSTS_STORAGE_GB when that is set, read on
 // every upload), `bytes` is what it takes on the disk, which is never filled up (2 GB stay free for the system)
@@ -476,13 +476,13 @@ async function dropBlobs(items) {
 const imageId = () => crypto.randomBytes(16).toString('hex'); // unguessable: the id is the access token for the URL
 // Everything anybody can see goes through here, so this is where the nudity check sits (server/mediacheck.js). Throws MEDIA_REFUSED (a 422).
 // `checked`: the caller already ran the check on the picture this one was made from (post pictures are checked as uploaded, then converted to AVIF).
-// `posts`: a picture of a post (see POSTS_STORAGE_DIR at the top). `video`: it is the video of a post, so only its first 2.5 MB count for the posts folder.
-async function putImage(buf, { checked = false, posts = false, video = false } = {}) {
+// `posts`: a picture or video of a post (see POSTS_STORAGE_DIR at the top); only its first 2.5 MB count for the posts folder.
+async function putImage(buf, { checked = false, posts = false } = {}) {
   buf = require('./images').trimImage(buf); // nothing after the end of a PNG/JPEG/WebP is stored (a no-op for GIFs, audio and anything else)
   if (!checked) await mediacheck.guardPublic(buf);
   const iid = imageId();
   const sealed = seal(buf, `images:${iid}`);
-  const { data, loc } = await placeBlob(`images/${iid}`, sealed, null, posts, video ? Math.min(sealed.length, VIDEO_FREE_BYTES) : sealed.length);
+  const { data, loc } = await placeBlob(`images/${iid}`, sealed, null, posts, Math.min(sealed.length, POST_FREE_BYTES));
   await q('INSERT INTO images (id, data, created_at, size, loc) VALUES ($1, $2, $3, $4, $5)', [iid, data, Date.now(), sealed.length, loc]);
   return iid;
 }
@@ -630,15 +630,15 @@ async function profileImageBytes(u) {
   return { avatar: sum('avatarImage', 'avatarAnim'), banner: sum('bannerImage', 'bannerAnim'), song: songId ? size.get(songId) || 0 : 0, text };
 }
 // bytes by kind. `profile` is the picture, banner, song and profile text together (avatar and banner are kept for the two images alone).
-// `videos` is the part of the person's post videos over 2.5 MB (the first 2.5 MB of each is counted in the posts folder, not here).
+// `postMedia` is the part of the person's post pictures and videos over 2.5 MB each (the first 2.5 MB of each is counted in the posts folder, not here).
 // `total` is the number the storage bar shows and the upload limits count.
 async function userStorage(uid) {
   const files = await userFileBytes(uid);
   const m = messageUsage().get(String(uid)) || { count: 0, bytes: 0 };
   const pic = await profileImageBytes(db.users[uid]);
   const profile = pic.avatar + pic.banner + pic.song + pic.text;
-  const videos = await videoExtraBytes(postVideoIds(String(uid)));
-  return { files, messages: m.bytes, messageCount: m.count, avatar: pic.avatar, banner: pic.banner, profile, videos, total: files + m.bytes + profile + videos };
+  const postMedia = await postExtraBytes(postMediaIds(String(uid)));
+  return { files, messages: m.bytes, messageCount: m.count, avatar: pic.avatar, banner: pic.banner, profile, postMedia, total: files + m.bytes + profile + postMedia };
 }
 
 const id = () => crypto.randomBytes(8).toString('hex');
@@ -677,7 +677,7 @@ module.exports = {
   get usingR2() { return !!r2; },
   get usingVm() { return !!disk; },
   get usingPostsDisk() { return !!postsDisk; },
-  postsBytesUsed, videoOverflow, VIDEO_FREE_BYTES,
+  postsBytesUsed, postOverflow, POST_FREE_BYTES,
   get vmLimitBytes() { return disk ? disk.limitBytes : 0; },
   r2BytesUsed,
   storageLimitBytes: limitBytes,

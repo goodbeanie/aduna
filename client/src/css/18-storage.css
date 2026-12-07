@@ -58,8 +58,8 @@ html[data-grad] .storage-bar { background: color-mix(in srgb, var(--bg3) 70%, tr
 .st-limit > .btn { align-self: flex-start; margin-top: 4px; }
 .st-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* Settings > Storage: one shade of the accent (--ink) per kind, strongest first, mixed toward the page colour so every theme gets four steps that differ */
-.st-split, .st-swatch { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-profile: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); --st-videos: color-mix(in srgb, var(--ink) 62%, var(--bg)); }
-.st-cats { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-profile: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); --st-videos: color-mix(in srgb, var(--ink) 62%, var(--bg)); }
+.st-split, .st-swatch { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-profile: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); --st-postMedia: color-mix(in srgb, var(--ink) 62%, var(--bg)); }
+.st-cats { --st-files: var(--ink); --st-messages: color-mix(in srgb, var(--ink) 74%, var(--bg)); --st-profile: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-avatar: color-mix(in srgb, var(--ink) 52%, var(--bg)); --st-banner: color-mix(in srgb, var(--ink) 34%, var(--bg)); --st-postMedia: color-mix(in srgb, var(--ink) 62%, var(--bg)); }
 .st-split { display: flex; gap: 1px; }
 .st-split .st-seg { flex: none; height: 100%; border-radius: 0; transition: width .3s ease; }
 .st-split.warn .st-seg { box-shadow: inset 0 -3px 0 var(--idle); }
@@ -69,7 +69,7 @@ html[data-grad] .storage-bar { background: color-mix(in srgb, var(--bg3) 70%, tr
 .st-seg.st-avatar, .st-swatch.st-avatar { background: var(--st-avatar); }
 .st-seg.st-profile, .st-swatch.st-profile { background: var(--st-profile); }
 .st-seg.st-banner, .st-swatch.st-banner { background: var(--st-banner); }
-.st-seg.st-videos, .st-swatch.st-videos { background: var(--st-videos); }
+.st-seg.st-postMedia, .st-swatch.st-postMedia { background: var(--st-postMedia); }
 .st-cats { list-style: none; margin: 12px 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; }
 .st-cat { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); min-width: 0; }
 .st-cat:last-child { border-bottom: 0; }
