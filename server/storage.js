@@ -321,7 +321,7 @@ function register(app, d) {
       paidThrough: s && s.paidThrough ? s.paidThrough : null,
       renews: !!active && !!s && s.status === 'active',
       used,                                // everything they added: files, messages and the profile (see breakdown)
-      breakdown: parts && { files: parts.files, messages: parts.messages, messageCount: parts.messageCount, profile: parts.profile, avatar: parts.avatar, banner: parts.banner },
+      breakdown: parts && { files: parts.files, messages: parts.messages, messageCount: parts.messageCount, profile: parts.profile, avatar: parts.avatar, banner: parts.banner, videos: parts.videos || 0 },
       limit: sub ? planBytes(u) : null, // Plus: the plan's 10 GB (Premium 20 GB). free and Spark: see freeLimit
       uploadLimit: customLimitOf(u), // the optional per-file upload limit the person set for themselves, Plus or free (null: none)
       uploadLimitMax: MAX_CUSTOM_BYTES, // the most it can be set to

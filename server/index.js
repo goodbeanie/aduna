@@ -6582,7 +6582,7 @@ groups.register(app);
 // Posts (server/posts.js, server/postroutes.js): behind the 'social-posts' feature release. Must be registered before the /api 404 handler below.
 const postApi = postRoutes.create({
   store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, appropriate, safetyHeader,
-  shop: shopLib, mediacheck, linkDomains: () => linkBlockDomains(),
+  shop: shopLib, mediacheck, linkDomains: () => linkBlockDomains(), storagePlan, storageBudget,
 });
 postApi.register(app);
 // ----- yearly recap (what is counted, the counters and the files: recap.js) -----

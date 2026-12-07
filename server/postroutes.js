@@ -28,7 +28,7 @@ const VIEW_GAP_MS = 30 * 60_000; // the same person's repeat views of one post i
 const SCROLL_MAX = 100; // the most scrolls one report can add
 
 function create(deps) {
-  const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, shop, appropriate, linkDomains, safetyHeader } = deps;
+  const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, shop, appropriate, linkDomains, safetyHeader, storagePlan, storageBudget } = deps;
   const mediacheck = deps.mediacheck || require('./mediacheck');
   const music = deps.music || require('./music'); // always called as music.lookup(...), so a test can swap the lookup out
   const postVideo = deps.postvideo || require('./postvideo'); // always called as postVideo.makePostVideo(...), so a test can swap ffmpeg out
@@ -57,6 +57,13 @@ function create(deps) {
   timer.unref();
 
   const muted = (u) => !!u.mute && u.mute.until > now();
+  // null when `bytes` more fit in the person's storage (their plan, or the free limit), else { used, limit, needed }
+  async function storageOver(u, bytes) {
+    if (!bytes || !storagePlan || !storageBudget) return null;
+    const limit = storagePlan.isSubscriber(u, now()) ? storagePlan.planBytes(u) : storageBudget.limitBytes();
+    if (limit === null) return null;
+    return storagePlan.overQuota((await store.userStorage(u.id)).total, bytes, limit);
+  }
   const user = (id) => { const u = db().users[id]; return u ? publicUser(u) : null; };
   const attachCtx = {
     server: (id) => db().servers[id],
@@ -141,7 +148,10 @@ function create(deps) {
       try { made = await postVideo.makePostVideo(buf); }
       catch (e) { return res.status(e.status || 500).json({ error: e.message || 'That video could not be processed' }); }
       await mediacheck.guardPublic(made.buf); // refuses nudity and suggestive videos (MEDIA_REFUSED, a 422)
-      const id = await store.putImage(made.buf, { checked: true, posts: true });
+      // what the video holds over 500 KB comes out of the author's own storage, so it has to fit there
+      const over = await storageOver(me, store.videoOverflow(made.buf.length));
+      if (over) return res.status(409).json({ error: 'This video does not fit in your storage. Free up some room in Settings > Storage first.', code: 'storage_full', ...over });
+      const id = await store.putImage(made.buf, { checked: true, posts: true, video: true });
       pending.set(id, { uid: me.id, at: now(), width: made.width, height: made.height, duration: made.duration, video: true });
       res.json({ video: { id, width: made.width, height: made.height, duration: made.duration } });
     }));
