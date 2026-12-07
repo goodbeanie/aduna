@@ -128,6 +128,18 @@ const html = (head) => Buffer.from(`<!doctype html><html><head>${head}</head><bo
   assert.ok(big.ok && big.preview.title === 'Big', 'a huge page is cut at the end of <head> without reading it all');
   console.log('ok: redirects, private redirect, non-html, errors, huge page');
 
+  const oembed = 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  const yn = fakeNet({
+    [oembed]: { headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ title: 'A Song', author_name: 'Some Channel' })) },
+    'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg': { headers: { 'content-type': 'image/jpeg' }, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]) },
+  });
+  const yv = P.createPreviewer({ httpImpl: yn.impl, now: () => t });
+  const ytr = await yv.preview('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.ok(ytr.ok && ytr.preview.title === 'A Song' && ytr.preview.description === 'Some Channel' && ytr.preview.site === 'YouTube', JSON.stringify(ytr));
+  assert.ok(!yn.seen.some((s) => s.url.includes('/watch')), 'the watch page itself is not fetched');
+  assert.ok((await yv.image(ytr.preview.image)).ok, 'the thumbnail can be passed on');
+  console.log('ok: YouTube card from oEmbed');
+
   // failures are cached briefly, network failures are not
   const c404 = n.seen.filter((s) => s.url.endsWith('/404')).length;
   await pv.preview('https://example.com/404'); assert.strictEqual(n.seen.filter((s) => s.url.endsWith('/404')).length, c404, 'a failing page is not hammered');

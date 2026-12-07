@@ -245,6 +245,22 @@ function createPreviewer({ httpImpl = { http, https }, lookup = dns.lookup, now 
     return { ok: true, preview: p };
   }
 
+  // YouTube sends servers a consent or bot page with no tags in it, so a video's card comes from its oEmbed answer instead.
+  async function fetchYouTube(id) {
+    if (!allowCall()) return { ok: false, error: 'Too many previews right now, try again in a minute' };
+    const watch = 'https://www.youtube.com/watch?v=' + id;
+    const r = await get('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(watch), { accept: 'application/json', maxBytes: 20 * 1024 });
+    if (r.error || !r.body) return { ok: false, error: r.error || 'No preview', fail: r.status > 0 };
+    if (r.status < 200 || r.status >= 300) return { ok: false, error: `YouTube answered ${r.status}`, fail: true };
+    let j;
+    try { j = JSON.parse(r.body.toString('utf8')); } catch { return { ok: false, error: 'No preview', fail: true }; }
+    const image = normalizeUrl('https://i.ytimg.com/vi/' + id + '/hqdefault.jpg');
+    const title = clean(j && j.title, L.title);
+    if (!title) return { ok: false, error: 'This page has nothing to show', fail: true };
+    adverts.delete(image); adverts.set(image, now());
+    return { ok: true, preview: { url: watch, title, description: clean(j.author_name, L.desc), site: 'YouTube', image } };
+  }
+
   // preview(rawUrl) -> { ok: true, preview } or { ok: false, error }. Never throws.
   async function preview(raw) {
     const url = normalizeUrl(raw);
@@ -252,7 +268,8 @@ function createPreviewer({ httpImpl = { http, https }, lookup = dns.lookup, now 
     const hit = pageCache.get(url);
     if (hit && now() - hit.at < (hit.result.ok ? L.cacheMs : L.failMs)) return hit.result;
     if (inflight.has(url)) return inflight.get(url);
-    const p = fetchPage(url).then((result) => {
+    const yt = youtubeId(url);
+    const p = (yt ? fetchYouTube(yt) : fetchPage(url)).then((result) => {
       if (result.ok || result.fail) { // a page that answered is remembered (good or bad); a network failure is not
         if (pageCache.size >= L.cacheMax) pageCache.delete(pageCache.keys().next().value);
         pageCache.set(url, { at: now(), result: { ok: result.ok, error: result.error, preview: result.preview } });
