@@ -78,6 +78,70 @@ function makePng(w, h) {
   for (const w of waiting) assert.strictEqual((await call(`/posts/image/${w}`, { method: 'DELETE', token: T(cat) })).status, 200);
   step('ten pictures can wait for a post');
 
+  // ---- videos (ffmpeg is swapped for a stand-in: the real one is tested in postvideo-test.js) ----
+  const videoLib = require('./postvideo');
+  const realMakeVideo = videoLib.makePostVideo;
+  let madeVideos = 0;
+  const fakeMp4 = (n) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(40, n)]);
+  videoLib.makePostVideo = async (buf) => {
+    if (buf.toString('latin1') === 'too long') throw Object.assign(new Error('Videos can be 30 seconds at most'), { status: 400 });
+    return { buf: fakeMp4(++madeVideos), width: 720, height: 1280, duration: 12.5 };
+  };
+  const putVideo = async (buf, token, type = 'video/mp4') => {
+    const res = await fetch(base + '/api/posts/video', { method: 'PUT', headers: { 'Content-Type': type, Authorization: 'Bearer ' + token }, body: buf });
+    return { status: res.status, ...(await res.json().catch(() => ({}))) };
+  };
+  try {
+    const post = (u, body) => call('/posts', { method: 'POST', token: T(u), body }); // the shared helper is declared further down
+    assert.strictEqual((await putVideo(Buffer.from('x'), 'nope')).status, 401, 'a video needs a login');
+    assert.strictEqual((await putVideo(Buffer.from('not a video'), T(cat), 'image/png')).status, 400, 'only video types are read');
+    r = await putVideo(Buffer.from('too long'), T(cat));
+    assert.deepStrictEqual([r.status, r.error], [400, 'Videos can be 30 seconds at most'], 'what the video code says is what the person is told');
+    r = await putVideo(Buffer.from('a video'), T(cat));
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const vid = r.video;
+    assert.deepStrictEqual([vid.width, vid.height, vid.duration], [720, 1280, 12.5]);
+    assert.strictEqual((await putVideo(Buffer.from('another'), T(cat))).status, 429, 'one video waits for its post at a time');
+    const played = await fetch(base + '/api/posts/video/' + vid.id);
+    assert.strictEqual(played.status, 200);
+    assert.deepStrictEqual([played.headers.get('content-type'), played.headers.get('accept-ranges')], ['video/mp4', 'bytes']);
+    assert.strictEqual(Buffer.from(await played.arrayBuffer()).length, fakeMp4(1).length);
+    const part = await fetch(base + '/api/posts/video/' + vid.id, { headers: { Range: 'bytes=4-11' } });
+    assert.deepStrictEqual([part.status, part.headers.get('content-range'), Buffer.from(await part.arrayBuffer()).toString('latin1')], [206, `bytes 4-11/${fakeMp4(1).length}`, 'ftypisom']);
+    assert.strictEqual((await fetch(base + '/api/posts/video/' + vid.id, { headers: { Range: 'bytes=9999-' } })).status, 416);
+    assert.strictEqual((await fetch(base + '/api/posts/video/' + pic.id)).status, 404, 'a picture is not served as a video, even though an AVIF file also starts with ftyp');
+    assert.strictEqual((await fetch(base + '/api/posts/video/' + 'f'.repeat(32))).status, 404);
+    assert.strictEqual((await call(`/posts/video/${vid.id}`, { method: 'DELETE', token: T(bob) })).status, 404, 'only its owner discards it');
+    assert.strictEqual((await post(bob, { text: 'not mine', video: vid.id })).status, 400, 'somebody else\'s video');
+    assert.strictEqual((await post(cat, { text: 'bad', video: 12 })).status, 400, 'not an id');
+    assert.strictEqual((await post(cat, { text: 'bad', video: 'f'.repeat(32) })).status, 400, 'never uploaded');
+    r = await post(cat, { text: '', video: vid.id });
+    assert.strictEqual(r.status, 200, 'a video alone is a post: ' + JSON.stringify(r));
+    const pVideo = r.post;
+    assert.deepStrictEqual(pVideo.video, { id: vid.id, width: 720, height: 1280, duration: 12.5 });
+    assert.deepStrictEqual(pVideo.images, []);
+    assert.deepStrictEqual((await call(`/posts/${pVideo.id}`, { token: T(ann) })).post.video, pVideo.video, 'and a reader gets it too');
+    assert.ok(referencedImages().has(vid.id), 'the video counts as used, so the clean-up at startup keeps it');
+    assert.strictEqual((await post(cat, { text: 'again', video: vid.id })).status, 400, 'a used video cannot go into another post');
+    assert.strictEqual((await call(`/posts/${pVideo.id}`, { method: 'DELETE', token: T(cat) })).status, 200);
+    assert.ok(!(await store.getImage(vid.id)), 'the video goes with its post');
+
+    // a video and a picture are not one post; a discarded video is deleted
+    r = await putVideo(Buffer.from('second'), T(bob));
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const bobVideo = r.video;
+    r = await putPicture(makePng(20, 20), T(bob));
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const bobPic = r.image;
+    assert.strictEqual((await post(bob, { text: 'both', video: bobVideo.id, images: [bobPic.id] })).status, 400, 'pictures or a video, not both');
+    assert.strictEqual((await call(`/posts/video/${bobVideo.id}`, { method: 'DELETE', token: T(bob) })).status, 200);
+    assert.ok(!(await store.getImage(bobVideo.id)), 'a discarded video is deleted');
+    assert.strictEqual((await call(`/posts/image/${bobPic.id}`, { method: 'DELETE', token: T(bob) })).status, 200);
+  } finally {
+    videoLib.makePostVideo = realMakeVideo;
+  }
+  step('a video is made small, checked, stored and played in pieces, and goes with its post');
+
   // ---- servers and shop items to attach ----
   const mk = async (name) => (await call('/servers', { method: 'POST', token: T(ann), body: { name } })).server;
   const pubSrv = await mk('Chess Club'), unlSrv = await mk('Hidden Club'), prvSrv = await mk('Secret Club');

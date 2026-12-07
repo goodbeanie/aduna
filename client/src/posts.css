@@ -131,6 +131,12 @@
 .pst-tag { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 .pst-tag:hover { text-decoration: underline; }
 .pst-pic { display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; border-radius: 8px; background: var(--bg); }
+/* a video in a post: in the card it is as wide as the post (a tall one is held to the height of the screen), in the composer it is a preview with a remove button */
+.pst-video { display: block; width: 100%; max-height: 640px; object-fit: contain; border-radius: 8px; background: #000; }
+.pst-vid { position: relative; max-width: 320px; margin: 8px 0; border-radius: 8px; overflow: hidden; background: #000; }
+.pst-vid video { display: block; width: 100%; max-height: 360px; object-fit: contain; }
+.pst-vid .pst-thumb-x { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--raised); color: var(--text); border: 1px solid var(--line); }
+.pst-vid-len { position: absolute; left: 6px; bottom: 36px; padding: 1px 6px; border-radius: 6px; font-size: 12px; background: rgba(0, 0, 0, .6); color: #fff; pointer-events: none; }
 .pst-foot { display: flex; gap: 2px; margin: 0 -8px -6px; }
 .pst-act { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--r-md, 8px); color: var(--muted); font-size: 14px; }
 .pst-act:hover:not(:disabled) { background: var(--hover); color: var(--text); }

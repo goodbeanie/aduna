@@ -20,6 +20,36 @@ import { usePostColor } from './postcolor.js';
 // (like, comment, share and a "…" menu, each with its count).
 const MAX_COMMENT = 500; // LIMITS.comment in server/posts.js
 
+const videoUrl = (id) => `/api/posts/video/${id}`;
+
+// The video of a post. In the feed (reel) it plays by itself, without sound, while it is mostly on screen, loops, and a tap on it turns the sound on or off;
+// in a card it has the browser's own controls and waits to be played.
+function PostVideo({ video, reel }) {
+  const ref = useRef(null);
+  const [muted, setMuted] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !reel || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) el.play().catch(() => {}); // a browser may refuse to play by itself: the person taps instead
+      else el.pause();
+    }, { threshold: [0, 0.6] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [reel, video.id]);
+  if (reel) {
+    return (
+      <>
+        <video ref={ref} className="rl-video" src={videoUrl(video.id)} loop muted={muted} playsInline preload="metadata" aria-label="Video" onClick={() => setMuted(!muted)} />
+        <button type="button" className="rl-sound" title={muted ? 'Sound on' : 'Sound off'} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'} aria-pressed={!muted} onClick={() => setMuted(!muted)}>
+          <Icon name={muted ? 'speakeroff' : 'speaker'} size={20} />
+        </button>
+      </>
+    );
+  }
+  return <video className="pst-video" src={videoUrl(video.id)} controls playsInline preload="metadata" aria-label="Video" width={video.width || undefined} height={video.height || undefined} style={video.width && video.height ? { aspectRatio: `${video.width} / ${video.height}` } : undefined} />;
+}
+
 // The text of a post with its #hashtags and @names as buttons. Same word rules as TAG and MENTION in server/posts.js; an @name only
 // becomes a button when the server says it is a real person (post.mentions).
 const TAGS = /(^|[^\p{L}\p{N}_&#@])(?:#([\p{L}\p{N}_]{1,40})|@([A-Za-z0-9_]{3,20}))/gu;
@@ -300,7 +330,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     } catch (e) { toast(e.message, 'error'); }
   }
   async function remove() {
-    if (!(await askConfirm({ title: 'Delete post', body: 'Delete this post' + (pics.length > 1 ? ' and its pictures' : pics.length ? ' and its picture' : '') + '? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await askConfirm({ title: 'Delete post', body: 'Delete this post' + (post.video ? ' and its video' : pics.length > 1 ? ' and its pictures' : pics.length ? ' and its picture' : '') + '? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
     try { await api(`/posts/${post.id}`, { method: 'DELETE' }); onRemoved(post.id); }
     catch (e) { toast(e.message, 'error'); }
   }
@@ -332,6 +362,8 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
                 <img className="rl-bg" src={imageUrl(pics[0].id)} alt="" aria-hidden="true" loading="lazy" />
                 <img className="rl-pic" src={imageUrl(pics[0].id)} alt="" loading="lazy" draggable="false" />
               </>
+            ) : post.video ? (
+              <PostVideo video={post.video} reel />
             ) : recapShare ? (
               <RecapReel share={recapShare} />
             ) : (
@@ -349,7 +381,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
                 {!post.mine && post.author && !post.following && <button type="button" className="rl-follow" onClick={follow}>Follow</button>}
                 <a className="rl-when" href={href} title={new Date(post.createdAt).toLocaleString()} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(href); } }}>{ago(post.createdAt)}</a>
               </div>
-              {(pics.length > 0 || recapShare) && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
+              {(pics.length > 0 || post.video || recapShare) && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
               {tags.length > 0 && <div className="rl-tags">{tags.map((t) => <button key={t} type="button" className="rl-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
               {songSrc && <SongLine song={post.song} />}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
@@ -394,6 +426,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       {tags.length > 0 && <div className="pst-tags">{tags.map((t) => <button key={t} type="button" className="pst-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
       {pics.length > 1 && <PicStrip pics={pics} state={strip} arrows />}
       {pics.length === 1 && <img className="pst-pic" src={imageUrl(pics[0].id)} width={pics[0].width || undefined} height={pics[0].height || undefined} style={pics[0].width && pics[0].height ? { aspectRatio: `${pics[0].width} / ${pics[0].height}` } : undefined} alt="" loading="lazy" />}
+      {post.video && <PostVideo video={post.video} />}
       {post.song && <div className="pst-song"><ProfileSong song={post.song} heading={false} /></div>}
       {recapShare && <RecapShareCard share={recapShare} back="Back to posts" />}
       {post.attach && <Attachment a={post.attach} onShop={onShop} />}

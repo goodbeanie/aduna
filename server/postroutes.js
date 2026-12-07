@@ -8,6 +8,9 @@
 //                             the order shown. The older { image: <id> } (one picture) still works. { song: { tid } } adds a song from Apple's iTunes Search API
 //                             (GET /api/music/search in index.js finds it): the browser only sends the track id and the server looks the song up itself.
 // Every route is behind the 'social-posts' feature release.
+//
+// A post can have one video instead of pictures: PUT /api/posts/video takes the raw video (any format ffmpeg reads, at most 30 seconds), postvideo.js shrinks it to
+// a small 720p MP4, it is checked and stored, and the answer is its id, which POST /api/posts takes as { video: <id> }. The video is played from GET /api/posts/video/:id.
 
 const express = require('express');
 const security = require('./security');
@@ -16,6 +19,7 @@ const recap = require('./recap');
 const follows = require('./follows');
 const avif = require('./avif');
 const { sniffImage, trimImage } = require('./images');
+const { parseRange } = require('./profile');
 
 const PENDING_MS = 3600_000;
 const MAX_PENDING = posts.LIMITS.images; // uploaded pictures waiting for their post: one post's worth
@@ -27,6 +31,7 @@ function create(deps) {
   const { store, db, now, ah, auth, needFeature, publicUser, blockedEither, isAdmin, isCreator, isOwner, shop, appropriate, linkDomains, safetyHeader } = deps;
   const mediacheck = deps.mediacheck || require('./mediacheck');
   const music = deps.music || require('./music'); // always called as music.lookup(...), so a test can swap the lookup out
+  const postVideo = deps.postvideo || require('./postvideo'); // always called as postVideo.makePostVideo(...), so a test can swap ffmpeg out
   const gate = [auth, needFeature('social-posts')];
 
   const postHits = new security.RateWindow(10, 3600_000);
@@ -38,9 +43,10 @@ function create(deps) {
   const followHits = new security.RateWindow(60, 3600_000);
   const reportHits = new security.RateWindow(20, 3600_000);
   const uploadHits = new security.RateWindow(20, 60_000); // ten pictures for one post, and a retry
+  const videoHits = new security.RateWindow(10, 3600_000); // each video is a minute of ffmpeg on a small server
   const songHits = new security.RateWindow(30, 60_000); // looking a song up asks Apple
 
-  const pending = new Map(); // image id -> { uid, at, width, height }
+  const pending = new Map(); // image id -> { uid, at, width, height, video? } (video: true for a video waiting for its post)
   const viewSeen = new Map(); // "userId:postId" -> when that person's last counted view of the post was (memory only; it only spaces repeat looks out)
   async function sweepPending() {
     const old = [...pending].filter(([, p]) => now() - p.at > PENDING_MS).map(([id]) => id);
@@ -84,12 +90,13 @@ function create(deps) {
     return p;
   };
   const rawPicture = express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: posts.LIMITS.imageBytes });
+  const rawVideo = express.raw({ type: 'video/*', limit: postVideo.LIMITS.maxInput });
 
   async function dropPost(p) {
     delete db().posts[p.id];
     store.save();
     await store.flush(); // nothing points at the pictures before they go
-    for (const pic of posts.picturesOf(p)) await store.deleteImage(pic.id);
+    for (const id of posts.mediaIdsOf(p)) await store.deleteImage(id);
   }
 
   function register(app) {
@@ -120,6 +127,48 @@ function create(deps) {
       pending.delete(req.params.id);
       await store.deleteImage(req.params.id);
       res.json({ ok: true });
+    }));
+
+    // A video: the raw file comes in, postvideo.js makes the small MP4, the nudity check looks at that copy, and it waits for its post like a picture does.
+    app.put('/api/posts/video', ...gate, safetyHeader, rawVideo, ah(async (req, res) => {
+      const me = req.user;
+      if (muted(me)) return res.status(403).json({ error: 'You are muted right now' });
+      if (!videoHits.allow(me.id)) return res.status(429).json({ error: 'Too many videos, try again later' });
+      if ([...pending].some(([, p]) => p.uid === me.id)) return res.status(429).json({ error: 'Post or discard what you already added first' });
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'Choose a video' });
+      let made;
+      try { made = await postVideo.makePostVideo(buf); }
+      catch (e) { return res.status(e.status || 500).json({ error: e.message || 'That video could not be processed' }); }
+      await mediacheck.guardPublic(made.buf); // refuses nudity and suggestive videos (MEDIA_REFUSED, a 422)
+      const id = await store.putImage(made.buf, { checked: true, posts: true });
+      pending.set(id, { uid: me.id, at: now(), width: made.width, height: made.height, duration: made.duration, video: true });
+      res.json({ video: { id, width: made.width, height: made.height, duration: made.duration } });
+    }));
+
+    app.delete('/api/posts/video/:id', ...gate, ah(async (req, res) => {
+      const p = pending.get(req.params.id);
+      if (!p || !p.video || p.uid !== req.user.id) return res.status(404).json({ error: 'Not found' });
+      pending.delete(req.params.id);
+      await store.deleteImage(req.params.id);
+      res.json({ ok: true });
+    }));
+
+    // Played by <video>, which asks for it in pieces (Range). The id cannot be guessed, like a picture's, and only an MP4 is ever served from here.
+    app.get('/api/posts/video/:id', ah(async (req, res) => {
+      const buf = await store.getImage(req.params.id);
+      if (!postVideo.isMp4(buf)) return res.status(404).json({ error: 'Not found' });
+      const headers = {
+        'Content-Type': 'video/mp4',
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'public, max-age=31536000, immutable', // a new video gets a new id
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'",
+      };
+      const range = parseRange(req.headers.range, buf.length);
+      if (range === 'bad') return res.status(416).set({ ...headers, 'Content-Range': `bytes */${buf.length}` }).end();
+      if (range) return res.status(206).set({ ...headers, 'Content-Range': `bytes ${range.start}-${range.end}/${buf.length}`, 'Content-Length': String(range.end - range.start + 1) }).end(buf.subarray(range.start, range.end + 1));
+      res.set(headers).send(buf);
     }));
 
     // ?q= searches the text of the posts, their tags and the name of whoever wrote them. "#tag" finds that hashtag exactly, "@name" the posts that tag or are by that person.
@@ -188,10 +237,19 @@ function create(deps) {
       }
       const wantSong = posts.cleanSongPick(req.body);
       if (wantSong.error) return res.status(400).json({ error: wantSong.error });
+      const wantVideo = posts.cleanVideoId(req.body);
+      if (wantVideo.error) return res.status(400).json({ error: wantVideo.error });
+      let clip = null;
+      if (wantVideo.id) {
+        const v = pending.get(wantVideo.id);
+        if (!v || !v.video || v.uid !== me.id) return res.status(400).json({ error: 'That video is not ready. Add it again' });
+        if (pics.length) return res.status(400).json({ error: 'A post can have pictures or a video, not both' });
+        clip = { id: wantVideo.id, width: v.width, height: v.height, duration: v.duration };
+      }
       const shared = posts.cleanRecap(req.body);
       if (shared.error) return res.status(400).json({ error: shared.error });
-      if (shared.recap && (pics.length || wantSong.pick)) return res.status(400).json({ error: 'A recap post cannot also have a picture or a song' });
-      const input = posts.cleanInput(req.body, { hasImage: pics.length > 0 || !!wantSong.pick || !!shared.recap });
+      if (shared.recap && (pics.length || clip || wantSong.pick)) return res.status(400).json({ error: 'A recap post cannot also have a picture, a video or a song' });
+      const input = posts.cleanInput(req.body, { hasImage: pics.length > 0 || !!clip || !!wantSong.pick || !!shared.recap });
       if (input.error) return res.status(400).json({ error: input.error });
       const bad = posts.textProblem(input.text, checks()) || posts.textProblem(input.tags.join(' '), checks()) || (shared.words && posts.textProblem(shared.words, checks())) || posts.attachProblem(input.attach, me.id, attachCtx);
       if (bad) return res.status(400).json({ error: bad });
@@ -204,8 +262,9 @@ function create(deps) {
         song = { ...song, ...(wantSong.pick.section || {}) };
       }
       if (!postHits.allow(me.id) || posts.countSince(db().posts, me.id, now() - 86400_000) >= posts.LIMITS.perAuthorPerDay) return res.status(429).json({ error: 'You are posting too fast. Try again later' });
-      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, tags: input.tags, images: pics, song, attach: input.attach, recap: shared.recap, now: now() });
+      const post = posts.makePost({ id: store.id(), authorId: me.id, text: input.text, tags: input.tags, images: pics, video: clip, song, attach: input.attach, recap: shared.recap, now: now() });
       for (const p of pics) pending.delete(p.id);
+      if (clip) pending.delete(clip.id);
       db().posts[post.id] = post;
       store.save();
       res.json({ post: posts.view(post, viewCtx(me.id)) });

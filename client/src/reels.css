@@ -34,6 +34,10 @@
 .posts.reels .rl-stage::after { content: ''; position: absolute; inset: auto 0 0 0; height: 55%; background: linear-gradient(to top, rgba(0, 0, 0, .74), rgba(0, 0, 0, 0)); pointer-events: none; }
 .posts.reels .rl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.55); transform: scale(1.15); }
 .posts.reels .rl-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.posts.reels .rl-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.posts.reels .rl-sound { position: absolute; z-index: 3; top: 64px; right: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, .45); cursor: pointer; }
+.posts.reels .rl-sound:hover { background: rgba(0, 0, 0, .65); }
+.posts.reels .rl-sound:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .posts.reels .rl-plain { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(var(--rl-top) + var(--rl-safe-t) + 24px) 28px calc(var(--rl-bot) + var(--rl-safe-b) + 90px); text-align: center; }
 .posts.reels .rl-plain p { margin: 0; max-height: 100%; overflow: hidden; color: #fff; font-size: clamp(20px, 4.4cqw, 28px); font-weight: 600; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
 .posts.reels .rl-plain .pst-tag, .posts.reels .rl-cap .pst-tag { color: #fff; font-weight: 700; }

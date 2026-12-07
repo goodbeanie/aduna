@@ -5,6 +5,7 @@
 // db().posts[id] = {
 //   id, authorId, text, images: [{ id, width, height }] (up to LIMITS.images pictures, AVIF; [] for none),
 //   image, width, height (the first picture again, kept so posts made before there could be several still read the same: see picturesOf),
+//   video: { id, width, height, duration } or absent (one video of at most 30 seconds, already compressed to MP4 by postvideo.js; a post has pictures or a video, not both),
 //   song: { kind: 'track', tid, title, artist, art, preview, link?, start?, end? } or null (a song from Apple's iTunes Search API with its 30 second preview;
 //   the server looks it up itself from the track id, see music.js, so only Apple's own addresses are ever kept),
 //   attach: { kind: 'server' | 'item', id } or null,
@@ -114,6 +115,23 @@ function cleanImageIds(body) {
   return { ids: [...new Set(list)] };
 }
 
+// The video of a post as { id, width, height, duration }, or null.
+function videoOf(post) {
+  const v = post && post.video;
+  return v && typeof v.id === 'string' ? { id: v.id, width: v.width || 0, height: v.height || 0, duration: v.duration || 0 } : null;
+}
+
+// Every stored file a post points at: its pictures and its video.
+const mediaIdsOf = (post) => [...picturesOf(post).map((i) => i.id), ...(videoOf(post) ? [videoOf(post).id] : [])];
+
+// The video a request asks for: { video: <the id PUT /api/posts/video gave> }. { id } (null for none) or { error }.
+function cleanVideoId(body) {
+  const v = body && typeof body === 'object' && !Array.isArray(body) ? body.video : undefined;
+  if (v === undefined || v === null) return { id: null };
+  if (typeof v !== 'string' || !ID.test(v)) return { error: 'That video is not ready. Add it again' };
+  return { id: v };
+}
+
 // The song a request asks for: { song: { tid, start?, end? } }. The browser only sends the track id (and, if it wants, the part of the 30 second preview to play);
 // the route looks the song up itself. { pick: null } for none, { pick: { tid, section } } (section: { start, end } or null for the whole preview), or { error }.
 function cleanSongPick(body) {
@@ -185,10 +203,11 @@ function attachProblem(attach, uid, ctx) {
 
 // `images` is [{ id, width, height }] (at most LIMITS.images). The older single image / width / height still work and count as one picture.
 // `song` is what music.lookup gave (plus start / end if a part of the preview was picked); anything that is not a usable song is dropped.
-function makePost({ id, authorId, text, tags = [], image = null, width = 0, height = 0, images = null, song = null, attach = null, recap = null, now = Date.now() }) {
+function makePost({ id, authorId, text, tags = [], image = null, width = 0, height = 0, images = null, video = null, song = null, attach = null, recap = null, now = Date.now() }) {
   const pics = (Array.isArray(images) ? images : image ? [{ id: image, width, height }] : [])
     .slice(0, LIMITS.images).map((i) => ({ id: i.id, width: i.width || 0, height: i.height || 0 }));
   const first = pics[0];
+  const clip = videoOf({ video });
   let kept = null;
   if (music.trackOk({ kind: 'track', ...song })) {
     kept = { kind: 'track', tid: song.tid, title: song.title, artist: song.artist, art: music.isArt(song.art) ? song.art : '', preview: song.preview };
@@ -197,7 +216,7 @@ function makePost({ id, authorId, text, tags = [], image = null, width = 0, heig
   }
   return {
     id, authorId, text, tags: Array.isArray(tags) ? tags.slice(0, LIMITS.tags) : [], images: pics, image: first ? first.id : null, width: first ? first.width : 0, height: first ? first.height : 0, song: kept,
-    attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now, ...(recap ? { recap } : {}),
+    attach, likes: [], shares: [], comments: [], reports: [], hidden: false, createdAt: now, ...(clip && !pics.length ? { video: clip } : {}), ...(recap ? { recap } : {}),
   };
 }
 
@@ -395,6 +414,7 @@ function view(post, ctx) {
     width: post.width || 0,
     height: post.height || 0,
     images: picturesOf(post),
+    ...(videoOf(post) ? { video: videoOf(post) } : {}),
     song: music.trackView(post.song), // checked again on the way out, as for a profile song: { kind, tid, title, artist, art, url, link, start?, end? } or null
     attach: ctx.attach(post.attach),
     ...(post.recap ? { recap: post.recap } : {}),
@@ -426,7 +446,7 @@ function removeUser(posts, uid) {
   const images = [];
   for (const id of Object.keys(posts)) {
     const p = posts[id];
-    if (p.authorId === uid) { for (const pic of picturesOf(p)) images.push(pic.id); delete posts[id]; continue; }
+    if (p.authorId === uid) { images.push(...mediaIdsOf(p)); delete posts[id]; continue; }
     p.likes = p.likes.filter((x) => x !== uid);
     if (Array.isArray(p.shares)) p.shares = p.shares.filter((x) => x !== uid);
     if (Array.isArray(p.viewers)) p.viewers = p.viewers.filter((x) => x !== uid);
@@ -438,8 +458,8 @@ function removeUser(posts, uid) {
   return images;
 }
 
-// Every image id the posts point at (so the startup cleanup keeps them).
-const imageIds = (posts) => Object.values(posts || {}).flatMap((p) => picturesOf(p).map((i) => i.id));
+// Every stored file id the posts point at (so the startup cleanup keeps them): pictures and videos.
+const imageIds = (posts) => Object.values(posts || {}).flatMap((p) => mediaIdsOf(p));
 
 // The numbers for the analytics page. Likes and shares carry no time, so only posts, comments and views are counted per day (UTC, last `days` days).
 // With `authorId` only that person's posts count, and `follows` is how many people follow them (otherwise: every follow on the site).
@@ -478,6 +498,6 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10, autho
 }
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, cleanRecap, picturesOf, cleanImageIds, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, cleanRecap, picturesOf, videoOf, mediaIdsOf, cleanImageIds, cleanVideoId, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

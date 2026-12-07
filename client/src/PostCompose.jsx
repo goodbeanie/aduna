@@ -11,8 +11,23 @@ import './postcompose.css';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_BYTES = 8 * 1024 * 1024; // LIMITS.imageBytes in server/posts.js
+const MAX_VIDEO_BYTES = 64 * 1024 * 1024; // LIMITS.maxInput in server/postvideo.js
+const MAX_VIDEO_SECONDS = 30; // LIMITS.maxSeconds in server/postvideo.js
 const MAX_TEXT = 2000;
 const MAX_TAGS = 10; // LIMITS.tags in server/posts.js
+
+// How long a video is, read by the browser. 0 when it cannot say (the server checks again, and it is the one that refuses a long video for good).
+function videoSeconds(url) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    const done = (n) => { v.removeAttribute('src'); v.load(); resolve(n); };
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : 0);
+    v.onerror = () => done(0);
+    setTimeout(() => done(0), 8000);
+    v.src = url;
+  });
+}
 
 const cleanTag = (s) => s.trim().replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '').toLowerCase().slice(0, 40);
 
@@ -21,6 +36,7 @@ const cleanTag = (s) => s.trim().replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, 
 export default function PostCompose({ me, servers, onBack, onPost }) {
   const [text, setText] = useState('');
   const [items, setItems] = useState([]); // the pictures in the order they will show: { key, file, preview, shown, layers, rev, shownRev }
+  const [video, setVideo] = useState(null); // or one video instead of pictures: { file, preview, seconds }
   const [tags, setTags] = useState([]);
   const [tagText, setTagText] = useState('');
   const [attach, setAttach] = useState(null);
@@ -33,15 +49,19 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
   const [editing, setEditing] = useState(null); // the index of the picture the text editor opens on
   const [err, setErr] = useState('');
   const input = useRef(null);
+  const videoInput = useRef(null);
   const area = useRef(null);
   const tagInput = useRef(null);
   const keySeq = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const videoRef = useRef(video);
+  videoRef.current = video;
   const handed = useRef(false); // the originals now belong to the upload
 
   useEffect(() => () => {
     for (const i of itemsRef.current) { if (i.shown) URL.revokeObjectURL(i.shown); if (!handed.current) URL.revokeObjectURL(i.preview); }
+    if (videoRef.current && !handed.current) URL.revokeObjectURL(videoRef.current.preview);
   }, []);
   useEffect(() => { // the box grows with what is typed
     const t = area.current;
@@ -67,6 +87,24 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
     URL.revokeObjectURL(item.preview);
     if (item.shown) URL.revokeObjectURL(item.shown);
     setItems((l) => l.filter((x) => x.key !== item.key));
+    setErr('');
+  }
+  async function chooseVideo(e) { // one video of at most 30 seconds, instead of pictures
+    const f = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('video/')) return setErr('Choose a video file');
+    if (f.size > MAX_VIDEO_BYTES) return setErr(`That video is too big (max ${MAX_VIDEO_BYTES / 1024 / 1024} MB)`);
+    const url = URL.createObjectURL(f);
+    const seconds = await videoSeconds(url);
+    if (seconds > MAX_VIDEO_SECONDS + 0.6) { URL.revokeObjectURL(url); return setErr(`Videos can be ${MAX_VIDEO_SECONDS} seconds at most`); }
+    if (videoRef.current) URL.revokeObjectURL(videoRef.current.preview);
+    setVideo({ file: f, preview: url, seconds });
+    setErr('');
+  }
+  function dropVideo() {
+    if (video) URL.revokeObjectURL(video.preview);
+    setVideo(null);
     setErr('');
   }
   function move(item, by) {
@@ -116,11 +154,11 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
     setSong(track); setSongSearch(false); setSectionOpen(false); setSection({ start: 0, end: PREVIEW_SECS }); setErr('');
   }
   const sectionWhole = section.start <= 0.05 && section.end >= PREVIEW_SECS - 0.05;
-  const dirty = !!(text.trim() || items.length || song || attach || tags.length || tagText.trim());
-  const ready = !!(text.trim() || items.length > 0 || song);
+  const dirty = !!(text.trim() || items.length || video || song || attach || tags.length || tagText.trim());
+  const ready = !!(text.trim() || items.length > 0 || video || song);
 
   async function back() {
-    if (dirty && !(await askConfirm({ title: 'Discard this post?', body: 'What you wrote and the pictures you picked will be lost.', confirmLabel: 'Discard', danger: true }))) return;
+    if (dirty && !(await askConfirm({ title: 'Discard this post?', body: 'What you wrote and the pictures or video you picked will be lost.', confirmLabel: 'Discard', danger: true }))) return;
     onBack();
   }
   function submit() {
@@ -129,6 +167,7 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
       text,
       tags: [...new Set(pending)].slice(0, MAX_TAGS),
       items: items.map((x) => ({ key: x.key, file: x.file, layers: hasText(x.layers) ? x.layers.filter((l) => String(l.text || '').trim()) : [], preview: x.preview, pic: null })),
+      video: video ? { file: video.file, preview: video.preview, vid: null } : null,
       attach: attach ? { kind: attach.kind, id: attach.id } : null,
       song: song ? { tid: song.tid, start: section.start, end: section.end } : null,
     };
@@ -168,6 +207,13 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
                         )}
                       </div>
                     ))}
+                  </div>
+                )}
+                {video && (
+                  <div className="pst-vid" aria-label="Video in this post">
+                    <video src={video.preview} controls playsInline muted preload="metadata" />
+                    <button type="button" className="icon-btn pst-thumb-x" title="Remove video" aria-label="Remove video" onClick={dropVideo}><Icon name="close" size={14} /></button>
+                    {video.seconds > 0 && <span className="pst-vid-len">{Math.round(video.seconds)}s</span>}
                   </div>
                 )}
                 <div className="cmp-field">
@@ -213,7 +259,9 @@ export default function PostCompose({ me, servers, onBack, onPost }) {
                 {err && <div className="error">{err}</div>}
                 <div className="pst-composer-foot">
                   <input ref={input} type="file" accept={TYPES.join(',')} multiple hidden onChange={choose} />
-                  <button type="button" className="pst-tool" disabled={items.length >= MAX_PICS} title={items.length >= MAX_PICS ? `Up to ${MAX_PICS} pictures` : 'Add pictures'} onClick={() => input.current.click()}><Icon name="camera" size={18} /> {items.length ? `Pictures ${items.length}/${MAX_PICS}` : 'Picture'}</button>
+                  <input ref={videoInput} type="file" accept="video/*" hidden onChange={chooseVideo} />
+                  <button type="button" className="pst-tool" disabled={items.length >= MAX_PICS || !!video} title={video ? 'A post has pictures or a video, not both' : items.length >= MAX_PICS ? `Up to ${MAX_PICS} pictures` : 'Add pictures'} onClick={() => input.current.click()}><Icon name="camera" size={18} /> {items.length ? `Pictures ${items.length}/${MAX_PICS}` : 'Picture'}</button>
+                  <button type="button" className="pst-tool" disabled={items.length > 0} title={items.length ? 'A post has pictures or a video, not both' : `Add a video (${MAX_VIDEO_SECONDS} seconds at most)`} onClick={() => videoInput.current.click()}><Icon name="video" size={18} /> {video ? 'Video 1/1' : 'Video'}</button>
                   {items.length > 0 && <button type="button" className="pst-tool" title="Add text to a picture" onClick={() => setEditing(0)}><b className="cmp-aa-ic">Aa</b> Add text</button>}
                   <button type="button" className="pst-tool" onClick={openPicker} aria-expanded={picker}><Icon name="link" size={18} /> Attach</button>
                   <button type="button" className="pst-tool" onClick={() => setSongSearch(!songSearch)} aria-expanded={songSearch} title="Add a song (30 second preview)"><Icon name="music" size={18} /> {song ? 'Song 1/1' : 'Music'}</button>
