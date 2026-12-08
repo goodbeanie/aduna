@@ -10,6 +10,7 @@ pub mod limits;
 pub mod perms;
 pub mod roles;
 pub mod session;
+pub mod signin;
 pub mod signout;
 pub mod state;
 pub mod text;

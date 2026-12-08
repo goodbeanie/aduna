@@ -15,6 +15,7 @@ path = "src/main.rs"
 aduna-store = { path = "../aduna-store" }
 axum = { workspace = true }
 base64 = "0.22"
+bcrypt = "0.17"
 hex = { workspace = true }
 hmac = "0.12"
 indexmap = { workspace = true }
