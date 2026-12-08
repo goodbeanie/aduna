@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use aduna_server::config::Config;
 use aduna_server::{router, AppState};
 use aduna_store::{Store, StoreConfig};
@@ -14,12 +16,16 @@ async fn main() {
     let port = config.port;
     let app_state = AppState::new(store.clone(), config);
     app_state.load_limits().await;
-    let app = router(app_state);
+    app_state.load_ip_bans().await;
+    let saver = app_state.keep_limits_saved();
+    let app = router(app_state.clone()).into_make_service_with_connect_info::<SocketAddr>();
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.unwrap_or_else(|e| fatal(e));
     tracing::info!("Aduna (Rust) is listening on port {port}");
     axum::serve(listener, app).with_graceful_shutdown(shutdown()).await.unwrap_or_else(|e| fatal(e));
 
+    saver.abort();
+    app_state.save_limits().await;
     store.close().await;
 }
 

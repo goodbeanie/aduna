@@ -19,6 +19,48 @@ pub fn len16(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
+/// `String(v)` for a stored or posted value. null and a missing value are '' here, the way most callers guard them.
+pub fn js_string(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items.iter().map(js_string).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+/// `Number(v)`: None is undefined (NaN), null and '' are 0, text is read as a decimal number.
+pub fn js_number(v: Option<&Value>) -> f64 {
+    match v {
+        None => f64::NAN,
+        Some(Value::Null) => 0.0,
+        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                0.0
+            } else if t.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+' | b'e' | b'E')) {
+                t.parse().unwrap_or(f64::NAN)
+            } else {
+                f64::NAN
+            }
+        }
+        Some(_) => f64::NAN,
+    }
+}
+
+/// A number as JSON.stringify writes it: whole numbers without ".0", NaN and infinities as null.
+pub fn num(f: f64) -> Value {
+    if f.is_finite() && f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
+        Value::from(f as i64)
+    } else {
+        serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
+    }
+}
+
 /// A string or number from a request body as text; anything else (an object, a list, null) is ''.
 pub fn str_of(v: Option<&Value>) -> String {
     match v {
@@ -55,7 +97,7 @@ pub fn clean_name(v: Option<&Value>, max: usize, what: &str) -> Result<String, S
     Ok(s.to_string())
 }
 
-fn random_hex<const N: usize>() -> String {
+pub fn random_hex<const N: usize>() -> String {
     let mut bytes = [0u8; N];
     rand::thread_rng().fill_bytes(&mut bytes);
     hex::encode(bytes)

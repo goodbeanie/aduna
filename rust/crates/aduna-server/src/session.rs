@@ -7,17 +7,41 @@ use std::sync::Mutex;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hmac::{Hmac, Mac};
-use serde_json::Value;
+use indexmap::IndexMap;
+use rand::RngCore;
+use serde_json::{json, Value};
 use sha2::Sha256;
+
+use crate::limits::Changed;
 
 const COOKIE: &str = "aduna_session";
 const COOKIE_HOST: &str = "__Host-aduna_session";
 const MAX_REVOKED: usize = 100_000;
 
+/// A login token lives 30 days.
+pub const TOKEN_TTL_S: i64 = 30 * 86_400;
+
 pub struct Claims {
     pub uid: String,
     pub tv: i64,
     pub jti: Option<String>,
+}
+
+/// A token as jsonwebtoken makes it: HS256, with the account's token version and a random id so one login can be ended.
+pub fn sign_token(secret: &str, uid: &str, tv: i64, jti: &str, now_s: i64) -> String {
+    let head = URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256","typ":"JWT"}"#);
+    let body = URL_SAFE_NO_PAD.encode(json!({ "uid": uid, "tv": tv, "jti": jti, "iat": now_s, "exp": now_s + TOKEN_TTL_S }).to_string());
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes a key of any length");
+    mac.update(head.as_bytes());
+    mac.update(b".");
+    mac.update(body.as_bytes());
+    format!("{head}.{body}.{}", URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
+}
+
+pub fn new_jti() -> String {
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
 }
 
 /// The claims of a correctly signed HS256 token that has not expired.
@@ -49,17 +73,50 @@ pub fn verify_token(secret: &str, token: &str, now_s: i64) -> Option<Claims> {
 
 /// Ids of tokens ended by a plain log out, each kept until the token would have expired anyway.
 #[derive(Default)]
-pub struct Revoked(Mutex<HashMap<String, i64>>);
+pub struct Revoked {
+    until: Mutex<IndexMap<String, i64>>,
+    changed: Changed,
+}
 
 impl Revoked {
-    pub fn has(&self, jti: &str, now_ms: i64) -> bool {
-        self.0.lock().expect("revoked lock").get(jti).is_some_and(|until| *until > now_ms)
+    pub fn new(changed: Changed) -> Self {
+        Self { until: Mutex::default(), changed }
     }
 
-    /// Loads the saved list ([[jti, untilMs], ...]). Saved data is untrusted, so junk rows are skipped
+    pub fn has(&self, jti: &str, now_ms: i64) -> bool {
+        self.until.lock().expect("revoked lock").get(jti).is_some_and(|until| *until > now_ms)
+    }
+
+    /// Ends one login. False for a junk id or a token that is already over (nothing to revoke).
+    pub fn add(&self, jti: &str, until_ms: i64, now_ms: i64) -> bool {
+        if jti.is_empty() || jti.len() > 64 || until_ms <= now_ms {
+            return false;
+        }
+        let mut map = self.until.lock().expect("revoked lock");
+        map.retain(|_, t| *t > now_ms);
+        map.insert(jti.to_string(), until_ms);
+        if map.len() > MAX_REVOKED {
+            // drop the ones closest to expiring: they have the least left to protect
+            let mut by_expiry: Vec<(String, i64)> = map.iter().map(|(k, t)| (k.clone(), *t)).collect();
+            by_expiry.sort_by_key(|(_, t)| *t);
+            for (k, _) in by_expiry.into_iter().take(map.len() - MAX_REVOKED) {
+                map.shift_remove(&k);
+            }
+        }
+        drop(map);
+        self.changed.ping();
+        true
+    }
+
+    /// The list as it is saved: [[jti, untilMs], ...].
+    pub fn dump(&self, now_ms: i64) -> Value {
+        Value::Array(self.until.lock().expect("revoked lock").iter().filter(|(_, t)| **t > now_ms).map(|(k, t)| json!([k, t])).collect())
+    }
+
+    /// Loads the saved list. Saved data is untrusted, so junk rows are skipped
     /// and nothing is kept longer than a token can live.
     pub fn load(&self, rows: &Value, now_ms: i64) {
-        let mut map = self.0.lock().expect("revoked lock");
+        let mut map = self.until.lock().expect("revoked lock");
         for row in rows.as_array().into_iter().flatten().take(MAX_REVOKED) {
             let (Some(jti), Some(until)) = (row.get(0).and_then(Value::as_str), row.get(1).and_then(Value::as_f64)) else { continue };
             if jti.is_empty() || jti.len() > 64 || until <= now_ms as f64 {
@@ -70,7 +127,7 @@ impl Revoked {
     }
 }
 
-fn parse_cookies(header: &str) -> HashMap<&str, &str> {
+pub fn parse_cookies(header: &str) -> HashMap<&str, &str> {
     let mut out = HashMap::new();
     for part in header.split(';') {
         let Some(i) = part.find('=') else { continue };
@@ -87,6 +144,25 @@ fn parse_cookies(header: &str) -> HashMap<&str, &str> {
 pub fn read_session_cookie(cookie_header: &str, secure: bool) -> String {
     let name = if secure { COOKIE_HOST } else { COOKIE };
     parse_cookies(cookie_header).get(name).map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// A login cookie of either name is present (what the cross-site check looks for).
+pub fn has_session_cookie(cookie_header: &str) -> bool {
+    let cookies = parse_cookies(cookie_header);
+    [COOKIE, COOKIE_HOST].iter().any(|name| cookies.get(name).is_some_and(|v| !v.is_empty()))
+}
+
+pub fn session_cookie(token: &str, secure: bool) -> String {
+    let name = if secure { COOKIE_HOST } else { COOKIE };
+    format!("{name}={token}; Path=/; Max-Age={TOKEN_TTL_S}; HttpOnly; SameSite=Strict{}", if secure { "; Secure" } else { "" })
+}
+
+/// Both names are cleared so logging out works whichever way the cookie was set.
+pub fn cleared_session_cookies(secure: bool) -> [String; 2] {
+    [
+        format!("{COOKIE_HOST}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure"),
+        format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}", if secure { "; Secure" } else { "" }),
+    ]
 }
 
 pub fn bearer_token(authorization: &str) -> &str {
@@ -133,6 +209,17 @@ mod tests {
     }
 
     #[test]
+    fn a_token_made_here_has_the_header_node_writes_and_verifies() {
+        let t = sign_token(SECRET, "u9", 3, "jti9", 1_700_000_000);
+        assert_eq!(t.split('.').next(), GOOD.split('.').next());
+        let c = verify_token(SECRET, &t, 1_700_000_001).expect("valid");
+        assert_eq!((c.uid.as_str(), c.tv, c.jti.as_deref()), ("u9", 3, Some("jti9")));
+        assert!(verify_token(SECRET, &t, 1_700_000_000 + TOKEN_TTL_S).is_none(), "gone after 30 days");
+        assert!(verify_token("another-secret-another-secret-12", &t, 1_700_000_001).is_none());
+        assert_eq!((new_jti().len(), new_jti() == new_jti()), (32, false));
+    }
+
+    #[test]
     fn revoked_ids_load_and_expire() {
         let r = Revoked::default();
         r.load(&json!([["live", 2000], ["old", 500], ["", 3000], [7, 3000], ["far", 9_999_999_999_999_i64]]), 1000);
@@ -144,11 +231,49 @@ mod tests {
     }
 
     #[test]
+    fn logging_out_adds_the_id_until_the_token_would_have_expired() {
+        let r = Revoked::default();
+        assert!(r.add("abc", 5000, 1000));
+        assert!(r.has("abc", 4999) && !r.has("abc", 5000));
+        assert!(!r.add("", 5000, 1000) && !r.add("x", 1000, 1000) && !r.add(&"x".repeat(65), 5000, 1000));
+        assert!(r.add("def", 9000, 6000), "adding prunes what ran out");
+        assert_eq!(r.dump(6000), json!([["def", 9000]]));
+    }
+
+    #[test]
+    fn the_saved_list_loads_back() {
+        let a = Revoked::default();
+        a.add("one", 5000, 1000);
+        a.add("two", 6000, 1000);
+        let b = Revoked::default();
+        b.load(&a.dump(1000), 1000);
+        assert!(b.has("one", 1000) && b.has("two", 1000));
+        assert_eq!(b.dump(1000), a.dump(1000));
+    }
+
+    #[test]
     fn cookie_name_depends_on_https_and_the_first_one_wins() {
         let h = "a=1; aduna_session=plain; __Host-aduna_session=host; aduna_session=second";
         assert_eq!(read_session_cookie(h, false), "plain");
         assert_eq!(read_session_cookie(h, true), "host");
         assert_eq!(read_session_cookie("aduna_session=x", true), "");
+    }
+
+    #[test]
+    fn a_login_cookie_of_either_name_counts_when_it_has_a_value() {
+        assert!(has_session_cookie("x=1; aduna_session=t"));
+        assert!(has_session_cookie("__Host-aduna_session=t"));
+        assert!(!has_session_cookie("aduna_session=; other=1"));
+        assert!(!has_session_cookie(""));
+    }
+
+    #[test]
+    fn the_cookie_is_written_like_node_writes_it() {
+        assert_eq!(session_cookie("T", false), "aduna_session=T; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict");
+        assert_eq!(session_cookie("T", true), "__Host-aduna_session=T; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict; Secure");
+        let [host, plain] = cleared_session_cookies(false);
+        assert_eq!(host, "__Host-aduna_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure");
+        assert_eq!(plain, "aduna_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
     }
 
     #[test]

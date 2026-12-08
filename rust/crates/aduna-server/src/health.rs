@@ -1,13 +1,15 @@
 use std::path::Path;
 
+use aduna_store::now_ms;
 use axum::extract::State;
 use axum::http::{header, HeaderName};
 use axum::response::IntoResponse;
 use axum::Json;
-use serde_json::json;
+use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 
 use crate::state::AppState;
+use crate::text::truthy;
 
 /// Which build of the site is running: a hash of the built index.html, whose script names change with every code change.
 /// The page asks now and then and offers a reload when the answer differs from the one it loaded with.
@@ -29,9 +31,34 @@ pub async fn build(State(state): State<AppState>) -> impl IntoResponse {
     ([NO_STORE], Json(json!({ "build": &*state.build_id })))
 }
 
+/// People who count toward the home page's member goal: not bots, not deleted.
+pub fn count_members<'a>(users: impl Iterator<Item = &'a Value>) -> usize {
+    users.filter(|u| !u.get("bot").is_some_and(truthy) && !u.get("deleted").is_some_and(truthy)).count()
+}
+
+/// The home page's "412 of 1,000". No login, so it only ever gives two numbers. Counting walks every user,
+/// so the answer is reused for 30 seconds however many visitors ask.
+pub async fn members(State(state): State<AppState>) -> impl IntoResponse {
+    let now = now_ms();
+    let count = {
+        let mut cache = state.member_count.lock().expect("member count lock");
+        if now - cache.0 >= 30_000 {
+            *cache = (now, state.store.with("users", |c| count_members(c.iter().map(|(_, u)| u))));
+        }
+        cache.1
+    };
+    ([(header::CACHE_CONTROL, "public, max-age=30")], Json(json!({ "count": count, "goal": state.config.member_goal })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bots_and_deleted_accounts_are_not_members() {
+        let users = [json!({ "id": "a" }), json!({ "id": "b", "bot": true }), json!({ "id": "c", "deleted": 1 }), json!({ "id": "d", "bot": false, "deleted": null })];
+        assert_eq!(count_members(users.iter()), 2);
+    }
 
     #[test]
     fn a_missing_index_is_the_dev_build() {

@@ -17,10 +17,13 @@ axum = { workspace = true }
 base64 = "0.22"
 hex = { workspace = true }
 hmac = "0.12"
+indexmap = { workspace = true }
 rand = "0.8"
 serde_json = { workspace = true }
 sha1 = "0.10"
 sha2 = "0.10"
 tokio = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs", "catch-panic"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
