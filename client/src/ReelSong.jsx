@@ -41,14 +41,18 @@ export function SongLine({ song, onOpen }) {
   return <button type="button" className="rl-songline rl-songlink" onClick={() => onOpen(song)} title="Posts with this song">{inner}</button>;
 }
 
-export default function ReelSong({ song, onOpen }) {
+// `tap` goes up by one each time the post is tapped once (see PostCard): that pauses the song, or plays it again. Scrolling away forgets the pause.
+// `showPaused` draws the big play sign while paused; a video post leaves it out, as its own tap already shows one.
+export default function ReelSong({ song, onOpen, tap = 0, showPaused = true }) {
   const audio = useRef(null);
   const box = useRef(null);
   const onScreen = useRef(false);
   const playNow = useRef(null);
+  const userPaused = useRef(false);
   const [muted, setMuted] = useState(feedMuted);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const src = songUrl(song);
   const start = Number.isFinite(song.start) && song.start >= 0 ? song.start : 0;
   const end = Number.isFinite(song.end) && song.end > start ? song.end : Infinity;
@@ -63,9 +67,11 @@ export default function ReelSong({ song, onOpen }) {
 
   useEffect(() => {
     const el = box.current, a = audio.current;
-    setPlaying(false); setFailed(false);
+    setPlaying(false); setFailed(false); setStopped(false);
+    userPaused.current = false;
     if (!el || !a || typeof IntersectionObserver === 'undefined') return undefined;
     function play() {
+      if (userPaused.current) return;
       if (a.currentTime < start || a.currentTime >= end - 0.05) a.currentTime = start;
       if (nowPlaying && nowPlaying !== a) nowPlaying.pause();
       nowPlaying = a;
@@ -78,7 +84,7 @@ export default function ReelSong({ song, onOpen }) {
     playNow.current = play;
     const io = new IntersectionObserver(([e]) => {
       onScreen.current = e.intersectionRatio >= 0.5;
-      if (onScreen.current) play(); else a.pause();
+      if (onScreen.current) play(); else { a.pause(); userPaused.current = false; setStopped(false); }
     }, { threshold: [0, 0.5, 1] });
     io.observe(el);
     const visibility = () => { if (document.hidden) a.pause(); else if (onScreen.current) play(); };
@@ -92,13 +98,20 @@ export default function ReelSong({ song, onOpen }) {
     };
   }, [src, start, end]);
 
+  useEffect(() => {
+    const a = audio.current;
+    if (!tap || !a || failed) return;
+    if (userPaused.current) { userPaused.current = false; setStopped(false); if (playNow.current) playNow.current(); }
+    else { userPaused.current = true; setStopped(true); a.pause(); }
+  }, [tap]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!src) return null;
   const title = (song.title || 'Song').slice(0, 60);
 
   function toggleMute() {
     const next = !muted;
     setFeedMuted(next);
-    if (!next && playNow.current) playNow.current(); // the press lets the sound start
+    if (!next) { userPaused.current = false; setStopped(false); if (playNow.current) playNow.current(); } // the press lets the sound start
   }
   function onTime(e) {
     const a = e.currentTarget;
@@ -108,11 +121,12 @@ export default function ReelSong({ song, onOpen }) {
     const a = audio.current;
     if (!a) return;
     a.currentTime = start;
-    if (onScreen.current) a.play().catch(() => setPlaying(false));
+    if (onScreen.current && !userPaused.current) a.play().catch(() => setPlaying(false));
   }
 
   return (
     <>
+      {stopped && showPaused && <span className="rl-paused" aria-hidden="true"><Icon name="play" size={34} /></span>}
       <button type="button" ref={box} className={'rl-cover' + (playing ? ' on' : '')} onClick={() => onOpen && onOpen(song)} disabled={!onOpen}
         aria-label={`Posts with ${title}`} title={failed ? 'This song could not be played. Press to see posts with it' : 'Posts with this song'}>
         {song.art ? <img src={song.art} alt="" draggable={false} /> : <Icon name="music" size={22} />}

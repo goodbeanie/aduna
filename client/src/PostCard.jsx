@@ -386,6 +386,15 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
     const x = e.clientX ? e.clientX - r.left : r.width / 2, y = e.clientY ? e.clientY - r.top : r.height / 2;
     setHearts((l) => [...l.slice(-3), { id: ++heartId, x, y, rot: Math.round(Math.random() * 24 - 12) }]);
   };
+  // One tap on a reel with a song pauses or resumes the song. Like a video's tap it waits a moment, so the two taps of a double tap (a like) leave it playing.
+  const [songTap, setSongTap] = useState(0);
+  const songTimer = useRef(0);
+  useEffect(() => () => clearTimeout(songTimer.current), []);
+  const tapSong = (e) => {
+    clearTimeout(songTimer.current);
+    if (e.detail > 1 || (e.target.closest && e.target.closest('button, a, input, .rl-info'))) return;
+    songTimer.current = setTimeout(() => setSongTap((n) => n + 1), 220);
+  };
   const heartEls = hearts.map((h) => (
     <span key={h.id} className={reel ? 'rl-heart' : 'pst-heart'} style={{ left: h.x, top: h.y, '--rot': h.rot + 'deg' }} aria-hidden="true" onAnimationEnd={() => setHearts((l) => l.filter((x) => x.id !== h.id))}>
       <Icon name="heart" size={96} style={{ fill: 'currentColor' }} />
@@ -411,7 +420,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
       <article className={'rl' + (songSrc ? ' has-song' : '')} ref={viewRef} data-post={post.id} aria-label={`Post by ${nameOf(post.author)}`} style={glow ? { '--gh': glow.h, '--gs': glow.s + '%', '--gl': glow.l + '%' } : undefined}>
         <div className={'rl-glow' + (glow ? ' on' : '')} aria-hidden="true" />
         <div className="rl-frame">
-          <div className="rl-stage" onDoubleClick={doubleTap}>
+          <div className="rl-stage" onDoubleClick={doubleTap} onClick={songSrc ? tapSong : undefined}>
             {pics.length > 1 ? (
               <PicStrip pics={pics} state={strip} variant="reel" />
             ) : pics.length ? (
@@ -430,7 +439,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
             )}
             {post.hidden && <div className="rl-hidden">Other people reported this post, so only you can see it until a moderator looks at it.</div>}
             {heartEls}
-            {songSrc && <ReelSong song={post.song} onOpen={onSong} />}
+            {songSrc && <ReelSong song={post.song} onOpen={onSong} tap={songTap} showPaused={!post.video} />}
             <div className="rl-info">
               <div className="rl-who">
                 <button type="button" className="rl-author" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
