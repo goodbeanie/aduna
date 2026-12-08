@@ -25,6 +25,7 @@ pub struct Claims {
     pub uid: String,
     pub tv: i64,
     pub jti: Option<String>,
+    pub exp: Option<i64>,
 }
 
 /// A token as jsonwebtoken makes it: HS256, with the account's token version and a random id so one login can be ended.
@@ -68,6 +69,7 @@ pub fn verify_token(secret: &str, token: &str, now_s: i64) -> Option<Claims> {
         uid: claims.get("uid")?.as_str()?.to_string(),
         tv: claims.get("tv").and_then(Value::as_f64).map_or(0, |n| n as i64),
         jti: claims.get("jti").and_then(Value::as_str).map(String::from),
+        exp: claims.get("exp").and_then(Value::as_i64),
     })
 }
 
@@ -106,6 +108,12 @@ impl Revoked {
         drop(map);
         self.changed.ping();
         true
+    }
+
+    /// Plain log out. False for a bad or expired token, or an old one without an id.
+    pub fn end(&self, secret: &str, token: &str, now_ms: i64) -> bool {
+        let Some(Claims { jti: Some(jti), exp: Some(exp), .. }) = verify_token(secret, token, now_ms / 1000) else { return false };
+        self.add(&jti, exp.saturating_mul(1000), now_ms)
     }
 
     /// The list as it is saved: [[jti, untilMs], ...].
@@ -172,6 +180,22 @@ pub fn bearer_token(authorization: &str) -> &str {
 /// True when the request came in over https through a proxy that says so (this server never terminates TLS itself).
 pub fn is_secure(forwarded_proto: &str, trust_proxy: bool) -> bool {
     trust_proxy && forwarded_proto.split(',').next().is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_good_token_can_be_ended() {
+        let revoked = Revoked::default();
+        let token = sign_token("secret", "u1", 0, "abc", 1_000);
+        assert!(!revoked.end("other", &token, 2_000_000));
+        assert!(!revoked.end("secret", "junk", 2_000_000));
+        assert!(!revoked.end("secret", &token, (1_000 + TOKEN_TTL_S) * 1000));
+        assert!(revoked.end("secret", &token, 2_000_000));
+        assert!(revoked.has("abc", 2_000_000));
+    }
 }
 
 #[cfg(test)]

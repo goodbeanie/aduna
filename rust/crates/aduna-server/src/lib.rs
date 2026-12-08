@@ -10,6 +10,7 @@ pub mod limits;
 pub mod perms;
 pub mod roles;
 pub mod session;
+pub mod signout;
 pub mod state;
 pub mod text;
 
@@ -19,7 +20,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use tower_http::catch_panic::CatchPanicLayer;
 
@@ -41,6 +42,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(health::healthz))
         .route("/api/build", get(health::build))
         .route("/api/public/members", get(health::members))
+        .route("/api/logout", post(signout::logout))
+        .route("/api/session", post(signout::session))
         .route("/updates/latest.json", get(client::apk_feed))
         .fallback(client::fallback)
         .layer(from_fn(headers::api_no_store))
