@@ -19,8 +19,13 @@ pub fn clean_font(v: Option<&Value>) -> Option<&'static str> {
 
 /// Two or three colours and an angle in degrees. Colours are lower-cased and the angle wraps into 0 to 359.
 pub fn clean_gradient(v: Option<&Value>) -> Option<Value> {
+    gradient_with(v, 3)
+}
+
+/// The same check with room for more colours (profile themes take up to four).
+pub fn gradient_with(v: Option<&Value>, most: usize) -> Option<Value> {
     let colors = v?.as_object()?.get("colors")?.as_array()?;
-    if !(2..=3).contains(&colors.len()) {
+    if !(2..=most).contains(&colors.len()) {
         return None;
     }
     let mut out = Vec::new();
