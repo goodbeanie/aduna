@@ -9,7 +9,6 @@ import { startPost, uploading } from './postupload.js';
 import { FollowButton, PeopleModal, StatsRow, useProfile, withFollow } from './ProfileStats.jsx';
 import { compact, nameOf } from './postfmt.js';
 import { imageUrl } from './image.js';
-import ProfileSong from './ProfileSong.jsx';
 import { useUserTheme } from './profilethemes.js';
 import './posts.css';
 import './reels.css';
@@ -252,6 +251,49 @@ function SongTile({ p, onOpen }) {
   );
 }
 
+// The top of a song's page: the cover over a blurred copy of itself, the name, and one row to play the preview or open the song elsewhere.
+// Spotify and YouTube Music are search links, as on a profile song: neither gives an app a keyless way to link one track.
+function SongHeader({ song, total }) {
+  const audio = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => () => { if (audio.current) audio.current.pause(); }, []);
+  const q = encodeURIComponent(`${song.title || ''} ${song.artist || ''}`.trim());
+  function toggle() {
+    const a = audio.current;
+    if (!a) return;
+    if (a.paused) a.play().catch(() => setFailed(true)); else a.pause();
+  }
+  const links = [
+    song.link && ['Apple Music', song.link],
+    ['Spotify', `https://open.spotify.com/search/${q}`],
+    ['YouTube Music', `https://music.youtube.com/search?q=${q}`],
+  ].filter(Boolean);
+  return (
+    <section className="sg-head">
+      {song.art && <img className="sg-glow" src={song.art} alt="" aria-hidden="true" />}
+      <div className="sg-main">
+        {song.art ? <img className="sg-art" src={song.art} alt="" /> : <span className="sg-art"><Icon name="music" size={36} /></span>}
+        <div className="sg-info">
+          <span className="sg-kicker"><Icon name="music" size={12} /> Song</span>
+          <h2>{song.title}</h2>
+          {song.artist && <div className="sg-artist">{song.artist}</div>}
+          {total !== null && <div className="sg-count">{total === 1 ? '1 post' : `${compact(total)} posts`}</div>}
+        </div>
+      </div>
+      <div className="sg-actions">
+        <button type="button" className="btn primary sg-play" onClick={toggle} disabled={failed || !song.url} aria-pressed={playing}>
+          <Icon name={playing ? 'pause' : 'play'} size={16} /> {failed ? 'Cannot play' : playing ? 'Pause' : 'Play preview'}
+        </button>
+        {links.map(([name, href]) => (
+          <a key={name} className="sg-link" href={href} target="_blank" rel="noopener noreferrer"><Icon name="link" size={13} />{name}</a>
+        ))}
+      </div>
+      {song.url && <audio ref={audio} src={song.url} preload="none" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => setFailed(true)} />}
+    </section>
+  );
+}
+
 // A song's page: its cover, name and how many posts use it, a preview to listen to, then every post with it, newest first.
 // Pressing a post opens them all as reels, starting from that one.
 function SongPage({ song, onBack, onOpen }) {
@@ -279,18 +321,7 @@ function SongPage({ song, onBack, onOpen }) {
     <section className="chat posts pgl pf-page">
       <header className="chat-head"><h3>{song.title}</h3></header>
       <div className="pst-body"><div className="pst-layout"><div className="pst-col">
-        <section className="sg-head">
-          {song.art ? <img className="sg-art" src={song.art} alt="" /> : <span className="sg-art"><Icon name="music" size={36} /></span>}
-          <div className="sg-info">
-            <h2>{song.title}</h2>
-            {song.artist && <div className="muted">{song.artist}</div>}
-            {total !== null && <div className="sg-count">{total === 1 ? '1 post' : `${total.toLocaleString()} posts`}</div>}
-            <div className="sg-actions">
-              <div className="pst-song"><ProfileSong song={{ ...song, start: undefined, end: undefined }} heading={false} /></div>
-              {song.link && <a className="btn" href={song.link} target="_blank" rel="noopener noreferrer">Open in Apple Music</a>}
-            </div>
-          </div>
-        </section>
+        <SongHeader song={song} total={total} />
         {state === 'loading' && <Skeleton />}
         {state === 'error' && <div className="error">{err}</div>}
         {state === 'ready' && list.length === 0 && <Empty title="No posts with this song yet" />}
