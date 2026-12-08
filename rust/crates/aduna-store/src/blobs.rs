@@ -10,9 +10,9 @@ use crate::error::Result;
 use crate::seal::{random_hex, OVERHEAD};
 use crate::store::{now_ms, Store};
 
-/// A post picture or video only counts for its first 2.5 MB in the posts folder (each file on its own).
+/// A post picture or video only counts for its first 2 MB in the posts folder (each file on its own).
 /// The rest is counted in its author's storage.
-pub const POST_FREE_BYTES: i64 = 2_621_440;
+pub const POST_FREE_BYTES: i64 = 2_097_152;
 
 pub fn is_id(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
