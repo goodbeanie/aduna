@@ -250,6 +250,11 @@ function makePng(w, h) {
   r = await post(ann, { text: 'song fails', images: [(await putPicture(makePng(21, 21), T(ann))).image.id], song: { tid: 999 } });
   assert.strictEqual(r.status, 502);
   assert.strictEqual((await call(`/posts/${pBoth.id}`, { token: T(cat) })).post.song.title, 'Midnight City', 'and a reader gets the song too');
+  r = await call('/posts?scope=song&song=111', { token: T(cat) });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  assert.deepStrictEqual(r.posts.map((x) => x.id).sort(), [pSong, pPart, pFake, pBoth].map((x) => x.id).sort(), 'the song page lists every post with that song, and nothing else');
+  assert.strictEqual(r.total, 4);
+  assert.strictEqual((await call('/posts?scope=song&song=abc', { token: T(cat) })).status, 400);
   for (const x of [pSong, pPart, pFake, pBoth]) assert.strictEqual((await call(`/posts/${x.id}`, { method: 'DELETE', token: T(ann) })).status, 200);
   music.lookup = realLookup;
   step('a post can carry a song from Apple with its 30 second preview, looked up by the server from the track id');

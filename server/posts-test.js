@@ -243,6 +243,10 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.deepStrictEqual(P.parseCursor('300.d'), { at: 300, id: 'd' });
   for (const c of [null, 5, '', '300', 'x.y', '300.', '1.2.3', '300.a b']) assert.strictEqual(P.parseCursor(c), null, String(c));
   assert.deepStrictEqual(P.feed({}, { viewerId: 'zed' }), { posts: [], next: null });
+  const withSongs = { ...posts, b: { ...posts.b, song: { tid: 111 } }, d: { ...posts.d, song: { tid: 111 } }, e: { ...posts.e, song: { tid: 222 } } };
+  const bySong = P.feed(withSongs, { viewerId: 'zed', scope: 'song', songTid: 111 });
+  assert.deepStrictEqual([ids(bySong), bySong.total], [['d', 'b'], 2], 'scope song: the posts with that track, and how many');
+  assert.deepStrictEqual(ids(P.feed(withSongs, { viewerId: 'zed', scope: 'song', songTid: 333 })), []);
   step('feeds: order, scopes, paging');
 }
 {

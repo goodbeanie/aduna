@@ -340,10 +340,10 @@ function visibleTo(post, viewerId, { blockedEither = () => false, moderator = fa
   return !blockedEither(post.authorId, viewerId);
 }
 
-// The pages of a feed. `posts` is db().posts. opts: { viewerId, scope: 'foryou' | 'all' | 'friends' | 'following' | 'user', userId, friends: Set (the friends, or the people
+// The pages of a feed. `posts` is db().posts. opts: { viewerId, scope: 'foryou' | 'all' | 'friends' | 'following' | 'user' | 'song', userId, songTid (the Apple track id for 'song'), friends: Set (the friends, or the people
 // followed for scope 'following'), following: Set (for 'foryou'), before: cursor, limit, visible: (post) => bool, now }.
 // Newest first, except scope 'foryou', which is ranked for the viewer (feedrank.js) and pages with a cursor that keeps the moment it was ranked at.
-// `match` (optional) is a search: (post) => bool. Returns { posts, next: cursor | null }.
+// `match` (optional) is a search: (post) => bool. Returns { posts, next: cursor | null }, plus `total` (how many posts have the song) on the first page of scope 'song'.
 const cursorOf = (p) => p.createdAt + '.' + p.id;
 function parseCursor(c) {
   const m = /^(\d{1,16})\.([A-Za-z0-9_-]{1,64})$/.exec(typeof c === 'string' ? c : '');
@@ -353,7 +353,7 @@ function parseRankCursor(c) {
   const m = /^f\.(\d{1,16})\.(\d{1,4})$/.exec(typeof c === 'string' ? c : '');
   return m ? { at: Number(m[1]), offset: Number(m[2]) } : null;
 }
-function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set(), following = new Set(), before = null, limit = LIMITS.page, visible = () => true, match = null, now = Date.now() } = {}) {
+function feed(posts, { viewerId, scope = 'all', userId = null, songTid = null, friends = new Set(), following = new Set(), before = null, limit = LIMITS.page, visible = () => true, match = null, now = Date.now() } = {}) {
   const lim = Math.max(1, Math.min(LIMITS.maxPage, Number.isInteger(limit) ? limit : LIMITS.page));
   if (scope === 'foryou') {
     const rc = parseRankCursor(before);
@@ -367,6 +367,7 @@ function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set
     if (match && !match(p)) return false;
     if (scope === 'friends' || scope === 'following') return p.authorId === viewerId || friends.has(p.authorId); // `friends` holds the friends, or the people followed
     if (scope === 'user') return p.authorId === userId;
+    if (scope === 'song') return !!p.song && p.song.tid === songTid;
     return true;
   };
   const older = (p) => !cur || p.createdAt < cur.at || (p.createdAt === cur.at && p.id < cur.id);
@@ -374,7 +375,7 @@ function feed(posts, { viewerId, scope = 'all', userId = null, friends = new Set
   for (const id in posts) { const p = posts[id]; if (keep(p) && older(p)) all.push(p); }
   all.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
   const page = all.slice(0, lim);
-  return { posts: page, next: all.length > lim ? cursorOf(page[page.length - 1]) : null };
+  return { posts: page, next: all.length > lim ? cursorOf(page[page.length - 1]) : null, ...(scope === 'song' && !cur ? { total: all.length } : {}) };
 }
 
 // How many posts this person made since `since` (for the daily limit).

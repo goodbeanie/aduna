@@ -3,7 +3,7 @@ import { Icon } from './ui.jsx';
 import { songUrl } from './ProfileSong.jsx';
 
 // The song of a post in the reels feed. It plays by itself while the post is on screen, loops the part the author picked, and stops when you scroll on.
-// The cover sits in the bottom right corner (press it to pause or play) and the speaker in the top right mutes it. Mute is shared by every post, so
+// The cover sits in the bottom right corner (press it to see every post with the song) and the speaker in the top right mutes it. Mute is shared by every post, so
 // it stays the way you left it while you scroll. A browser can refuse sound before the page has been touched: the song then plays muted and the
 // speaker turns the sound on.
 let feedMuted = false;
@@ -12,7 +12,7 @@ function setFeedMuted(v) { feedMuted = v; listeners.forEach((f) => f(v)); }
 let nowPlaying = null;
 
 // The name of the song and its artist under the caption. A name that is too long for the space slides from side to side so all of it can be read.
-export function SongLine({ song }) {
+export function SongLine({ song, onOpen }) {
   const box = useRef(null);
   const text = useRef(null);
   const [shift, setShift] = useState(0);
@@ -29,21 +29,22 @@ export function SongLine({ song }) {
     return () => ro.disconnect();
   }, [label]);
 
-  return (
-    <p className="rl-songline">
+  const inner = (
+    <>
       <Icon name="music" size={13} />
       <span ref={box} className={'rl-songbox' + (shift ? ' slide' : '')} style={shift ? { '--shift': `-${shift}px`, '--dur': `${Math.round(4 + shift / 25)}s` } : undefined}>
         <span ref={text} className="rl-songtext">{label}</span>
       </span>
-    </p>
+    </>
   );
+  if (!onOpen) return <p className="rl-songline">{inner}</p>;
+  return <button type="button" className="rl-songline rl-songlink" onClick={() => onOpen(song)} title="Posts with this song">{inner}</button>;
 }
 
-export default function ReelSong({ song }) {
+export default function ReelSong({ song, onOpen }) {
   const audio = useRef(null);
   const box = useRef(null);
   const onScreen = useRef(false);
-  const userPaused = useRef(false);
   const playNow = useRef(null);
   const [muted, setMuted] = useState(feedMuted);
   const [playing, setPlaying] = useState(false);
@@ -63,10 +64,8 @@ export default function ReelSong({ song }) {
   useEffect(() => {
     const el = box.current, a = audio.current;
     setPlaying(false); setFailed(false);
-    userPaused.current = false;
     if (!el || !a || typeof IntersectionObserver === 'undefined') return undefined;
     function play() {
-      if (userPaused.current) return;
       if (a.currentTime < start || a.currentTime >= end - 0.05) a.currentTime = start;
       if (nowPlaying && nowPlaying !== a) nowPlaying.pause();
       nowPlaying = a;
@@ -79,7 +78,7 @@ export default function ReelSong({ song }) {
     playNow.current = play;
     const io = new IntersectionObserver(([e]) => {
       onScreen.current = e.intersectionRatio >= 0.5;
-      if (onScreen.current) play(); else { a.pause(); userPaused.current = false; }
+      if (onScreen.current) play(); else a.pause();
     }, { threshold: [0, 0.5, 1] });
     io.observe(el);
     const visibility = () => { if (document.hidden) a.pause(); else if (onScreen.current) play(); };
@@ -99,13 +98,7 @@ export default function ReelSong({ song }) {
   function toggleMute() {
     const next = !muted;
     setFeedMuted(next);
-    if (!next && playNow.current) { userPaused.current = false; playNow.current(); } // the press lets the sound start
-  }
-  function toggleCover() {
-    const a = audio.current;
-    if (!a) return;
-    if (a.paused) { userPaused.current = false; if (playNow.current) playNow.current(); }
-    else { userPaused.current = true; a.pause(); }
+    if (!next && playNow.current) playNow.current(); // the press lets the sound start
   }
   function onTime(e) {
     const a = e.currentTarget;
@@ -115,13 +108,13 @@ export default function ReelSong({ song }) {
     const a = audio.current;
     if (!a) return;
     a.currentTime = start;
-    if (onScreen.current && !userPaused.current) a.play().catch(() => setPlaying(false));
+    if (onScreen.current) a.play().catch(() => setPlaying(false));
   }
 
   return (
     <>
-      <button type="button" ref={box} className={'rl-cover' + (playing ? ' on' : '')} onClick={toggleCover} disabled={failed} aria-pressed={playing}
-        aria-label={(playing ? 'Pause ' : 'Play ') + title} title={failed ? 'This song could not be played' : playing ? 'Pause' : 'Play'}>
+      <button type="button" ref={box} className={'rl-cover' + (playing ? ' on' : '')} onClick={() => onOpen && onOpen(song)} disabled={!onOpen}
+        aria-label={`Posts with ${title}`} title={failed ? 'This song could not be played. Press to see posts with it' : 'Posts with this song'}>
         {song.art ? <img src={song.art} alt="" draggable={false} /> : <Icon name="music" size={22} />}
       </button>
       <button type="button" className="rl-mute" onClick={toggleMute} disabled={failed} aria-pressed={muted}

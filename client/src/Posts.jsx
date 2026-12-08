@@ -7,7 +7,9 @@ import PostCompose from './PostCompose.jsx';
 import UploadBar from './UploadBar.jsx';
 import { startPost, uploading } from './postupload.js';
 import { FollowButton, PeopleModal, StatsRow, useProfile, withFollow } from './ProfileStats.jsx';
-import { nameOf } from './postfmt.js';
+import { compact, nameOf } from './postfmt.js';
+import { imageUrl } from './image.js';
+import ProfileSong from './ProfileSong.jsx';
 import { useUserTheme } from './profilethemes.js';
 import './posts.css';
 import './reels.css';
@@ -236,6 +238,74 @@ function Profile({ id, me, post, onFullProfile, onPerson, onBack, onCompose }) {
   );
 }
 
+// One tile of a song's page: the first picture, the video's first frame, or the text on a coloured card, with the like count.
+function SongTile({ p, onOpen }) {
+  const pic = (Array.isArray(p.images) && p.images[0] && p.images[0].id) || p.image;
+  const hue = [...p.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+  return (
+    <button type="button" className="sg-tile" onClick={() => onOpen(p.id)} aria-label={`Post by ${nameOf(p.author)}`}>
+      {pic ? <img src={imageUrl(pic)} alt="" loading="lazy" draggable="false" />
+        : p.video ? <video src={`/api/posts/video/${p.video.id}#t=0.1`} muted playsInline preload="metadata" />
+          : <span className="sg-txt" style={{ background: `linear-gradient(160deg, hsl(${hue} 38% 26%), hsl(${(hue + 40) % 360} 42% 12%))` }}>{(p.text || '').slice(0, 90)}</span>}
+      <span className="sg-likes"><Icon name="heart" size={13} />{compact(p.likes)}</span>
+    </button>
+  );
+}
+
+// A song's page: its cover, name and how many posts use it, a preview to listen to, then every post with it, newest first.
+// Pressing a post opens them all as reels, starting from that one.
+function SongPage({ song, onBack, onOpen }) {
+  const [list, setList] = useState([]);
+  const [next, setNext] = useState(null);
+  const [total, setTotal] = useState(null);
+  const [state, setState] = useState('loading');
+  const [err, setErr] = useState('');
+  const [more, setMore] = useState(false);
+  const query = 'scope=song&song=' + encodeURIComponent(song.tid);
+  useEffect(() => {
+    let live = true;
+    api('/posts?' + query)
+      .then((r) => { if (!live) return; setList(r.posts); setNext(r.next); setTotal(r.total ?? r.posts.length); setState('ready'); })
+      .catch((e) => { if (live) { setErr(e.message); setState('error'); } });
+    return () => { live = false; };
+  }, [query]);
+  async function loadMore() {
+    setMore(true);
+    try { const r = await api(`/posts?${query}&before=${encodeURIComponent(next)}`); setList((l) => [...l, ...r.posts.filter((x) => !l.some((y) => y.id === x.id))]); setNext(r.next); }
+    catch (e) { toast(e.message, 'error'); }
+    setMore(false);
+  }
+  return (
+    <section className="chat posts pgl pf-page">
+      <header className="chat-head"><h3>{song.title}</h3></header>
+      <div className="pst-body"><div className="pst-layout"><div className="pst-col">
+        <section className="sg-head">
+          {song.art ? <img className="sg-art" src={song.art} alt="" /> : <span className="sg-art"><Icon name="music" size={36} /></span>}
+          <div className="sg-info">
+            <h2>{song.title}</h2>
+            {song.artist && <div className="muted">{song.artist}</div>}
+            {total !== null && <div className="sg-count">{total === 1 ? '1 post' : `${total.toLocaleString()} posts`}</div>}
+            <div className="sg-actions">
+              <div className="pst-song"><ProfileSong song={{ ...song, start: undefined, end: undefined }} heading={false} /></div>
+              {song.link && <a className="btn" href={song.link} target="_blank" rel="noopener noreferrer">Open in Apple Music</a>}
+            </div>
+          </div>
+        </section>
+        {state === 'loading' && <Skeleton />}
+        {state === 'error' && <div className="error">{err}</div>}
+        {state === 'ready' && list.length === 0 && <Empty title="No posts with this song yet" />}
+        {list.length > 0 && <div className="sg-grid">{list.map((p) => <SongTile key={p.id} p={p} onOpen={onOpen} />)}</div>}
+        {next && <div className="pst-more"><button className="btn" disabled={more} onClick={loadMore}>{more ? 'Loading…' : 'Show more'}</button></div>}
+      </div></div></div>
+      <nav className="pf-bottom" aria-label="Song menu">
+        <div className="pf-bottom-in">
+          <button type="button" className="icon-btn" title="Back" aria-label="Back" onClick={onBack}><Icon name="back" size={24} /></button>
+        </div>
+      </nav>
+    </section>
+  );
+}
+
 const TABS = [['all', 'Everyone'], ['foryou', 'For you'], ['following', 'Following']]; // Everyone is newest first, no algorithm; For you is ranked for the person
 
 // The Posts page. `start` opens it on one post ({ postId }, in the feed, scrolled to that post) or one person ({ profileId }); otherwise it shows the feed.
@@ -271,7 +341,14 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   const searchTag = (tag) => { setTab('all'); setTyped(tag); setQ(tag); setSearching(true); showFeed(); };
   const clearSearch = () => { setTyped(''); setQ(''); };
   const closeSearch = () => { setSearching(false); clearSearch(); };
-  const post = { onUser: showProfile, onShop, go, onTag: searchTag };
+  const onScreen = useRef(null); // the reel on screen, so coming back from a song's page lands on it again
+  const activeReel = (id) => { onScreen.current = id; followPost(id); };
+  const showSong = (song) => {
+    if (!song || !song.tid) return;
+    const back = route.kind === 'feed' || route.kind === 'songfeed' ? { ...route, focus: onScreen.current || route.focus } : route;
+    setRoute({ kind: 'song', song, back: back.kind === 'song' ? back.back : back });
+  };
+  const post = { onUser: showProfile, onShop, go, onTag: searchTag, onSong: showSong };
 
   const empty = q
     ? { title: `No posts match “${q}”`, body: 'Check the spelling, or try a hashtag.', action: { label: 'Clear search', onClick: closeSearch } }
@@ -287,7 +364,7 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
     return (
       <section className="chat posts reels">
         <div className="rl-body">
-          <Feed key={route.focus || 'feed'} reels query={'scope=' + tab + (q ? '&q=' + encodeURIComponent(q) : '')} empty={empty} added={added} post={post} focusId={route.focus} onActive={followPost} />
+          <Feed key={route.focus || 'feed'} reels query={'scope=' + tab + (q ? '&q=' + encodeURIComponent(q) : '')} empty={empty} added={added} post={post} focusId={route.focus} onActive={activeReel} />
         </div>
         <header className="rl-top">
           <div className="rl-tabs" role="tablist" aria-label="Whose posts">
@@ -317,6 +394,30 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   }
 
   if (route.kind === 'compose') return <PostCompose me={me} servers={servers} onBack={showFeed} onPost={sendPost} />;
+
+  if (route.kind === 'song') {
+    const leave = () => { const b = route.back; if (!b || b.kind === 'feed') { setRoute({ kind: 'feed', focus: b ? b.focus : null }); if (b && b.focus) setAddress('/posts/' + b.focus); } else setRoute(b); };
+    return <SongPage key={route.song.tid} song={route.song} onBack={leave} onOpen={(id) => setRoute({ kind: 'songfeed', song: route.song, focus: id, back: route.back })} />;
+  }
+
+  if (route.kind === 'songfeed') { // the posts with one song as reels, opened from its page
+    const toSong = () => setRoute({ kind: 'song', song: route.song, back: route.back });
+    return (
+      <section className="chat posts reels">
+        <div className="rl-body">
+          <Feed key={route.focus} reels query={'scope=song&song=' + encodeURIComponent(route.song.tid)} empty="No posts with this song yet" post={post} focusId={route.focus} onActive={activeReel} />
+        </div>
+        <header className="rl-top">
+          <div className="rl-tabs"><span className="rl-tab" aria-current="page"><Icon name="music" size={14} /> {route.song.title}</span></div>
+        </header>
+        <nav className="rl-bottom" aria-label="Posts menu">
+          <div className="rl-bottom-in">
+            <button type="button" className="rl-ico" title="Back to the song" aria-label="Back to the song" onClick={toSong}><Icon name="back" size={24} /></button>
+          </div>
+        </nav>
+      </section>
+    );
+  }
 
   // a person's page wears their profile theme, header included, so it brings its own frame
   return <Profile key={route.id} id={route.id} me={me} post={post} onFullProfile={onUser} onPerson={showProfile} onBack={showFeed} onCompose={openCompose} />;

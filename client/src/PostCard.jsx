@@ -333,9 +333,9 @@ function useCountView(post) {
 }
 
 // post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
-// unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, go(href) moves around inside the page.
+// unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, onSong(song) opens the posts with that song, go(href) moves around inside the page.
 // reel draws the post full height, one to a screen, with the buttons down the side (the feed); without it the post is a card in a list (profiles, one post).
-export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, go, reel = false }) {
+export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, onSong, go, reel = false }) {
   const [open, setOpen] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -430,7 +430,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
             )}
             {post.hidden && <div className="rl-hidden">Other people reported this post, so only you can see it until a moderator looks at it.</div>}
             {heartEls}
-            {songSrc && <ReelSong song={post.song} />}
+            {songSrc && <ReelSong song={post.song} onOpen={onSong} />}
             <div className="rl-info">
               <div className="rl-who">
                 <button type="button" className="rl-author" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
@@ -441,7 +441,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
               </div>
               {(pics.length > 0 || post.video || recapShare) && caption && <p className={'rl-cap' + (capOpen ? ' open' : '') + (longCaption ? ' long' : '')} onClick={toggleCaption}>{caption}</p>}
               {tags.length > 0 && <div className="rl-tags">{tags.map((t) => <button key={t} type="button" className="rl-tag" onClick={() => onTag('#' + t)}>#{t}</button>)}</div>}
-              {songSrc && <SongLine song={post.song} />}
+              {songSrc && <SongLine song={post.song} onOpen={onSong} />}
               {post.attach && <div className="rl-attach"><Attachment a={post.attach} onShop={onShop} /></div>}
             </div>
           </div>
