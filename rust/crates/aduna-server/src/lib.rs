@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod badges;
 pub mod body;
 pub mod client;
 pub mod config;
