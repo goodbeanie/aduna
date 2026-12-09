@@ -1,8 +1,8 @@
-version: 1.4.120
+version: 1.4.121
 files:
   - url: Aduna-Setup.exe
-    sha512: ZIahDLFx9p/f0xFy4/ec8YzL2a4xTkY9tufpeMbEPkocLNNADv4Qx1hqglNhwZrqAFN21YXFRzSZZElzk5ZPhw==
-    size: 82409261
+    sha512: BF5y05HZfKQOjrLI+yFS9gdbsELLag+IyG5+PgtMu+o0oEHJ8M28pahi8q6VvgcqDqgrFYNqoBOwnOsf50Rhnw==
+    size: 82409501
 path: Aduna-Setup.exe
-sha512: ZIahDLFx9p/f0xFy4/ec8YzL2a4xTkY9tufpeMbEPkocLNNADv4Qx1hqglNhwZrqAFN21YXFRzSZZElzk5ZPhw==
-releaseDate: '2026-12-01T23:00:05.707Z'
+sha512: BF5y05HZfKQOjrLI+yFS9gdbsELLag+IyG5+PgtMu+o0oEHJ8M28pahi8q6VvgcqDqgrFYNqoBOwnOsf50Rhnw==
+releaseDate: '2026-12-09T00:21:33.849Z'

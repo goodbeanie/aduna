@@ -1206,5 +1206,24 @@
       { "title": "Leave a group from the list", "text": "A group chat in your direct messages list now has an X. Press it and confirm to leave the group. If only one other person would be left, the group is deleted." },
       { "title": "New link name for affiliates", "text": "On the Affiliate page, an approved affiliate can ask for a different link name. A reviewer approves it or sends it back with a note. Once it is approved the old link stops working." }
     ]
+  },
+  {
+    "id": "2026.12.8",
+    "date": "2026-12-08",
+    "title": "Video posts, song pages and your storage",
+    "desktop": "1.4.121",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Video posts", "text": "A post can now have a video of up to 30 seconds instead of pictures. Videos start muted. Unmute one and the rest of the feed plays with sound too, and tap a video to pause or play it." },
+      { "title": "Every post with that song", "text": "Tap the song cover on a post to open a page of every post that uses the same song." },
+      { "title": "Tap to pause the song", "text": "One tap on a post pauses or plays its song." },
+      { "title": "Double-tap to like", "text": "Double-tap or double-click a post's pictures to like it, and a heart pops up where you tapped." },
+      { "title": "Post links stay in Aduna", "text": "Links to posts, profiles and server invites now open inside Aduna on the website and the desktop app, instead of in your browser. A link to a post in chat shows a card with the post." },
+      { "title": "Storage in Settings", "text": "A new Storage tab shows how much space your messages, files and profile use. Set your own upload limit, turn on auto-remove for old messages and files, clear your messages, or delete files in the file manager." },
+      { "title": "Settings sections", "text": "Long Settings pages now show a list of their sections beside them, so you can jump straight to one. Pages fade in when you switch." },
+      { "title": "External pages", "text": "Settings has a new External pages tab. Developer and Artist moved out of the Settings list to their own pages at /dev and /art." },
+      { "title": "Bug fixes", "text": "The server badge no longer overlaps the boosted ring around a server icon. YouTube links in server channels show their title and thumbnail again. The save bar in Settings no longer cuts off what scrolls under it." },
+      { "title": "More bug fixes", "text": "The camera on your avatar now matches its rounded shape. The pronoun suggestions no longer sit right against the box. The layout preset buttons no longer look like success messages." }
+    ]
   }
 ]
