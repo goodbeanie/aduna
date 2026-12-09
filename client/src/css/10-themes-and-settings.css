@@ -26,9 +26,11 @@
 .settings-tab:hover { background: var(--hover); } .settings-tab.on { color: var(--head); }
 .settings-main { flex: 1; min-width: 0; overflow-y: auto; position: relative; padding-top: env(safe-area-inset-top, 0px); }
 .settings-close { position: fixed; top: calc(18px + env(safe-area-inset-top, 0px)); right: 22px; width: 38px; height: 38px; box-shadow: inset 0 0 0 1px var(--line2); background: var(--bg); z-index: 2; }
-.settings-content { margin: 0 auto; padding: 30px 32px 0; }
+.settings-content { margin: 0 auto; padding: 30px 32px 0; --sc-gut: 32px; }
 .settings-content h1 { color: var(--head); }
-.settings-foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 0 calc(14px + env(safe-area-inset-bottom, 0px)); margin-top: 20px; background: var(--bg); }
+.settings-foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 0 calc(14px + env(safe-area-inset-bottom, 0px)); margin-top: 20px; background: var(--bg); box-shadow: calc(var(--sc-gut, 0px) * -1) 0 0 var(--bg), var(--sc-gut, 0px) 0 0 var(--bg); }
+/* The bar is opaque, so what scrolls under it is cut off. The box-shadow above makes it as wide as the pane (it bleeds over the side padding), so a selected tile's outer ring can't poke out past its edges; the fade below lets content slide under it instead of being sliced. */
+.settings-foot::before { content: ''; position: absolute; left: 0; right: 0; bottom: calc(100% + 1px); height: 20px; background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
 .settings-content > .appearance { padding-bottom: 40px; }
 @media (max-width: 720px) {
   .settings-screen { flex-direction: column; }
@@ -38,7 +40,7 @@
   .settings-tab { white-space: nowrap; padding: 8px 12px; }
   .settings-nav .settings-tab:last-child { margin-left: auto; }
   .settings-close { display: none; }
-  .settings-content { padding: 18px 16px 0; }
+  .settings-content { padding: 18px 16px 0; --sc-gut: 16px; }
   .settings-content h1 { font-size: 22px; }
 }
 

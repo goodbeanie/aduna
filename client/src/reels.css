@@ -39,6 +39,19 @@
 .posts.reels .rl-sound:hover { background: rgba(0, 0, 0, .65); }
 .posts.reels .rl-sound:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .posts.reels .rl-paused { position: absolute; z-index: 2; top: 50%; left: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, .5); pointer-events: none; }
+/* The heart that pops up where a post was double tapped: it springs in, settles, then floats up and fades. */
+.posts.reels .rl-heart { position: absolute; z-index: 4; width: 96px; height: 96px; margin: -48px 0 0 -48px; display: grid; place-items: center; color: #ff3b5c; pointer-events: none; filter: drop-shadow(0 4px 16px rgba(0, 0, 0, .45)); animation: rl-heart-pop .85s cubic-bezier(.2, .8, .3, 1) forwards; }
+@keyframes rl-heart-pop {
+  0% { opacity: 0; transform: scale(.3) rotate(var(--rot, 0deg)); }
+  16% { opacity: 1; transform: scale(1.25) rotate(var(--rot, 0deg)); }
+  30% { opacity: 1; transform: scale(.95) rotate(var(--rot, 0deg)); }
+  48% { opacity: 1; transform: scale(1.05) rotate(var(--rot, 0deg)); }
+  100% { opacity: 0; transform: translateY(-48px) scale(1.2) rotate(var(--rot, 0deg)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .posts.reels .rl-heart { animation: rl-heart-fade .7s ease forwards; }
+  @keyframes rl-heart-fade { 0% { opacity: 0; } 20%, 60% { opacity: 1; } 100% { opacity: 0; } }
+}
 .posts.reels .rl-plain { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(var(--rl-top) + var(--rl-safe-t) + 24px) 28px calc(var(--rl-bot) + var(--rl-safe-b) + 90px); text-align: center; }
 .posts.reels .rl-plain p { margin: 0; max-height: 100%; overflow: hidden; color: #fff; font-size: clamp(20px, 4.4cqw, 28px); font-weight: 600; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
 .posts.reels .rl-plain .pst-tag, .posts.reels .rl-cap .pst-tag { color: #fff; font-weight: 700; }

@@ -223,9 +223,10 @@ export default function LayoutSettings() {
       {!phone && <p className="muted small hint">Arrange the parts of Aduna on this device. Drag a part to where you want it, or into Hidden to turn it off. Drop it on another part to share that part&rsquo;s space, or between two bars or columns to give it one of its own. Where parts share space, drag the divider between them to size them, or double-click it to even them out. On the top or bottom the lists become a slim bar that scrolls sideways. With a part focused, the arrow keys move it. Double-click a part here (or press Enter on it), or double-click an empty spot of it in the app, to choose how its things line up (left, centre or right), whether it is light or dark, and which of them show.</p>}
 
       <div className="lay-presets" role="group" aria-label="Layout presets">
-        {PRESETS.map(([name, l]) => (
-          <button type="button" key={name} className={'btn small-btn' + (same(l, pan) ? ' primary' : '')} onClick={() => setPanels(l)}>{name}</button>
-        ))}
+        {PRESETS.map(([name, l]) => {
+          const on = same(l, pan);
+          return <button type="button" key={name} className={'btn small-btn' + (on ? ' primary' : '')} aria-pressed={on} onClick={() => setPanels(l)}>{name}</button>;
+        })}
       </div>
 
       <div className="lay-map" role="group" aria-label="Layout map">

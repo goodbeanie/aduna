@@ -9,6 +9,8 @@ import { stickerIdOf, stickerToken } from './stickers.js';
 import { EmojiImg, Rich, UEmoji, useEmoji } from './Emoji.jsx';
 import { InviteCard, inviteCodesIn } from './Invite.jsx';
 import { LinkCards } from './LinkCards.jsx'; // the preview card under a message with a link (server channels only)
+import { postIdsIn } from './applinks.js';
+import { hasFeature } from './features.js';
 import { PLUS_CHARS, charLimit } from './msgLimit.js';
 import { MentionMenu, fromChannelTokens, fromMentionTokens, mentionPreview, toChannelTokens, toMentionTokens, useMentionComplete } from './Mentions.jsx';
 import { CommandMenu, useCommandComplete } from './BotCommands.jsx';
@@ -290,6 +292,7 @@ const Message = memo(function Message({ m, users, roleColors, boosters, me, byId
           {m.wheel && <WheelCard m={m} />}
           {m.invite && <InviteCard code={m.invite} />}
           {!editing && inviteCodesIn(m.content).filter((c) => c !== m.invite).map((c) => <InviteCard key={c} code={c} />)}
+          {!editing && !sticker && hasFeature(me, 'social-posts') && postIdsIn(m.content).map((id) => <PostShareCard key={id} share={{ id }} />)}
           {!editing && !dm && !sticker && !wshare && !cshare && !pzshare && !rshare && !postshare && <LinkCards m={m} on />}
           <Attachments atts={m.attachments} dm={dm} onOpen={(v) => onOpen({ ...v, dm })} />
           {Object.keys(m.reactions || {}).length > 0 && (

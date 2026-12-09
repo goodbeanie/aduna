@@ -122,7 +122,7 @@
 .avatar-edit { z-index: 2; }
 .img-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; background: rgba(28, 24, 18, .55); opacity: 0; transition: opacity .15s; cursor: pointer; font-size: 13px; font-weight: 600; }
 .img-overlay:hover, .img-overlay:focus-visible { opacity: 1; }
-.avatar-ov { border-radius: 50%; }
+.avatar-ov { border-radius: 26%; } /* same corners as the .avatar underneath (redesign.css), so the camera layer is not a circle over a rounded square */
 @media (hover: none) { .img-overlay { opacity: 1; background: rgba(28, 24, 18, .32); } .banner-ov span { display: none; } }
 
 

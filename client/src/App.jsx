@@ -4,7 +4,7 @@ import VerifyEmail from './VerifyEmail.jsx';
 import ResetPassword, { resetTokenFromLocation } from './ResetPassword.jsx';
 import Chat from './Chat.jsx';
 import Friends from './Friends.jsx';
-import { Avatar, BadgeIcons, BetaTag, Icon, ServerIcon, STATUS_LABEL } from './ui.jsx';
+import { Avatar, BadgeIcons, BetaTag, Icon, Modal, ServerIcon, STATUS_LABEL } from './ui.jsx';
 import { nameProps } from './namestyle.js';
 import { ContextMenuProvider, useContextMenu } from './ContextMenu.jsx';
 import { imageUrl } from './image.js';
@@ -20,7 +20,8 @@ import { toolPageFor } from './toolpages.js';
 import { BotTag } from './Bots.jsx';
 import { commandsFor } from './BotCommands.jsx';
 import { ServerTagChip } from './ServerTag.jsx';
-import { InviteContext, INVITE_CODE_RE, InvitePage } from './Invite.jsx';
+import { InviteContext, INVITE_CODE_RE, InviteCard, InvitePage } from './Invite.jsx';
+import { adunaLink } from './applinks.js';
 import * as np from './notifprefs.js';
 import { ServerNotifications } from './ServerNotifications.jsx';
 import { can, canManageAny, channelPerms, roleColorOf, rankOf, heldRoles, memberGroups, isOwner as ownerOrCo, isCoOwner } from './perms.js';
@@ -317,6 +318,23 @@ function Main({ me, setMe, privKey, openServerId }) {
   serversRef.current = servers;
   usersRef.current = users;
   plainRef.current = plain;
+  // A link to one of Aduna's own pages opens here, not in a new tab: the desktop and Android apps would otherwise send it out to the browser.
+  useEffect(() => {
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!a || a.hasAttribute('download')) return;
+      const dest = adunaLink(a.href);
+      if (!dest || (dest.kind !== 'invite' && !hasFeature(meRef.current, 'social-posts'))) return;
+      e.preventDefault();
+      if (dest.kind === 'invite') { setModal({ type: 'inviteLink', code: dest.code }); return; }
+      setModal(null);
+      setView({ kind: 'dm', userId: null, posts: true, ...(dest.kind === 'post' ? { postId: dest.id } : { profileId: dest.id }) });
+      setShowList(false);
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
   const blockedIds = useMemo(() => new Set(social.blocked.map((u) => u.id)), [social.blocked]);
   const mutedIds = useMemo(() => new Set(social.muted.map((u) => u.id)), [social.muted]);
   const blockedRef = useRef(blockedIds);
@@ -1016,7 +1034,8 @@ function Main({ me, setMe, privKey, openServerId }) {
     await emitAck(socketRef.current, 'dm:send', { to: friend.id, ...enc, files: [] });
   };
   const onInviteJoined = (sv) => { setServers((p) => (p.some((x) => x.id === sv.id) ? p : [...p, sv])); addUsers(sv.members); openServer(sv); };
-  const inviteCtx = { servers, onJoined: onInviteJoined, onOpen: openServer };
+  const closeInviteLink = () => setModal((m) => (m?.type === 'inviteLink' ? null : m)); // joined or opened from the box a pressed invite link shows
+  const inviteCtx = { servers, onJoined: (sv) => { onInviteJoined(sv); closeInviteLink(); }, onOpen: (sv) => { openServer(sv); closeInviteLink(); } };
 
   const fmtN = (n) => (n >= np.MAX_COUNT ? np.MAX_COUNT + '+' : n); // badges stop at 99+
   const totalUnreadFor = (s) => s.channels.reduce((n, c) => n + (unread['c:' + c.id] || 0), 0);
@@ -1524,6 +1543,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       )}
       {modal?.type === 'notes' && server && <ServerNotifications server={server} prefs={notePrefs[server.id]} focusChannel={modal.channelId} onSave={(next) => saveNotes(server.id, next)} onMarkRead={() => markServerRead(server)} onClose={() => setModal(null)} />}
       {modal?.type === 'invite' && server && <InviteModal server={server} friends={fr.friends} isOwner={can(server, me.id, 'manageServer')} onSend={sendInvite} onClose={() => setModal(null)} />}
+      {modal?.type === 'inviteLink' && <Modal title="Server invite" onClose={() => setModal(null)}><InviteCard code={modal.code} /></Modal>}
       {modal?.type === 'boost' && server && <BoostModal server={server} users={users} onBalance={(b) => { setBalance(b); setCreditsRev((n) => n + 1); }} onClose={() => setModal(null)} />}
       {modal?.type === 'dm' && <NewDmModal friends={fr.friends} onClose={() => setModal(null)} onPick={openDm} />}
       {modal?.type === 'newGroup' && <NewGroupModal friends={fr.friends} onClose={() => setModal(null)} onCreate={createGroup} />}

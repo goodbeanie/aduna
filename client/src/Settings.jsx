@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './ui.jsx';
+import { SettingsSections } from './SettingsSections.jsx';
 import { ProfileEditor } from './Modals.jsx';
 import { AppearancePicker } from './Appearance.jsx';
 import { NotificationSettings } from './Notifications.jsx';
@@ -41,6 +42,8 @@ export function SettingsScreen({ me, storage = null, initialTab = 'profile', onC
   const { t } = useLang();
   const [tab, setTab] = useState(initialTab);
   const [q, setQ] = useState('');
+  const mainRef = useRef(null); // the scrolling pane, and the page inside it: SettingsSections reads the section headings out of the page
+  const contentRef = useRef(null);
   const recap = useRecap();
   const all = [...TABS.slice(0, 2), ...(recap && recap.year ? [RECAP_TAB] : []), ...TABS.slice(2), ...(me.creator ? [['badges', 'tabBadges', 'star']] : [])];
   const needle = q.trim().toLowerCase();
@@ -81,9 +84,10 @@ export function SettingsScreen({ me, storage = null, initialTab = 'profile', onC
         <div className="spacer" />
         <button className="settings-tab danger-text" onClick={confirmLogout}><span>{t('logOut')}</span></button>
       </nav>
-      <main className="settings-main">
+      <SettingsSections tab={tab} contentRef={contentRef} mainRef={mainRef} />
+      <main className="settings-main" ref={mainRef}>
         <button className="icon-btn settings-close" onClick={onClose} aria-label={t('closeSettings')} title={t('closeEsc')}><Icon name="close" size={20} /></button>
-        <div className="settings-content">
+        <div className="settings-content" ref={contentRef}>
           {/* The profile editor stays mounted (just hidden) while another tab is open, so edits you have not saved yet are not lost by looking at Appearance or Security. */}
           <div style={tab === 'profile' ? undefined : { display: 'none' }}><h1>{t('tabProfile')}</h1><ProfileEditor me={me} onClose={onClose} onSaved={onSaved} onLogout={onLogout} /></div>
           {tab === 'notifications' && <><h1>{t('tabNotifications')}</h1><NotificationSettings me={me} onPrefs={onPrefs} /></>}

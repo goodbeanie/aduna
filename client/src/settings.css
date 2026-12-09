@@ -3,7 +3,32 @@
    Everything is scoped to .settings-content so nothing else in the app changes. Loaded after redesign5.css. */
 
 .settings-content { max-width: 720px; }
+/* Switching pages: the new page fades in. Settings.jsx swaps tabs by mounting them (and shows / hides the profile editor with display), and a CSS animation plays
+   each time an element is inserted or goes from display:none to shown, so no script is needed. Opacity only (no transform), so a dialog or sticky bar inside a page is never offset while it plays. */
+@keyframes settings-page-in { from { opacity: 0; } to { opacity: 1; } }
+.settings-content > * { animation: settings-page-in .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .settings-content > * { animation: none; } }
 .settings-content h1 { font-size: 24px; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+
+/* The section list for a long tab (SettingsSections.jsx): a second column to the right of the main tab list, pulled out from behind it.
+   The column's width opens from 0 while the panel inside slides in from the left by the same amount over the same time, so its right edge comes out first,
+   as if it were a drawer in the main list. The page beside it makes room as it opens. Closed, it has no width and is hidden, so nothing in it can be tabbed to. */
+.settings-sub { --ss-w: 220px; flex: none; display: flex; width: 0; overflow: hidden; visibility: hidden; background: var(--bg2); border-right: 1px solid transparent;
+  transition: width .28s var(--ease, cubic-bezier(.2, .7, .2, 1)), border-color .28s ease, visibility 0s linear .28s; }
+.settings-sub.open { width: var(--ss-w); visibility: visible; border-right-color: var(--line); transition-delay: 0s; }
+.settings-sub-in { flex: none; width: var(--ss-w); box-sizing: border-box; overflow-y: auto; padding: calc(36px + env(safe-area-inset-top, 0px)) 12px 20px; transform: translateX(-100%);
+  transition: transform .28s var(--ease, cubic-bezier(.2, .7, .2, 1)); }
+.settings-sub.open .settings-sub-in { transform: none; }
+.settings-sub-title { margin: 0 0 8px; padding: 0 12px; font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+.settings-sub-list { display: flex; flex-direction: column; gap: 2px; animation: settings-page-in .18s ease-out; }
+.ss-item { display: block; width: 100%; margin: 0; padding: 7px 12px; text-align: left; font: inherit; font-size: 14px; line-height: 1.35; color: var(--muted); background: none; border: 0; border-radius: var(--r-sm); cursor: pointer; overflow-wrap: anywhere; }
+.ss-item:hover { background: var(--hover); color: var(--text); }
+.ss-item.on { color: var(--head); background: linear-gradient(var(--ink), var(--ink)) no-repeat left center / 3px 60%, var(--sel, var(--hover)); }
+.ss-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (max-width: 1180px) { .settings-sub { --ss-w: 184px; } }
+/* too narrow to give up a column (and on phones, where the tabs are a bar along the top): no section list */
+@media (max-width: 1040px) { .settings-sub { display: none; } }
+@media (prefers-reduced-motion: reduce) { .settings-sub, .settings-sub-in { transition: none; } .settings-sub-list { animation: none; } }
 
 /* section label: small, muted, with space above */
 .settings-content :is(.appearance, .notify-settings, .whatsnew-settings, .editor-form, .bot-panel) > label:not(.check-row):not(.custom-row) {

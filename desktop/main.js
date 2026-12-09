@@ -92,7 +92,14 @@ function createWindow() {
   wc.on('enter-html-full-screen', () => { if (win && !win.isDestroyed() && !win.isFullScreen()) { htmlFs = true; win.setFullScreen(true); } });
   wc.on('leave-html-full-screen', () => { if (htmlFs && win && !win.isDestroyed()) { htmlFs = false; win.setFullScreen(false); } });
   win.on('leave-full-screen', () => { htmlFs = false; });
-  wc.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  // The page opens Aduna's own post and invite links by itself. One that still arrives here as a new window stays in the app too.
+  wc.setWindowOpenHandler(({ url }) => {
+    let u = null;
+    try { u = new URL(url); } catch { /* not an address */ }
+    if (u && u.origin === ORIGIN && /^\/(?:posts\/u\/[^/]+|posts\/[^/]+|invite\/[^/]+)\/?$/.test(u.pathname) && u.pathname !== '/posts/analytics') wc.loadURL(u.href);
+    else openExternal(url);
+    return { action: 'deny' };
+  });
   wc.on('will-navigate', (e, url) => {
     if (url.startsWith('file://') || new URL(url).origin === ORIGIN) return;
     e.preventDefault(); openExternal(url);
