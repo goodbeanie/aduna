@@ -4,6 +4,7 @@ const { cleanup } = require('./test-env');
 const { httpServer, ready } = require('./index');
 const { io: connect } = require('socket.io-client');
 const store = require('./db');
+require('./features').REGISTRY.find((f) => f.id === 'account-delete').live = true; // the route is gated until a release lists it
 
 let base;
 async function call(p, { method = 'GET', body, token } = {}) {

@@ -5,6 +5,7 @@ import { passkeysSupported, addPasskey, removePasskey, thisDeviceName } from './
 import { RecoveryKeyCard } from './Recovery.jsx';
 import * as notify from './notify.js';
 import { askConfirm } from './Dialogs.jsx';
+import { hasFeature } from './features.js';
 
 // Settings > Security: change the password, recovery key, email recovery, two-factor login, passkeys, approving a sign-in on another
 // device, and sign out of every device at once.
@@ -518,7 +519,7 @@ export function SecuritySettings({ me, onSaved, getSocketId, onLogout }) {
       <Passkeys me={me} onSaved={onSaved} />
       <ApproveSignIn me={me} />
       <LogoutEverywhere getSocketId={getSocketId} />
-      <DeleteAccount me={me} onLogout={onLogout} />
+      {hasFeature(me, 'account-delete') && <DeleteAccount me={me} onLogout={onLogout} />}
     </div>
   );
 }

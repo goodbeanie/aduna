@@ -5245,7 +5245,7 @@ app.post('/api/admin/users/:id/delete', auth, adminOnly, ah(async (req, res) => 
 // their sign-up application. Only the bare "Deleted user" shell stays, so other people's lists do not break, plus the payment records the law makes
 // us keep. Asks for the password (and the 2FA code if it is on) and the username typed exactly; a running storage plan is cancelled first so
 // nobody is charged after deleting. The official server's owner has to hand it over first.
-app.post('/api/me/delete', auth, ah(async (req, res) => {
+app.post('/api/me/delete', auth, needFeature('account-delete'), ah(async (req, res) => {
   const u = req.user, b = req.body || {};
   if (u.bot) return res.status(403).json({ error: 'Bots cannot delete accounts' });
   if (str(b.confirm).trim().toLowerCase() !== String(u.username).toLowerCase()) return res.status(400).json({ error: 'Type your username exactly to confirm' });

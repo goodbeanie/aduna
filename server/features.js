@@ -24,6 +24,7 @@ const REGISTRY = [
   { id: 'vc-screenshare', name: 'Voice channel screen share', desc: 'Share your screen in a voice channel, and watch other people’s shares.' },
   { id: 'screenshare-zoom', name: 'Zoom while sharing your screen', desc: 'Aduna desktop app: a shortcut (changeable in Settings > Voice & Video) zooms the shared screen in on your cursor, and scrolling zooms further.' },
   { id: 'social-posts', name: 'Posts', desc: 'A social feed: posts with up to 10 pictures (saved as AVIF), a song with its 30 second preview, and text, likes, comments, and a server or shop item attached to a post. Moderators, admins, founders and early access users only.', staff: true, early: true },
+  { id: 'account-delete', name: 'Delete account', desc: 'Settings > Security: delete your own account and everything from or about you. Held back until its database test has run.' },
 ];
 
 const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
