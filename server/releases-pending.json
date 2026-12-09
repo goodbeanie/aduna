@@ -1239,5 +1239,14 @@
       { "title": "One sound setting in Posts", "text": "Songs and videos now share one sound setting, which is off until you turn it on. On wide screens the buttons are the same height on every post." },
       { "title": "Interested and Not interested", "text": "The … menu on someone else’s post has Interested and Not interested. For you shows more or less from that author and those hashtags, and leaves out posts marked Not interested. Only you see your choice." }
     ]
+  },
+  {
+    "id": "2026.12.9",
+    "date": "2026-12-09",
+    "title": "Open sign-up and steadier recap numbers",
+    "items": [
+      { "title": "Sign up straight away", "text": "New accounts are made right away. Sign-up no longer files an application or asks why you want to join." },
+      { "title": "Recap numbers keep what you did", "text": "The yearly recap now counts messages, posts, likes, comments, views, calls, friends and servers as they happen. Deleting a message, a post, a chat or an account afterwards no longer lowers the numbers. Each year starts again from zero on 1 January." }
+    ]
   }
 ]
