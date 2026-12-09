@@ -328,9 +328,8 @@ function Main({ me, setMe, privKey, openServerId }) {
       if (!dest || (dest.kind !== 'invite' && !hasFeature(meRef.current, 'social-posts'))) return;
       e.preventDefault();
       if (dest.kind === 'invite') { setModal({ type: 'inviteLink', code: dest.code }); return; }
-      setModal(null);
-      setView({ kind: 'dm', userId: null, posts: true, ...(dest.kind === 'post' ? { postId: dest.id } : { profileId: dest.id }) });
-      setShowList(false);
+      // posts have their own page, so this stays in the same window but leaves the app
+      location.assign(dest.kind === 'post' ? '/posts/' + encodeURIComponent(dest.id) : '/posts/u/' + encodeURIComponent(dest.id));
     };
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);
@@ -491,7 +490,7 @@ function Main({ me, setMe, privKey, openServerId }) {
         sponsorReturn.current = null;
       }
       if (postLink.current) { // opened from a shared post link (/posts/<id>)
-        if (hasFeature(meRef.current, 'social-posts')) { setView({ kind: 'dm', userId: null, posts: true, postId: postLink.current }); setShowList(false); }
+        if (hasFeature(meRef.current, 'social-posts')) location.assign('/posts/' + encodeURIComponent(postLink.current));
         else history.replaceState(null, '', '/app');
         postLink.current = null;
       }
@@ -1456,7 +1455,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           active={{ servers: view.kind === 'server', dms: view.kind === 'dm' && !view.posts, posts: view.kind === 'dm' && !!view.posts }}
           badges={dmUnread + fr.incoming.length > 0 ? { dms: fmtN(dmUnread + fr.incoming.length) } : {}}
           onServers={() => { const s = server || servers[0]; if (s) openServer(s); else setModal({ type: 'server' }); }}
-          onPosts={hasFeature(me, 'social-posts') ? () => { setView({ kind: 'dm', userId: null, posts: true }); setShowList(false); setMembersOpen(false); } : undefined}
+          onPosts={hasFeature(me, 'social-posts') ? () => location.assign('/posts') : undefined}
           onYou={() => setModal({ type: 'edit', tab: 'profile' })}
           onFriends={() => { setView({ kind: 'dm', userId: null }); setShowList(false); setMembersOpen(false); }}
           onExplore={() => { setView({ kind: 'dm', userId: null, explore: true }); setShowList(false); }}
