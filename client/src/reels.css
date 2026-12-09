@@ -35,9 +35,6 @@
 .posts.reels .rl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.55); transform: scale(1.15); }
 .posts.reels .rl-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
 .posts.reels .rl-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-.posts.reels .rl-sound { position: absolute; z-index: 3; top: 64px; right: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, .45); cursor: pointer; }
-.posts.reels .rl-sound:hover { background: rgba(0, 0, 0, .65); }
-.posts.reels .rl-sound:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .posts.reels .rl-paused { position: absolute; z-index: 2; top: 50%; left: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, .5); pointer-events: none; }
 /* The heart that pops up where a post was double tapped: it springs in, settles, then floats up and fades. */
 .posts.reels .rl-heart { position: absolute; z-index: 4; width: 96px; height: 96px; margin: -48px 0 0 -48px; display: grid; place-items: center; color: #ff3b5c; pointer-events: none; filter: drop-shadow(0 4px 16px rgba(0, 0, 0, .45)); animation: rl-heart-pop .85s cubic-bezier(.2, .8, .3, 1) forwards; }
@@ -88,6 +85,7 @@
 .posts.reels .rl-cover.on { box-shadow: 0 0 0 3px rgba(255, 255, 255, .28), 0 2px 10px rgba(0, 0, 0, .5); }
 .posts.reels .rl-mute { position: absolute; z-index: 3; top: calc(var(--rl-top) + var(--rl-safe-t) + 10px); right: 12px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid rgba(255, 255, 255, .3); border-radius: 50%; background: rgba(0, 0, 0, .46); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; }
 .posts.reels .rl-mute:hover:not(:disabled) { background: rgba(0, 0, 0, .66); }
+.posts.reels .rl-mute:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .posts.reels .rl.has-song .rl-rail { bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 82px); }
 .posts.reels .rl-cover:disabled, .posts.reels .rl-mute:disabled { opacity: .6; }
 
@@ -153,6 +151,7 @@
 /* wider than a phone: the frame is a centred 9:16 column and the buttons sit just outside it, on the right */
 @media (min-width: 760px) {
   .posts.reels .rl-frame { width: calc(100% - 160px); width: min(100cqw - 160px, 100cqh * 9 / 16); }
-  .posts.reels .rl-rail { right: auto; left: calc(100% + 12px); }
+  /* outside the frame the song cover is not in the way, so every post keeps its buttons at the same height */
+  .posts.reels .rl .rl-rail, .posts.reels .rl.has-song .rl-rail { right: auto; left: calc(100% + 12px); bottom: calc(var(--rl-bot) + var(--rl-safe-b) + 16px); }
   .posts.reels .rl-info { padding-right: 14px; }
 }

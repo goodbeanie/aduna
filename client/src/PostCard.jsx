@@ -14,6 +14,7 @@ import { RecapReel, RecapShareCard } from './RecapShare.jsx';
 import './posttags.css';
 import ProfileSong, { songUrl } from './ProfileSong.jsx';
 import ReelSong, { SongLine } from './ReelSong.jsx';
+import { setPostSound, usePostSound } from './postsound.js';
 import { usePostColor } from './postcolor.js';
 
 // One post, as drawn on the Posts page (Posts.jsx): the author, the text, the picture, an attached server or shop item, and the action bar
@@ -23,26 +24,6 @@ const MAX_COMMENT = 500; // LIMITS.comment in server/posts.js
 const videoUrl = (id) => `/api/posts/video/${id}`;
 let heartId = 0; // keys for the hearts of a double tap (see PostCard)
 
-// Sound is shared by every post video: they all open muted, and once one is unmuted they all are (the sound button on a reel, or the browser's own
-// control on a card). When the last video leaves the screen (the Posts page is closed) it goes back to muted for next time.
-let soundOn = false;
-let videosShown = 0;
-const soundListeners = new Set();
-const setSound = (on) => { if (soundOn === on) return; soundOn = on; soundListeners.forEach((f) => f(on)); };
-function usePostSound() {
-  const [on, setOn] = useState(soundOn);
-  useEffect(() => {
-    videosShown += 1;
-    soundListeners.add(setOn);
-    setOn(soundOn);
-    return () => {
-      soundListeners.delete(setOn);
-      videosShown -= 1;
-      if (videosShown <= 0) { videosShown = 0; soundOn = false; }
-    };
-  }, []);
-  return [on, setSound];
-}
 
 // The video of a post. In the feed (reel) it plays by itself, without sound, while it is mostly on screen, loops, and a tap on it pauses or plays it
 // (the sound button turns the sound on or off for all of them); in a card it has the browser's own controls and waits to be played.
@@ -59,7 +40,7 @@ function PostVideo({ video, reel }) {
         el.play().catch((err) => {
           // Some browsers (iPhone Safari above all) will not start a video with sound on its own, even after the person turned the sound on. Rather than
           // leave it stuck on its first frame, it plays without sound and the shared sound goes back to off: one tap on the speaker turns it on again.
-          if (err && err.name === 'NotAllowedError' && !el.muted) { el.muted = true; setSound(false); el.play().catch(() => {}); }
+          if (err && err.name === 'NotAllowedError' && !el.muted) { el.muted = true; setPostSound(false); el.play().catch(() => {}); }
         });
       } else el.pause();
     }, { threshold: [0, 0.6] });
@@ -83,7 +64,7 @@ function PostVideo({ video, reel }) {
       <>
         <video ref={ref} className="rl-video" src={videoUrl(video.id)} loop muted={!sound} playsInline preload="metadata" aria-label="Video" onClick={tap} />
         {stopped && <span className="rl-paused" aria-hidden="true"><Icon name="play" size={34} /></span>}
-        <button type="button" className="rl-sound" title={sound ? 'Sound off' : 'Sound on'} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} aria-pressed={sound} onClick={() => changeSound(!sound)}>
+        <button type="button" className="rl-mute" title={sound ? 'Sound off' : 'Sound on'} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} aria-pressed={sound} onClick={() => changeSound(!sound)}>
           <Icon name={sound ? 'speaker' : 'speakeroff'} size={20} />
         </button>
       </>
@@ -439,7 +420,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
             )}
             {post.hidden && <div className="rl-hidden">Other people reported this post, so only you can see it until a moderator looks at it.</div>}
             {heartEls}
-            {songSrc && <ReelSong song={post.song} onOpen={onSong} tap={songTap} showPaused={!post.video} />}
+            {songSrc && <ReelSong song={post.song} onOpen={onSong} tap={songTap} showPaused={!post.video} muteButton={!post.video} />}
             <div className="rl-info">
               <div className="rl-who">
                 <button type="button" className="rl-author" onClick={() => post.author && onUser(post.author.id)} disabled={!post.author}>
