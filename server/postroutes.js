@@ -302,6 +302,16 @@ function create(deps) {
       res.json({ liked, likes: p.likes.length });
     });
 
+    app.put('/api/posts/:id/interest', ...gate, (req, res) => {
+      if (!likeHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
+      const p = find(req, res);
+      if (!p) return;
+      const r = posts.setInterest(p, req.user.id, req.body?.value, now());
+      if (r.error) return res.status(400).json({ error: r.error });
+      store.save();
+      res.json(r);
+    });
+
     // Sharing is copying the link (or sending it on): the app does that itself, and this only counts it, once per person.
     app.post('/api/posts/:id/share', ...gate, (req, res) => {
       if (!shareHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });

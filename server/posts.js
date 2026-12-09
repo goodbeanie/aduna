@@ -306,6 +306,17 @@ function toggleCommentLike(post, commentId, uid) {
   return { liked: c.likes.includes(uid), likes: c.likes.length };
 }
 
+// "Interested" (1) or "Not interested" (-1) from the "…" menu; 0 takes it back. Only "For you" reads it (feedrank.js), and only the person who
+// said it is ever told. { interest } or { error }.
+function setInterest(post, uid, value, now = Date.now()) {
+  if (post.authorId === uid) return { error: 'That is your own post' };
+  if (value !== 1 && value !== -1 && value !== 0) return { error: 'Pick interested or not interested' };
+  if (!post.interest) post.interest = {};
+  if (!value) delete post.interest[uid];
+  else if (post.interest[uid] || Object.keys(post.interest).length < LIMITS.likes) post.interest[uid] = { v: value, at: now };
+  return { interest: post.interest[uid] ? post.interest[uid].v : 0 };
+}
+
 // The author of the comment, the author of the post, or a moderator may remove it. `moderator` is a boolean. The replies under a comment go with it.
 function removeComment(post, commentId, uid, moderator = false) {
   const i = post.comments.findIndex((c) => c.id === commentId);
@@ -421,6 +432,7 @@ function view(post, ctx) {
     ...(post.recap ? { recap: post.recap } : {}),
     likes: post.likes.length,
     liked: post.likes.includes(ctx.viewerId),
+    interest: post.interest?.[ctx.viewerId]?.v || 0,
     comments: post.comments.length,
     shares: Array.isArray(post.shares) ? post.shares.length : 0,
     following: ctx.following ? ctx.following(post.authorId) : false,
@@ -449,6 +461,7 @@ function removeUser(posts, uid) {
     const p = posts[id];
     if (p.authorId === uid) { images.push(...mediaIdsOf(p)); delete posts[id]; continue; }
     p.likes = p.likes.filter((x) => x !== uid);
+    if (p.interest) delete p.interest[uid];
     if (Array.isArray(p.shares)) p.shares = p.shares.filter((x) => x !== uid);
     if (Array.isArray(p.viewers)) p.viewers = p.viewers.filter((x) => x !== uid);
     const gone = new Set(p.comments.filter((c) => c.by === uid).map((c) => c.id));
@@ -499,6 +512,6 @@ function overview(posts, follows, { now = Date.now(), days = 30, top = 10, autho
 }
 
 module.exports = {
-  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, cleanRecap, picturesOf, videoOf, mediaIdsOf, cleanImageIds, cleanVideoId, cleanSongPick, attachProblem, makePost, toggleLike, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
+  LIMITS, REASONS, cleanText, urlsIn, hashtagsIn, mentionsIn, cleanTags, tagsOf, textProblem, cleanInput, cleanRecap, picturesOf, videoOf, mediaIdsOf, cleanImageIds, cleanVideoId, cleanSongPick, attachProblem, makePost, toggleLike, setInterest, markShared, markViewed, statsOf, addComment, editComment, toggleCommentLike, removeComment, report, visibleTo,
   feed, countSince, attachView, view, commentView, removeUser, imageIds, parseCursor, overview,
 };

@@ -6,6 +6,7 @@
 //   * freshness (halves every two days), so new things come first
 //   * how much people reacted to it (likes, comments, shares), counted on a log scale so one huge post cannot bury everything
 //   * who wrote it: people they follow, their friends, and people whose posts they liked, commented on or shared before
+//   * what they marked "Interested" or "Not interested": more or less from that author and those hashtags, and a post marked "Not interested" is left out
 //   * a small push for a brand new post that has hardly been looked at, so new people get seen
 //   * a small steady shake that depends on the person and the day, so two people (and two days) see a different mix
 // and the score drops a lot for posts they already looked at, a little for their own posts and for posts that were reported.
@@ -16,7 +17,8 @@
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const MAX = 400;               // how far down the ranked list goes
 const HALF_LIFE = 2 * DAY;
-const W = { fresh: 1, engage: 0.55, follow: 0.6, friend: 0.4, liked: 0.15, likedMax: 0.6, media: 0.05, newcomer: 0.25, shake: 0.3 };
+const W = { fresh: 1, engage: 0.55, follow: 0.6, friend: 0.4, liked: 0.15, likedMax: 0.6, wanted: 0.35, wantedTag: 0.15, media: 0.05, newcomer: 0.25, shake: 0.3 };
+const UNWANTED_AUTHOR = 0.5, UNWANTED_TAG = 0.75; // for each "Not interested" on the author or a shared hashtag
 const SEEN = 0.3, OWN = 0.5;   // multipliers
 const AUTHOR_REPEAT = 0.55;    // for each post by the same author among the last LOOKBACK picked
 const FORMAT_RUN = 0.8;        // when the last two picked were the same kind as this one
@@ -35,15 +37,23 @@ function unit(s) {
 // The posts for `viewerId`, best first (at most MAX). opts: { viewerId, now, following: Set, friends: Set, visible: (post) => bool, match: (post) => bool }.
 function rank(posts, { viewerId, now = Date.now(), following = new Set(), friends = new Set(), visible = () => true, match = null } = {}) {
   const liked = new Map(); // author -> how often this person reacted to their posts
+  const said = new Map(), saidTags = new Map(); // author and hashtag -> "Interested" minus "Not interested"
   const cands = [];
   for (const id in posts) {
     const p = posts[id];
     if (!p) continue;
+    // anything said after `now` waits for the next fresh feed, so the pages of this one do not shift
+    const fb = p.interest?.[viewerId];
+    const v = fb && fb.at <= now ? fb.v : 0;
+    if (v) {
+      said.set(p.authorId, (said.get(p.authorId) || 0) + v);
+      for (const t of p.tags || []) saidTags.set(t, (saidTags.get(t) || 0) + v);
+    }
     if (p.authorId !== viewerId) {
       const n = (p.likes.includes(viewerId) ? 1 : 0) + (p.comments.some((c) => c.by === viewerId) ? 1 : 0) + (Array.isArray(p.shares) && p.shares.includes(viewerId) ? 1 : 0);
       if (n) liked.set(p.authorId, (liked.get(p.authorId) || 0) + n);
     }
-    if (p.createdAt > now || !visible(p) || (match && !match(p))) continue;
+    if (v < 0 || p.createdAt > now || !visible(p) || (match && !match(p))) continue;
     cands.push(p);
   }
 
@@ -59,6 +69,10 @@ function rank(posts, { viewerId, now = Date.now(), following = new Set(), friend
     if (formatOf(p) !== 'text') s += W.media;
     if (age < 6 * HOUR && !(p.views > 20)) s += W.newcomer;
     s = Math.max(0, s + (unit(viewerId + ':' + p.id + ':' + day) - 0.5) * W.shake);
+    const author = said.get(p.authorId) || 0;
+    const topic = (p.tags || []).reduce((n, t) => n + (saidTags.get(t) || 0), 0);
+    s += Math.min(W.likedMax, W.wanted * Math.max(0, author)) + Math.min(W.likedMax, W.wantedTag * Math.max(0, topic));
+    s *= UNWANTED_AUTHOR ** Math.min(3, Math.max(0, -author)) * UNWANTED_TAG ** Math.min(3, Math.max(0, -topic));
     if (Array.isArray(p.viewers) && p.viewers.includes(viewerId)) s *= SEEN;
     if (p.authorId === viewerId) s *= OWN;
     s *= 1 - 0.15 * Math.min(3, Array.isArray(p.reports) ? p.reports.length : 0);

@@ -283,7 +283,7 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   P.addComment(p, { id: 'c1', by: 'bob', text: 'hi' });
   const ctx = { user: (id) => ({ id }), viewerId: 'bob', attach: (a) => (a ? { card: a.id } : null) };
   const v = P.view(p, ctx);
-  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', tags: [], image: 'img1', width: 800, height: 600, images: [{ id: 'img1', width: 800, height: 600 }], song: null, attach: { card: 'gem' }, likes: 1, liked: true, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
+  assert.deepStrictEqual(v, { id: 'p1', author: { id: 'ann' }, text: 'hello', tags: [], image: 'img1', width: 800, height: 600, images: [{ id: 'img1', width: 800, height: 600 }], song: null, attach: { card: 'gem' }, likes: 1, liked: true, interest: 0, comments: 1, shares: 0, following: false, mine: false, hidden: false, createdAt: NOW });
   assert.deepStrictEqual([P.view(p, { ...ctx, viewerId: 'ann' }).mine, P.view(p, { ...ctx, viewerId: 'ann' }).liked], [true, false]);
   assert.ok(!('reports' in v) && !JSON.stringify(v).includes('"by"'), 'who liked, who reported and the comments themselves are not in a post view');
   assert.deepStrictEqual(P.commentView(p.comments[0], ctx), { id: 'c1', user: { id: 'bob' }, text: 'hi', at: p.comments[0].at, mine: true, likes: 0, liked: false });
@@ -486,4 +486,18 @@ const post = (o = {}) => P.makePost({ id: 'p1', authorId: 'ann', text: 'hello', 
   assert.deepStrictEqual(P.view(post(), { user: (id) => ({ id }), viewerId: 'bob', attach: () => null }).tags, [], 'posts from before the tags box have none');
   step('tags typed in their own box are cleaned, kept and found by search');
 }
+{
+  const post = (id, authorId) => ({ id, authorId, createdAt: 1000, tags: [], likes: [], comments: [], reports: [] });
+  const all = { a: post('a', 'ann'), b: post('b', 'bob') };
+  const ids = (now) => P.feed(all, { viewerId: 'cat', scope: 'foryou', now }).posts.map((p) => p.id);
+  assert.ok(P.setInterest(all.a, 'ann', 1).error, 'not on your own post');
+  assert.ok(P.setInterest(all.a, 'cat', 5).error);
+  assert.deepStrictEqual(P.setInterest(all.a, 'cat', -1, 5000), { interest: -1 });
+  assert.deepStrictEqual(ids(6000), ['b'], 'left out of For you');
+  assert.strictEqual(ids(4000).length, 2, 'a feed ranked before that keeps its pages');
+  assert.deepStrictEqual(P.setInterest(all.a, 'cat', 0), { interest: 0 });
+  assert.strictEqual(ids(6000).length, 2);
+  console.log('ok - interested and not interested');
+}
+
 console.log('posts: all good');

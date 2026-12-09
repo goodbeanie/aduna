@@ -167,7 +167,7 @@ function Feed({ query, empty, added, post, reels = false, focusId = null, onActi
   const replace = (p) => setPosts((l) => l.map((x) => (x.id === p.id ? p : x)));
   const setFollowing = (id, following) => setPosts((l) => l.map((x) => (x.author && x.author.id === id ? { ...x, following } : x)));
   const emptyProps = typeof empty === 'string' ? { title: empty } : empty;
-  const card = (p) => <PostCard key={p.id} post={p} reel={reels} onChange={replace} onRemoved={(id) => setPosts((l) => l.filter((x) => x.id !== id))} onFollow={setFollowing} {...post} />;
+  const card = (p) => <PostCard key={p.id} post={p} reel={reels} forYou={query.includes('scope=foryou')} onChange={replace} onRemoved={(id) => setPosts((l) => l.filter((x) => x.id !== id))} onFollow={setFollowing} {...post} />;
 
   return (
     <>

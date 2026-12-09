@@ -254,7 +254,7 @@ function Comments({ post, onCount, onUser }) {
 }
 
 // The "…" menu: closes on a click outside it and on Escape.
-function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
+function MoreMenu({ post, onInterest, onFollow, onDelete, onReport, onCopy, go }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -274,6 +274,8 @@ function MoreMenu({ post, onFollow, onDelete, onReport, onCopy, go }) {
         <div className="pst-menu" role="menu">
           <a role="menuitem" href={href} onClick={(e) => { if (go && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setOpen(false); go(href); } }}><Icon name="expand" size={15} /> Open post</a>
           <button role="menuitem" onClick={run(onCopy)}><Icon name="link" size={15} /> Copy link</button>
+          {!post.mine && <button role="menuitemcheckbox" aria-checked={post.interest === 1} onClick={run(() => onInterest(1))}><Icon name={post.interest === 1 ? 'check' : 'plus'} size={15} /> Interested</button>}
+          {!post.mine && <button role="menuitemcheckbox" aria-checked={post.interest === -1} onClick={run(() => onInterest(-1))}><Icon name={post.interest === -1 ? 'check' : 'close'} size={15} /> Not interested</button>}
           {!post.mine && post.author && <button role="menuitem" onClick={run(onFollow)}><Icon name="user" size={15} /> {post.following ? 'Unfollow' : 'Follow'} {nameOf(post.author)}</button>}
           {post.mine
             ? <button role="menuitem" className="danger" onClick={run(onDelete)}><Icon name="trash" size={15} /> Delete post</button>
@@ -316,7 +318,7 @@ function useCountView(post) {
 // post: what GET /api/posts gives. onChange(post) swaps in a new copy; onRemoved(id) after a delete; onFollow(authorId, following) after the menu followed or
 // unfollowed (the page updates every post by that author). onUser(id) opens a profile, onShop() the shop, onTag('#tag') searches a hashtag, onSong(song) opens the posts with that song, go(href) moves around inside the page.
 // reel draws the post full height, one to a screen, with the buttons down the side (the feed); without it the post is a card in a list (profiles, one post).
-export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, onSong, go, reel = false }) {
+export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, onShop, onTag, onSong, go, reel = false, forYou = false }) {
   const [open, setOpen] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -344,6 +346,15 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
   async function copy(counts) {
     if (await copyText(postLink(post.id))) { toast('Link copied'); if (counts) countShare(); }
     else toast('Could not copy the link', 'error');
+  }
+  // tapping the one already picked takes it back
+  async function interest(value) {
+    try {
+      const r = await api(`/posts/${post.id}/interest`, { method: 'PUT', body: { value: post.interest === value ? 0 : value } });
+      toast(r.interest === 1 ? 'You’ll see more like this' : r.interest === -1 ? 'You’ll see less like this' : 'Choice removed');
+      if (r.interest === -1 && forYou) onRemoved(post.id);
+      else onChange({ ...post, interest: r.interest });
+    } catch (e) { toast(e.message, 'error'); }
   }
   async function follow() {
     if (!post.author) return;
@@ -446,7 +457,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
             <button type="button" className="rl-btn" onClick={share} title="Share" aria-label={`Share, ${post.shares || 0} shares`}>
               <Icon name="send" size={28} /><span className="pst-n">{compact(post.shares || 0)}</span>
             </button>
-            <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
+            <MoreMenu post={post} onInterest={interest} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
           </div>
           {open && (
             <div className="rl-sheet" role="dialog" aria-label="Comments">
@@ -494,7 +505,7 @@ export default function PostCard({ post, onChange, onRemoved, onFollow, onUser, 
           <Icon name="send" size={20} /> <span className="pst-n">{compact(post.shares || 0)}</span>
         </button>
         <span className="pst-grow" />
-        <MoreMenu post={post} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
+        <MoreMenu post={post} onInterest={interest} go={go} onCopy={() => copy(false)} onFollow={follow} onDelete={remove} onReport={() => setReporting(true)} />
       </footer>
       {open && <Comments post={post} onCount={(n) => onChange({ ...post, comments: n })} onUser={onUser} />}
       {dialogs}
