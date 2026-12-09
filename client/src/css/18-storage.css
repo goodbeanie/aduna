@@ -80,7 +80,23 @@ html[data-grad] .storage-bar { background: color-mix(in srgb, var(--bg3) 70%, tr
 .st-section > .st-head { margin-bottom: 8px; }
 .st-unit { height: 34px; padding: 0 6px; font-size: 14px; }
 .st-actions .danger-btn { margin-left: 0; }
-/* The Clear messages button stays on one line, icon beside the text, and is never squeezed by the description next to it. */
+/* Your messages (Storage.jsx MessageList): type filter chips, then a three-column table (date, where, type) whose headings sort it. */
+.st-mfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.st-mchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.st-mchip span { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; }
+.st-mchip:hover { color: var(--text); border-color: var(--line2); }
+.st-mchip.on { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.st-mtable { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.st-mtable .st-mlist { margin: 0; border: 0; border-radius: 0; }
+.st-mrow { display: grid; grid-template-columns: minmax(118px, 168px) minmax(0, 1fr) 118px; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.st-mlist li:last-child { border-bottom: 0; }
+.st-mhead { padding-top: 6px; padding-bottom: 6px; background: var(--bg2); }
+.st-msort { justify-self: start; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .04em; cursor: pointer; }
+.st-msort:hover, .st-msort.on { color: var(--text); }
+.st-mdate { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-mwhere { min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-more { margin-top: 8px; }
+@media (max-width: 600px) { .st-mrow { grid-template-columns: minmax(96px, 120px) minmax(0, 1fr) 92px; gap: 8px; padding: 8px 10px; } .st-mlist .st-type { display: inline-block; } }
 .st-cat .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; width: auto; }
 .st-cat .btn svg { flex: none; }
 @media (max-width: 520px) { .st-cat { flex-wrap: wrap; } .st-cat .st-main { flex: 1 1 140px; } .st-cat .btn { margin-left: 46px; } }

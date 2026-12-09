@@ -75,6 +75,7 @@ import { RailUpdateChip } from './RailUpdate.jsx';
 import { WhatsNewPopup } from './WhatsNew.jsx';
 import RecapPopup from './RecapPopup.jsx';
 import { withCalls, mergeRecords } from './callhistory.js';
+import { PAGE, SEARCH_PAGE, olderQuery, keepNewest } from './history.js';
 import { clearDrafts, hasDraft, useDrafts } from './drafts.js';
 import { clearSeen } from './seen.js';
 import { DialogHost, toast as showToast, askConfirm } from './Dialogs.jsx';
@@ -705,20 +706,63 @@ function Main({ me, setMe, privKey, openServerId }) {
   useEffect(() => { if (!evToast) return undefined; const t = setTimeout(() => setEvToast(null), 60000); return () => clearTimeout(t); }, [evToast]);
 
   // ---------- load history when the view changes ----------
+  // A chat opens with its newest page (history.js). Scrolling to the top loads the page before it (loadOlder), search loads the whole chat
+  // (loadAllHistory), and leaving the chat trims it back to its newest page, so scroll-back does not pile up in memory.
   const [loadedKeys, setLoadedKeys] = useState({}); // 'c:<channel>' / 'd:<user>' whose history has come back at least once (so the chat shows a skeleton, not "No messages yet", until then)
   const markLoaded = (key) => setLoadedKeys((p) => (p[key] ? p : { ...p, [key]: true }));
+  const [olderLeft, setOlderLeft] = useState({}); // chat key -> true while the server has older messages than the ones held
+  const setOlder = (key, more) => setOlderLeft((p) => (p[key] === more ? p : { ...p, [key]: more }));
+  const historyOf = useRef({}); // chat key -> the list held right now, read by loadOlder (set below, every render)
+  const olderBusy = useRef({}); // chat key -> the page request in flight, so a fast scroll does not ask twice
+  // one page older than what is held for this chat, merged in; resolves to whether more is left
+  const loadOlder = useCallback((key, limit = PAGE) => {
+    if (olderBusy.current[key]) return olderBusy.current[key];
+    const id = key.slice(2), q = olderQuery(historyOf.current[key], limit);
+    const here = () => openChatKey.current === key; // a page that lands after you left is thrown away
+    const run = (key[0] === 'c' ? api(`/channels/${id}/messages${q}`).then((r) => { if (here()) setChan((p) => ({ ...p, [id]: mergeById(p[id] || [], r.messages) })); return !!r.more; })
+      : key[0] === 'd' ? api(`/dms/${id}/messages${q}`).then((r) => { if (here()) setDmRaw((p) => ({ ...p, [id]: mergeById(p[id] || [], r.messages) })); return !!r.more; })
+      : groupsRef.current.loadMessages(id, q).then((r) => r.more))
+      .then((more) => { setOlder(key, more); return more; })
+      .finally(() => { delete olderBusy.current[key]; });
+    olderBusy.current[key] = run;
+    return run;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Search: every message of the chat, a big page at a time. Stops if you close the search or leave the chat.
+  const loadAllHistory = useCallback(async (key, wanted) => {
+    while (wanted() && openChatKey.current === key) {
+      if (!(await loadOlder(key, SEARCH_PAGE))) return;
+      await new Promise((r) => setTimeout(r, 0)); // let React render the merged page so the next cursor starts from it
+    }
+  }, [loadOlder]);
+  // Leaving a chat: back to its newest page. Decrypted text of the dropped DM messages is forgotten too.
+  const trimHistory = useCallback((key) => {
+    const id = key.slice(2), held = historyOf.current[key];
+    if (!held || held.length <= PAGE) return;
+    if (key[0] === 'c') setChan((p) => ({ ...p, [id]: keepNewest(p[id]).list }));
+    else if (key[0] === 'd') {
+      const { dropped } = keepNewest(held);
+      for (const mid of dropped) pending.current.delete(mid);
+      setPlain((p) => { const n = { ...p }; for (const mid of dropped) delete n[mid]; return n; });
+      setDmRaw((p) => ({ ...p, [id]: keepNewest(p[id]).list }));
+    } else groupsRef.current.trimMessages(id, PAGE);
+    setOlder(key, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const openChatKey = useRef(null);
   useEffect(() => {
+    const key = !view ? null : view.kind === 'server' ? 'c:' + view.channelId : view.userId ? 'd:' + view.userId : view.groupId ? 'g:' + view.groupId : null;
+    if (openChatKey.current && openChatKey.current !== key) trimHistory(openChatKey.current);
+    openChatKey.current = key;
     if (!view) return;
     if (view.kind === 'server') {
       if (!view.lounge && !view.events) { clearUnread('c:' + view.channelId); markRead(view.channelId); } // with the Lounge or Events tab open that channel is not being read (it still loads, so it is ready)
-      api(`/channels/${view.channelId}/messages`).then((r) => setChan((p) => ({ ...p, [view.channelId]: mergeById(p[view.channelId] || [], r.messages) }))).catch(() => {}).finally(() => markLoaded('c:' + view.channelId));
+      api(`/channels/${view.channelId}/messages`).then((r) => { setChan((p) => ({ ...p, [view.channelId]: mergeById(p[view.channelId] || [], r.messages) })); setOlder(key, !!r.more); }).catch(() => {}).finally(() => markLoaded('c:' + view.channelId));
     } else if (view.userId) {
       clearUnread('d:' + view.userId);
-      api(`/dms/${view.userId}/messages`).then((r) => setDmRaw((p) => ({ ...p, [view.userId]: mergeById(p[view.userId] || [], r.messages) }))).catch(() => {}).finally(() => markLoaded('d:' + view.userId));
+      api(`/dms/${view.userId}/messages`).then((r) => { setDmRaw((p) => ({ ...p, [view.userId]: mergeById(p[view.userId] || [], r.messages) })); setOlder(key, !!r.more); }).catch(() => {}).finally(() => markLoaded('d:' + view.userId));
       api(`/dms/${view.userId}/calls`).then((r) => setCallsRaw((p) => ({ ...p, [view.userId]: mergeRecords(p[view.userId], r.calls) }))).catch(() => {});
     } else if (view.groupId) {
       clearUnread('g:' + view.groupId);
-      groupsRef.current.loadMessages(view.groupId).catch(() => {}).finally(() => markLoaded('g:' + view.groupId));
+      groupsRef.current.loadMessages(view.groupId).then((r) => setOlder(key, r.more)).catch(() => {}).finally(() => markLoaded('g:' + view.groupId));
     }
   }, [view?.kind, view?.channelId, view?.lounge, view?.events, view?.userId, view?.groupId, syncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -848,6 +892,10 @@ function Main({ me, setMe, privKey, openServerId }) {
   useEffect(() => {
     if (!editingServer) setServerTheme(serverThemeKey ? JSON.parse(serverThemeKey) : null);
   }, [serverThemeKey, editingServer]);
+
+  const openKey = !view ? null : view.kind === 'server' ? 'c:' + view.channelId : view.userId ? 'd:' + view.userId : view.groupId ? 'g:' + view.groupId : null;
+  if (openKey) historyOf.current[openKey] = (openKey[0] === 'c' ? chan : openKey[0] === 'd' ? dmRaw : groups.raw)[openKey.slice(2)];
+  const historyProps = (key) => ({ hasOlder: !!olderLeft[key], onOlder: () => loadOlder(key), onSearchAll: (wanted) => loadAllHistory(key, wanted) });
 
   const messages = useMemo(() => {
     if (view?.kind === 'server') return (chan[view.channelId] || []).filter((m) => !blockedIds.has(m.authorId)); // messages from people you blocked are not shown
@@ -1370,7 +1418,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           onChange={(sv) => setServers((p) => p.map((x) => (x.id === sv.id ? sv : x)))} />
       )}
       {server && !loungeOpen && !eventsOpen && channel && !['voice', 'rules', 'todo', 'goals'].includes(channel.type) && (
-        <Chat title={channel.name} draftKey={'c:' + channel.id} loading={!loadedKeys['c:' + channel.id]} unreadCount={unread['c:' + channel.id] || 0} unreadExact={unreadCountsAll(server, channel)} onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
+        <Chat {...historyProps('c:' + channel.id)} title={channel.name} draftKey={'c:' + channel.id} loading={!loadedKeys['c:' + channel.id]} unreadCount={unread['c:' + channel.id] || 0} unreadExact={unreadCountsAll(server, channel)} onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
           onSend={send} onPoll={(!channel.type || channel.type === 'text' || channel.type === 'announcements') && channelPerms(server, channel, me.id).has('createPolls') ? sendPoll : undefined} onVote={votePoll} onClosePoll={closePoll}
           onWheel={(!channel.type || channel.type === 'text' || channel.type === 'announcements') && channelPerms(server, channel, me.id).has('createPolls') ? sendWheel : undefined}
           wordle={{ scopes: [{ id: 'global', label: 'Aduna daily' }, { id: server.id, label: server.name }] }}
@@ -1387,7 +1435,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           headerExtra={membersToggle} />
       )}
       {dmUser && (
-        <Chat title={dmUser.displayName} draftKey={'d:' + dmUser.id} loading={!loadedKeys['d:' + dmUser.id]} unreadCount={unread['d:' + dmUser.id] || 0} unreadExact subtitle="@" onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
+        <Chat {...historyProps('d:' + dmUser.id)} title={dmUser.displayName} draftKey={'d:' + dmUser.id} loading={!loadedKeys['d:' + dmUser.id]} unreadCount={unread['d:' + dmUser.id] || 0} unreadExact subtitle="@" onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
           onSend={send} onReact={react} onEdit={editMsg} onDelete={deleteMsg} canModerate={false} onTyping={onTyping} typingNames={typingNames} onUser={showUser} onUserMenu={userMenu}
           wordle={{ scopes: [{ id: 'global', label: 'Aduna daily' }] }}
           files={{ scope: relationOf(dmUser.id) === 'friend' || me.creator || dmUser.creator ? { kind: 'dm', target: dmUser.id, privKey, theirPublic: dmUser.publicKey } : null, dm: { privKey, theirPublic: dmUser.publicKey } }} gifEnabled={gifEnabled}
@@ -1403,7 +1451,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           notice={<><Icon name="lock" size={14} className="inline-icon" /> Messages here are end-to-end encrypted. Only you and <b>{dmUser.displayName}</b> can read them.{relationOf(dmUser.id) !== 'friend' && !me.creator && !dmUser.creator && <><br />You aren’t friends with {dmUser.displayName}, so you can’t send new messages until you are.</>}</>} />
       )}
       {group && (
-        <Chat title={groups.titleFor(group.id)} draftKey={'g:' + group.id} loading={!loadedKeys['g:' + group.id]} unreadCount={unread['g:' + group.id] || 0} unreadExact subtitle={<GroupIcon group={group} size={22} />} onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
+        <Chat {...historyProps('g:' + group.id)} title={groups.titleFor(group.id)} draftKey={'g:' + group.id} loading={!loadedKeys['g:' + group.id]} unreadCount={unread['g:' + group.id] || 0} unreadExact subtitle={<GroupIcon group={group} size={22} />} onBack={() => setShowList(true)} messages={messages} users={users} me={me} presence={presence}
           onSend={send} onReact={react} onEdit={editMsg} onDelete={deleteMsg} canModerate={false} onTyping={onTyping} typingNames={typingNames} onUser={showUser} onUserMenu={userMenu}
           files={{ scope: groupKey ? { kind: 'group', target: group.id, key: groupKey, epoch: group.epoch } : null, dm: { group: { keyFor: groups.keyFor(group.id) } } }} gifEnabled={gifEnabled}
           placeholder={`Message ${groups.titleFor(group.id)}`} mentionables={group.members}

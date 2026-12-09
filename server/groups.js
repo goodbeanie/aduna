@@ -14,6 +14,7 @@
 // rings the other members and relays signalling, which the browsers encrypt with their pairwise key (so the server cannot swap the
 // DTLS fingerprints and sit in the middle).
 const security = require('./security');
+const { historyPage } = require('./history');
 const calllog = require('./calllog');
 const recap = require('./recap');
 
@@ -219,11 +220,10 @@ function create(deps) {
       res.json({ group: view(g, req.user.id) });
     });
 
-    app.get('/api/groups/:id/messages', auth, (req, res) => {
+    app.get('/api/groups/:id/messages', auth, (req, res) => { // one page: ?before=&beforeId=&limit= (history.js)
       const g = memberOf(req.params.id, req.user.id);
       if (!g) return res.status(404).json({ error: 'Not found' });
-      const list = Object.values(db().gmsgs).filter((m) => m.group === g.id).sort((a, b) => a.createdAt - b.createdAt).slice(-100);
-      res.json({ messages: list });
+      res.json(historyPage(Object.values(db().gmsgs).filter((m) => m.group === g.id), req.query));
     });
 
     app.get('/api/groups/:id/calls', auth, (req, res) => {
@@ -456,6 +456,16 @@ function create(deps) {
       store.deleteFiles(msg.files).catch((e) => console.error(e));
       toMembers(g).emit('message:deleted', { kind: 'group', messageId: msg.id, groupId: g.id });
       return { ok: true };
+    },
+    // Storage > Messages: every group message this person wrote, with the other members of its group (to name the place; the group's own name is encrypted).
+    listFrom(uid) {
+      const out = [];
+      for (const msg of Object.values(db().gmsgs)) {
+        if (msg.from !== uid) continue;
+        const g = db().groups[msg.group] || Object.values(db().groups).find((x) => x.id === msg.group);
+        out.push({ id: msg.id, createdAt: msg.createdAt || 0, groupId: msg.group, others: g ? g.members.filter((x) => x !== uid) : [] });
+      }
+      return out;
     },
     // Storage > Clear messages: every group message this person wrote. Returns how many went and the files they held.
     clearFrom(uid, before = Infinity) {

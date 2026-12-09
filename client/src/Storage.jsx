@@ -452,22 +452,103 @@ function AutoRemove({ s, onSaved }) {
   );
 }
 
-// Settings > Storage: the same usage as the bar, split by what took the room, plus the file manager, Clear messages and your upload limit.
+// Settings > Storage > Messages: every message you wrote, with its date, where it is and the chat type. Sort by any of the three, and filter to
+// one chat type: Delete then removes exactly the messages of that filter (all of them, also the ones past the first rows drawn here).
+const MSG_KINDS = [['channel', 'Channel', 'Channels'], ['announcements', 'Announcement', 'Announcements'], ['dm', 'DM', 'DMs'], ['group', 'Group', 'Groups']];
+const KIND_LABEL = Object.fromEntries(MSG_KINDS.map(([k, one]) => [k, one]));
+const KIND_ORDER = Object.fromEntries(MSG_KINDS.map(([k], i) => [k, i]));
+const SHOW_STEP = 200;
+const when = (t) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown date');
+
+function MessageList({ onCleared }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [kind, setKind] = useState('all');
+  const [sort, setSort] = useState({ key: 'date', dir: -1 }); // newest first
+  const [shown, setShown] = useState(SHOW_STEP);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api('/storage/messages').then((r) => { setData(r); setErr(''); }).catch((e) => setErr(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setShown(SHOW_STEP); }, [kind, sort]);
+
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const list = data.rows.map(([id, at, p]) => ({ id, at, kind: data.places[p].kind, where: data.places[p].name }))
+      .filter((r) => kind === 'all' || r.kind === kind);
+    const { key, dir } = sort;
+    const by = key === 'where' ? (a, b) => a.where.localeCompare(b.where, undefined, { sensitivity: 'base' })
+      : key === 'type' ? (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]
+      : () => 0;
+    return list.sort((a, b) => by(a, b) * dir || (b.at - a.at) * (key === 'date' ? -dir : 1)); // ties: newest first
+  }, [data, kind, sort]);
+
+  const count = !data ? 0 : kind === 'all' ? data.total : data.counts[kind] || 0;
+  const header = (key, label) => (
+    <button type="button" className={'st-msort' + (sort.key === key ? ' on' : '')} aria-sort={sort.key === key ? (sort.dir < 0 ? 'descending' : 'ascending') : 'none'}
+      onClick={() => setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: key === 'date' ? -1 : 1 }))}>
+      {label}{sort.key === key && <span aria-hidden="true">{sort.dir < 0 ? ' ↓' : ' ↑'}</span>}
+    </button>
+  );
+
+  async function remove() {
+    const what = kind === 'all' ? 'every message you wrote in servers, groups and DMs' : `every message you wrote in ${MSG_KINDS.find(([k]) => k === kind)[2].toLowerCase()}`;
+    if (!(await askConfirm({ title: 'Delete messages', body: `This deletes ${what} (${count.toLocaleString()} message${count === 1 ? '' : 's'}) and the files attached to them. Other people\u2019s messages stay. This cannot be undone.`, confirmLabel: 'Delete' }))) return;
+    setBusy(true);
+    try {
+      const r = await api('/storage/clear-messages', { method: 'POST', body: { confirm: true, ...(kind === 'all' ? {} : { kinds: [kind] }) } });
+      toast(`${r.removed.toLocaleString()} message${r.removed === 1 ? '' : 's'} deleted.`);
+      onCleared?.(r);
+      await load();
+    } catch (e) { toast(e.message, 'error'); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="st-section">
+      <p className="st-head">Your messages{data ? <span> · {data.total.toLocaleString()}</span> : null}</p>
+      {err && <p className="error-text">{err}</p>}
+      {!data && !err && <p className="muted small">Loading your messages…</p>}
+      {data && data.total === 0 && <p className="muted small">You have not written any messages.</p>}
+      {data && data.total > 0 && (
+        <>
+          <div className="st-mfilters" role="group" aria-label="Chat type">
+            <button type="button" className={'st-mchip' + (kind === 'all' ? ' on' : '')} aria-pressed={kind === 'all'} onClick={() => setKind('all')}>All <span>{data.total.toLocaleString()}</span></button>
+            {MSG_KINDS.map(([k, , many]) => data.counts[k] > 0 && (
+              <button key={k} type="button" className={'st-mchip' + (kind === k ? ' on' : '')} aria-pressed={kind === k} onClick={() => setKind(k)}>{many} <span>{data.counts[k].toLocaleString()}</span></button>
+            ))}
+          </div>
+          <div className="st-mtable">
+            <div className="st-mrow st-mhead">{header('date', 'Date')}{header('where', 'Where')}{header('type', 'Type')}</div>
+            <ul className="st-list st-mlist" aria-label="Your messages">
+              {rows.slice(0, shown).map((r) => (
+                <li key={r.id} className="st-mrow">
+                  <span className="st-mdate">{when(r.at)}</span>
+                  <span className="st-mwhere" title={r.where}>{r.where}</span>
+                  <span><span className="st-type">{KIND_LABEL[r.kind]}</span></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {rows.length > shown && <button type="button" className="btn st-more" onClick={() => setShown((n) => n + SHOW_STEP)}>Show more ({(rows.length - shown).toLocaleString()} left)</button>}
+          {data.rows.length < data.total && <p className="muted small">The newest {data.rows.length.toLocaleString()} are listed. Delete still removes all {count.toLocaleString()}.</p>}
+          <div className="st-actions">
+            <span className="muted small">{kind === 'all' ? 'Delete removes all of your messages.' : `Delete removes only your ${MSG_KINDS.find(([k]) => k === kind)[2].toLowerCase()} messages.`}</span>
+            <button className="btn danger-btn" onClick={remove} disabled={busy || !count}><Icon name="trash" size={14} /> {busy ? 'Deleting…' : kind === 'all' ? `Delete all ${count.toLocaleString()}` : `Delete ${count.toLocaleString()} ${MSG_KINDS.find(([k]) => k === kind)[2].toLowerCase()}`}</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Settings > Storage: the same usage as the bar, split by what took the room, plus your messages, the file manager and your upload limit.
 // Each kind is a shade of the accent colour (see 18-storage.css).
 export function StorageSettings({ storage }) {
   const [s, setS] = useState(storage);
   const [err, setErr] = useState('');
-  const [clearing, setClearing] = useState(false);
   useEffect(() => { if (storage) setS(storage); }, [storage]);
   const refresh = useCallback(() => api('/storage').then(setS).catch((e) => setErr(e.message)), []);
   useEffect(() => { refresh(); }, [refresh]);
-  async function clearMessages() {
-    if (!(await askConfirm({ title: 'Clear your messages', body: 'This deletes every message you wrote in servers, groups and DMs, and the files attached to them. Other people\u2019s messages stay. This cannot be undone.', confirmLabel: 'Clear messages' }))) return;
-    setClearing(true);
-    try { const r = await api('/storage/clear-messages', { method: 'POST', body: { confirm: true } }); setS(r); toast(`${r.removed.toLocaleString()} message${r.removed === 1 ? '' : 's'} cleared.`); }
-    catch (e) { toast(e.message, 'error'); }
-    setClearing(false);
-  }
   if (!s) return err ? <p className="error-text">{err}</p> : <p className="muted small">Loading…</p>;
   const b = s.breakdown || { files: s.used, messages: 0, messageCount: 0, profile: 0 };
   const limit = s.subscriber ? s.limit : s.freeLimit;
@@ -493,7 +574,6 @@ export function StorageSettings({ storage }) {
               <span className="st-sub">{c.id === 'messages' ? `${(b.messageCount || 0).toLocaleString()} message${b.messageCount === 1 ? '' : 's'} · ` : ''}{c.note}</span>
             </span>
             <b className="st-size">{fmt(b[c.id] || 0)}</b>
-            {c.id === 'messages' && <button className="btn danger-btn" onClick={clearMessages} disabled={clearing || !b.messageCount}><Icon name="trash" size={14} /> {clearing ? 'Clearing…' : 'Clear messages'}</button>}
           </li>
         ))}
       </ul>
@@ -501,6 +581,7 @@ export function StorageSettings({ storage }) {
       {!s.subscriber && s.purchases && <div className="st-actions"><button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('aduna:plus'))}><Icon name="bag" size={14} /> Get {fmt(s.plan.bytes)}</button></div>}
       <UploadLimit key={s.uploadLimit || 'none'} s={s} onSaved={setS} />
       <AutoRemove key={s.autoRemove ? `${s.autoRemove.days}-${s.autoRemove.messages}-${s.autoRemove.files}` : 'off'} s={s} onSaved={setS} />
+      <MessageList onCleared={setS} />
       <FileManager onChanged={refresh} />
     </>
   );

@@ -347,10 +347,11 @@ function register(app, d) {
   };
 
   const tries = new Map();
-  const limited = (req, res, max) => {
-    const t = Date.now(), arr = (tries.get(req.user.id) || []).filter((x) => t - x < 60_000);
+  const limited = (req, res, max, bucket = '') => { // `bucket` keeps a frequent read (the message list) from using up the tries of the actions
+    const key = req.user.id + bucket;
+    const t = Date.now(), arr = (tries.get(key) || []).filter((x) => t - x < 60_000);
     if (arr.length >= max) { res.status(429).json({ error: 'Too many attempts, try again in a minute' }); return true; }
-    arr.push(t); tries.set(req.user.id, arr);
+    arr.push(t); tries.set(key, arr);
     return false;
   };
 
@@ -429,13 +430,28 @@ function register(app, d) {
     return out;
   }
 
+  // Storage > Messages: the list of your own messages (date, where, chat type), built by index.js listMyMessages.
+  app.get('/api/storage/messages', d.auth, d.ah(async (req, res) => {
+    if (!d.listMessages) return res.status(503).json({ error: 'The message list is not available' });
+    if (limited(req, res, 30, ':list')) return;
+    res.json(d.listMessages(req.user.id));
+  }));
+
   // Storage > Clear messages: removes every message this person wrote (servers, groups and DMs) and the attachments those held.
   // Never anybody else's messages. Needs `confirm: true` in the body so a stray request cannot do it.
+  // `kinds` (optional): only these chat types ('channel', 'announcements', 'dm', 'group'), for when the list is filtered to some of them.
   app.post('/api/storage/clear-messages', d.auth, d.ah(async (req, res) => {
     if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'Confirm that you want to clear your messages' });
     if (!d.clearMessages) return res.status(503).json({ error: 'Clearing messages is not available' });
+    const all = d.messageKinds || ['channel', 'announcements', 'dm', 'group'];
+    let kinds = all;
+    if (req.body.kinds !== undefined) {
+      if (!Array.isArray(req.body.kinds)) return res.status(400).json({ error: 'Pick which chat types to clear' });
+      kinds = [...new Set(req.body.kinds.map(String))].filter((k) => all.includes(k));
+      if (!kinds.length) return res.status(400).json({ error: 'Pick which chat types to clear' });
+    }
     if (limited(req, res, 3)) return;
-    const removed = d.clearMessages(req.user.id);
+    const removed = d.clearMessages(req.user.id, Infinity, kinds);
     d.save();
     push(req.user.id);
     res.json({ removed, ...(await viewOf(req.user)) });

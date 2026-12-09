@@ -6305,12 +6305,14 @@ app.post('/api/servers/:id/read', auth, (req, res) => { // "Mark all as read"
   res.json({ ok: true, at });
 });
 
+// One page of a chat's history: see history.js.
+const { historyPage } = require('./history');
+
 app.get('/api/channels/:id/messages', auth, (req, res) => {
   const f = channelFor(req.params.id, req.user.id);
   if (!f) return res.status(403).json({ error: 'Forbidden' });
   const blocked = new Set(socialIds(req.user, 'blocked')); // what people you blocked wrote in this server is not sent to you
-  const list = store.messagesIn(f.channel.id).filter((m) => !blocked.has(m.authorId)).sort((a, b) => a.createdAt - b.createdAt).slice(-100);
-  res.json({ messages: list });
+  res.json(historyPage(store.messagesIn(f.channel.id).filter((m) => !blocked.has(m.authorId)), req.query));
 });
 
 // Pinned messages of a channel, newest pin first. A separate list because a pin can be older than the last 100 messages the history sends.
@@ -6371,8 +6373,7 @@ app.post('/api/dms/:userId/unhide', auth, (req, res) => {
 app.get('/api/dms/:userId/messages', auth, (req, res) => {
   if (!db().users[req.params.userId]) return res.status(404).json({ error: 'Not found' });
   const key = convoKey(req.user.id, req.params.userId);
-  const list = store.dmsInConvo(key).sort((a, b) => a.createdAt - b.createdAt).slice(-100);
-  res.json({ messages: list });
+  res.json(historyPage(store.dmsInConvo(key), req.query));
 });
 
 // Finished calls with this person (who called, voice or video, how it ended, how long): the client weaves them into the chat by time.
@@ -6418,25 +6419,69 @@ credits.register(app, {
   storageChanged: (uid) => { if (storageApi) storageApi.push(uid); },
   sponsoredEvent: (ev) => sponsoredLib.handleEvent(ev, db(), now()), // a sponsored server's payment or refund from Stripe's signed webhook
 });
+// The chat types of Storage > Messages: 'channel' (any server channel but announcements), 'announcements', 'dm' and 'group'.
+const MESSAGE_KINDS = ['channel', 'announcements', 'dm', 'group'];
+// channel id -> { server, channel } for every channel, built once per call instead of searching the servers for each message
+function channelIndex() {
+  const m = new Map();
+  for (const s of Object.values(db().servers)) for (const c of s.channels || []) m.set(c.id, { server: s, channel: c });
+  return m;
+}
+const kindOfChannel = (f) => (f && typeOf(f.channel) === 'announcements' ? 'announcements' : 'channel');
+const personName = (id) => { const u = db().users[id]; return u && !u.deleted ? (u.displayName || u.username || 'Someone') : 'Deleted account'; };
+
+// Storage > Messages: every message this person wrote, newest first, as [id, createdAt, place] rows plus the places they point at
+// ({ kind, name }), so the list stays small even for someone with tens of thousands of messages. DMs and groups are end-to-end encrypted, so a
+// place is named by the people in it, never by its content (a group's name is encrypted too). At most MAX_LISTED rows go out; `total` and
+// `counts` (per kind) always cover all of them, and deleting by kind removes all of them, listed or not.
+const MAX_LISTED = 20000;
+function listMyMessages(uid) {
+  const places = [], placeAt = new Map(), rows = [], counts = { channel: 0, announcements: 0, dm: 0, group: 0 };
+  const place = (key, make) => { if (!placeAt.has(key)) { placeAt.set(key, places.length); places.push(make()); } return placeAt.get(key); };
+  const chans = channelIndex();
+  for (const m of Object.values(db().messages)) {
+    if (m.authorId !== uid) continue;
+    const f = chans.get(m.channelId), kind = kindOfChannel(f);
+    counts[kind]++;
+    rows.push([m.id, m.createdAt || 0, place('c:' + m.channelId, () => ({ kind, name: f ? `${f.server.name} · #${f.channel.name}` : 'Deleted channel' }))]);
+  }
+  for (const m of Object.values(db().dms)) {
+    if (m.from !== uid) continue;
+    counts.dm++;
+    rows.push([m.id, m.createdAt || 0, place('d:' + m.to, () => ({ kind: 'dm', name: m.to === uid ? 'Notes to yourself' : personName(m.to) }))]);
+  }
+  for (const m of groups.actions.listFrom(uid)) {
+    counts.group++;
+    rows.push([m.id, m.createdAt || 0, place('g:' + m.groupId, () => ({ kind: 'group', name: m.others.length ? m.others.map(personName).join(', ') : 'Group (just you)' }))]);
+  }
+  rows.sort((a, b) => b[1] - a[1]);
+  return { total: rows.length, counts, places, rows: rows.slice(0, MAX_LISTED) };
+}
+
 // Storage > Clear messages: removes every message this person wrote (channels, DMs, groups) and the attachments those messages held.
 // Other people's messages are never touched. Returns how many messages went. `before` (ms, optional): only messages older than that (Storage > Auto-remove).
-function clearMyMessages(uid, before = Infinity) {
+// `kinds` (optional, some of MESSAGE_KINDS): only those chat types, for the type filter on Storage > Messages; left out, it is all of them.
+function clearMyMessages(uid, before = Infinity, kinds = MESSAGE_KINDS) {
+  const want = new Set(kinds);
   let count = 0;
   const fileIds = [];
-  for (const m of Object.values(db().messages).filter((x) => x.authorId === uid && (x.createdAt || 0) < before)) {
+  const chans = want.has('channel') || want.has('announcements') ? channelIndex() : null;
+  if (chans) for (const m of Object.values(db().messages).filter((x) => x.authorId === uid && (x.createdAt || 0) < before && want.has(kindOfChannel(chans.get(x.channelId))))) {
     delete db().messages[m.id];
     fileIds.push(...(m.attachments || []).map((a) => a.id).filter(Boolean));
     io.to('channel:' + m.channelId).emit('message:deleted', { kind: 'channel', messageId: m.id, channelId: m.channelId });
     count++;
   }
-  for (const m of Object.values(db().dms).filter((x) => x.from === uid && (x.createdAt || 0) < before)) {
+  if (want.has('dm')) for (const m of Object.values(db().dms).filter((x) => x.from === uid && (x.createdAt || 0) < before)) {
     delete db().dms[m.id];
     fileIds.push(...(m.files || []));
     io.to('user:' + m.from).to('user:' + m.to).emit('message:deleted', { kind: 'dm', messageId: m.id, convo: m.convo, from: m.from, to: m.to });
     count++;
   }
-  const g = groups.actions.clearFrom(uid, before);
-  count += g.count; fileIds.push(...g.files);
+  if (want.has('group')) {
+    const g = groups.actions.clearFrom(uid, before);
+    count += g.count; fileIds.push(...g.files);
+  }
   store.save();
   if (fileIds.length) store.deleteFiles(fileIds).then((gone) => { if (gone.length) flagGone(gone); }).catch((e) => console.error(e));
   return count;
@@ -6458,7 +6503,9 @@ storageApi = storagePlan.register(app, {
   notify: (uid, v) => io.to('user:' + uid).emit('storage:update', v),
   userChanged: (uid) => { const u = db().users[uid]; if (u) emitUserUpdate(u); }, // the Plus badge on their profile turned on or off
   filesGone: (ids) => flagGone(ids),
-  clearMessages: (uid, before) => clearMyMessages(uid, before), // Storage > Clear messages (all of them) and Auto-remove (only the older ones)
+  clearMessages: (uid, before, kinds) => clearMyMessages(uid, before, kinds), // Storage > Clear messages (all, or some chat types) and Auto-remove (only the older ones)
+  listMessages: (uid) => listMyMessages(uid), // Storage > Messages: the list of your own messages
+  messageKinds: MESSAGE_KINDS,
   fileLabels: () => {
     const m = new Map();
     for (const msg of Object.values(store.db.messages)) for (const a of msg.attachments || []) if (a.id) m.set(a.id, { name: a.name, type: a.type, where: 'channel' });

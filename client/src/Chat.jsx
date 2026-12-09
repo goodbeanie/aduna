@@ -324,12 +324,16 @@ const Message = memo(function Message({ m, users, roleColors, boosters, me, byId
   );
 });
 
-export default function Chat({ title, subtitle, headerExtra, stage, onBack, messages, loading, users, me, presence, onSend, onPoll, onVote, onClosePoll, onWheel, wordle, onReact, onEdit, onDelete, canModerate, canPin, onPin, pinsFor, bell, roleColors, boosters, onTyping, typingNames, placeholder, notice, onUser, onUserMenu, files, gifEnabled, readOnly, mentionables, canEveryone, botCommands, channels, onChannel, draftKey, unreadCount, unreadExact }) {
+export default function Chat({ title, subtitle, headerExtra, stage, onBack, messages, loading, users, me, presence, onSend, onPoll, onVote, onClosePoll, onWheel, wordle, onReact, onEdit, onDelete, canModerate, canPin, onPin, pinsFor, bell, roleColors, boosters, onTyping, typingNames, placeholder, notice, onUser, onUserMenu, files, gifEnabled, readOnly, mentionables, canEveryone, botCommands, channels, onChannel, draftKey, unreadCount, unreadExact, hasOlder, onOlder, onSearchAll }) {
   const convoKey = draftKey || title; // which conversation this composer belongs to (titles can repeat, so App passes a real key)
   const limit = charLimit(me); // 2,000 characters, 4,000 with Aduna Plus
   const [text, setText] = useState(() => getDraft(convoKey));
   const [replyTo, setReplyTo] = useState(null);
-  const [searching, setSearching] = useState(false); // the search bar under the header: finds text in the messages loaded here
+  const [searching, setSearching] = useState(false); // the search bar under the header: finds text in the whole chat
+  const [searchErr, setSearchErr] = useState(false);
+  const [searchTry, setSearchTry] = useState(0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const anchor = useRef(null); // { id, top, index } of the first message on the list while an older page is on its way
   const [query, setQuery] = useState('');
   const searchRef = useRef(null);
   const [pinsOpen, setPinsOpen] = useState(false); // the pinned messages panel under the header (server channels only)
@@ -394,6 +398,38 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
   const tapMsg = useCallback((id) => setTapped((t) => (t === id ? null : id)), []);
   const q = searching ? query.trim().toLowerCase() : '';
   const shownMessages = q ? messages.filter((m) => !m.system && decode(m.content || '').toLowerCase().includes(q)) : messages;
+  const searchingOlder = !!q && !!hasOlder && !searchErr;
+
+  // the rest of the chat is fetched once something is typed
+  useEffect(() => {
+    if (!q || !hasOlder) return undefined;
+    let live = true;
+    setSearchErr(false);
+    onSearchAll(() => live).catch(() => { if (live) setSearchErr(true); });
+    return () => { live = false; };
+  }, [!!q, !!hasOlder, convoKey, searchTry]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rowTop = (id) => document.getElementById('m-' + id)?.getBoundingClientRect().top;
+  function loadEarlier() {
+    const el = scroller.current;
+    if (!el || !hasOlder || loadingOlder || q) return;
+    const index = messages.findIndex((m) => !m.system);
+    if (index >= 0) {
+      anchor.current = { id: messages[index].id, top: rowTop(messages[index].id), index };
+      el.style.overflowAnchor = 'none';
+    }
+    setLoadingOlder(true);
+    onOlder().catch(() => { anchor.current = null; el.style.overflowAnchor = ''; }).finally(() => setLoadingOlder(false));
+  }
+  // older messages were added above: keep the one you were reading where it was
+  useLayoutEffect(() => {
+    const a = anchor.current, el = scroller.current;
+    if (!a || !el || messages.findIndex((m) => m.id === a.id) <= a.index) return;
+    const top = rowTop(a.id);
+    if (!stick.current && top !== undefined && a.top !== undefined) el.scrollTop += top - a.top;
+    anchor.current = null;
+    el.style.overflowAnchor = '';
+  }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- search (Ctrl/Cmd+F while no dialog is open) ----
   const openSearch = () => { setSearching(true); setPinsOpen(false); setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select(); }, 0); };
@@ -462,6 +498,7 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
     el.scrollTop = el.scrollHeight;
   }
 
+  useEffect(() => { anchor.current = null; setLoadingOlder(false); setSearchErr(false); if (scroller.current) scroller.current.style.overflowAnchor = ''; }, [convoKey]);
   useEffect(() => { setReplyTo(null); setEditing(null); setConfirmDel(null); setPop(null); setSearching(false); setQuery(''); setPinsOpen(false); setPinned(null); setPinsErr(false); clearPending(true); setText(getDraft(convoKey)); typed.reset(); stick.current = true; setTapped(null); setFresh(0); setAway(false); lastMsgId.current = messages[messages.length - 1]?.id ?? null; setDivider(null); openInfo.current = unreadCount > 0 ? { since: getSeen(convoKey), count: unreadCount, exact: !!unreadExact } : null; if (window.matchMedia?.('(hover: hover)').matches) inputRef.current?.focus(); }, [convoKey]); // switching chats brings back what you had typed there
 
   // every change to the composer is saved as that conversation's draft (sending clears the text, which clears the draft)
@@ -705,15 +742,17 @@ export default function Chat({ title, subtitle, headerExtra, stage, onBack, mess
         <div className="chat-search" role="search">
           <Icon name="search" size={16} />
           <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); } }} placeholder={`Search ${subtitle === '@' ? 'this conversation' : '#' + title}`} aria-label="Search messages" maxLength={80} />
-          <span className="muted small">{q ? `${shownMessages.length} result${shownMessages.length === 1 ? '' : 's'}` : 'Messages loaded here'}</span>
+          <span className="muted small">{q ? `${shownMessages.length} result${shownMessages.length === 1 ? '' : 's'}${searchingOlder ? ', still searching…' : ''}` : 'Whole chat'}</span>
+          {q && searchErr && <button className="btn small-btn" onClick={() => setSearchTry((n) => n + 1)}>Retry older messages</button>}
           <button className="icon-btn" title="Close search" aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>
         </div>
       )}
       {stage}
-      <div className="scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" onLoadCapture={keepBottom} onLoadedMetadataCapture={keepBottom} onScroll={(e) => { const el = e.currentTarget; const gap = el.scrollHeight - el.scrollTop - el.clientHeight; stick.current = gap < 80; setAway(gap > 200); if (gap < 80) setFresh(0); }}>
+      <div className="scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" onLoadCapture={keepBottom} onLoadedMetadataCapture={keepBottom} onScroll={(e) => { const el = e.currentTarget; const gap = el.scrollHeight - el.scrollTop - el.clientHeight; stick.current = gap < 80; setAway(gap > 200); if (gap < 80) setFresh(0); else if (el.scrollTop < 300) loadEarlier(); if (anchor.current) anchor.current.top = rowTop(anchor.current.id); }}>
         {notice && <div className="notice">{notice}</div>}
+        {hasOlder && !q && !loading && <button type="button" className="btn small-btn load-older" onClick={() => { stick.current = false; loadEarlier(); }} disabled={loadingOlder}>{loadingOlder ? 'Loading…' : 'Load older messages'}</button>}
         {!messages.some((m) => !m.system) && (loading ? <MessageSkeleton /> : <EmptyChat title={title} subtitle={subtitle} />)}
-        {q && shownMessages.length === 0 && <EmptyState icon="search" title={`No messages match “${query.trim()}”`}>Only the messages loaded in this conversation are searched.</EmptyState>}
+        {q && shownMessages.length === 0 && !searchingOlder && <EmptyState icon="search" title={`No messages match “${query.trim()}”`}>{searchErr ? 'Older messages could not be loaded, so only part of this chat was searched.' : 'Nothing in this conversation matches.'}</EmptyState>}
         {shownMessages.map((m, i) => {
           const before = shownMessages[i - 1];
           const day = !before || !sameDay(before.createdAt, m.createdAt) ? <div key={'day-' + m.id} className="day-divider" role="separator"><span>{dayLabel(m.createdAt)}</span></div> : null;

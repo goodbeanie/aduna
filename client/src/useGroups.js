@@ -6,6 +6,7 @@ import { encryptWithKey, decryptWithKey } from './crypto.js';
 import { makeEpoch, openKeys, openName, sealName, staleRoster, titleOf } from './groupkeys.js';
 import { wrapDm, unwrapDm } from './envelope.js';
 import { mergeRecords, withCalls } from './callhistory.js';
+import { keepNewest } from './history.js';
 
 const mergeById = (a, b) => {
   const map = new Map();
@@ -82,10 +83,22 @@ export function useGroups({ me, privKey, socketRef, users, addUsers, onIncoming,
   }, [ingest, drop]);
   useEffect(() => { loadAll().catch(() => setReady(true)); }, [loadAll]);
 
-  const loadMessages = useCallback(async (id) => {
-    const [m, c] = await Promise.all([api(`/groups/${id}/messages`), api(`/groups/${id}/calls`).catch(() => ({ calls: [] }))]);
+  // One page of a group's history (history.js): no query = the newest page (and its calls); olderQuery(...) = the page before what is held.
+  // Returns { more }: whether anything older is left on the server.
+  const loadMessages = useCallback(async (id, query = '') => {
+    const [m, c] = await Promise.all([api(`/groups/${id}/messages${query}`), query ? null : api(`/groups/${id}/calls`).catch(() => ({ calls: [] }))]);
     setRaw((p) => ({ ...p, [id]: mergeById(p[id] || [], m.messages) }));
-    setCalls((p) => ({ ...p, [id]: mergeRecords(p[id], c.calls) }));
+    if (c) setCalls((p) => ({ ...p, [id]: mergeRecords(p[id], c.calls) }));
+    return { more: !!m.more };
+  }, []);
+  // Leaving the group's chat: keep only its newest `keep` messages (and forget the decrypted text of the rest). True when something was dropped.
+  const trimMessages = useCallback((id, keep) => {
+    const { list, dropped } = keepNewest(rawRef.current[id], keep);
+    if (!dropped.length) return false;
+    rawRef.current = { ...rawRef.current, [id]: list };
+    setRaw((p) => ({ ...p, [id]: keepNewest(p[id], keep).list }));
+    setPlain((p) => { const n = { ...p }; for (const mid of dropped) delete n[mid]; return n; });
+    return true;
   }, []);
 
   // ---------- decrypting messages ----------
@@ -296,7 +309,7 @@ export function useGroups({ me, privKey, socketRef, users, addUsers, onIncoming,
 
   return {
     byId: groups, list, ready, raw, calls,
-    attach, loadMessages, messagesFor, keyFor, currentKey, titleFor,
+    attach, loadMessages, trimMessages, messagesFor, keyFor, currentKey, titleFor,
     create, addMembers, kick, leave, rekey, rename, destroy,
     send, edit, remove, react, typing,
   };
