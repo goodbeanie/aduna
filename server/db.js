@@ -109,13 +109,25 @@ const q = (text, params) => pool.query(text, params);
 const INDEXED = {
   messages: (m) => (m && typeof m.channelId === 'string' ? [m.channelId] : []),
   dms: (m) => (m ? [...(typeof m.convo === 'string' ? ['c:' + m.convo] : []), ...(typeof m.from === 'string' ? ['u:' + m.from] : []), ...(typeof m.to === 'string' && m.to !== m.from ? ['u:' + m.to] : [])] : []),
+  gmsgs: () => [], // no index, but the same wrapper, so a new group message is noticed like a new message or DM (see setCreateHook)
 };
-function withIndex(target, keysOf) {
+// A record that is made for the first time (not replaced, and not read back from the database when the server starts) is announced to the hook set with
+// setCreateHook(fn(collection, record)). The yearly recap counts messages with it, so deleting one later cannot take it out of the numbers.
+// A hook that throws is ignored: saving a message must never fail because of it.
+let createHook = null;
+let loading = false;
+function withIndex(target, keysOf, name) {
   const keys = new Map(); // key -> Set of record ids
   const add = (id, rec) => { for (const k of keysOf(rec)) { let s = keys.get(k); if (!s) keys.set(k, (s = new Set())); s.add(id); } };
   const drop = (id, rec) => { for (const k of keysOf(rec)) { const s = keys.get(k); if (s) { s.delete(id); if (!s.size) keys.delete(k); } } };
   const proxy = new Proxy(target, {
-    set(t, id, rec) { if (typeof id === 'string') { if (id in t) drop(id, t[id]); add(id, rec); } t[id] = rec; return true; },
+    set(t, id, rec) {
+      const fresh = typeof id === 'string' && !(id in t);
+      if (typeof id === 'string') { if (id in t) drop(id, t[id]); add(id, rec); }
+      t[id] = rec;
+      if (fresh && createHook && !loading) { try { createHook(name, rec); } catch { /* never breaks a save */ } }
+      return true;
+    },
     deleteProperty(t, id) { if (typeof id === 'string' && id in t) drop(id, t[id]); return delete t[id]; },
   });
   return { proxy, target, keys };
@@ -124,7 +136,7 @@ let indexes = {}; // collection -> { target, keys } for the current `db`
 function empty() {
   const out = Object.fromEntries(COLLECTIONS.map((t) => [t, Object.create(null)]));
   indexes = {};
-  for (const [t, keysOf] of Object.entries(INDEXED)) { const ix = withIndex(out[t], keysOf); indexes[t] = ix; out[t] = ix.proxy; }
+  for (const [t, keysOf] of Object.entries(INDEXED)) { const ix = withIndex(out[t], keysOf, t); indexes[t] = ix; out[t] = ix.proxy; }
   return out;
 }
 const indexed = (t, key) => { // the records filed under `key`, as a new array (safe to delete from while looping over it)
@@ -143,16 +155,19 @@ let jwtSecret = null;
 let vapidKeys = null; // { publicKey, privateKey } for Web Push (env VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY win)
 
 async function load() {
-  db = empty();
-  for (const t of COLLECTIONS) {
-    written[t].clear();
-    const { rows } = await q(`SELECT id, data FROM ${t} ORDER BY seq`) // insertion order, like the in-memory objects
-    for (const row of rows) {
-      const json = open(row.data, `${t}:${row.id}`);
-      db[t][row.id] = JSON.parse(json);
-      written[t].set(row.id, json);
+  loading = true; // records read back from the database are not new: the create hook must not hear about them
+  try {
+    db = empty();
+    for (const t of COLLECTIONS) {
+      written[t].clear();
+      const { rows } = await q(`SELECT id, data FROM ${t} ORDER BY seq`) // insertion order, like the in-memory objects
+      for (const row of rows) {
+        const json = open(row.data, `${t}:${row.id}`);
+        db[t][row.id] = JSON.parse(json);
+        written[t].set(row.id, json);
+      }
     }
-  }
+  } finally { loading = false; }
 }
 
 async function init() {
@@ -672,6 +687,7 @@ module.exports = {
   get jwtSecret() { return jwtSecret; },
   get vapid() { return vapidKeys; },
   init, close, save, flush, reload: load, id, inviteCode, query: q, getMeta, setMeta, closeHooks, messagesIn, dmsOfUser, dmsInConvo,
+  setCreateHook: (fn) => { createHook = typeof fn === 'function' ? fn : null; }, // fn(collection, record) for each new message, DM or group message (see withIndex)
   putImage, getImage, deleteImage, pruneImages, putFile, fileMeta, getFileBytes, markAttached, deleteFiles, expireFiles, pruneFiles,
   backfillFileOwners, userFileBytes, userStorage, ownerBytes, userFiles, poolBytesUsed, setProtectedOwners, setPoolLimit, vmRoom, vmBytesUsed,
   get usingR2() { return !!r2; },

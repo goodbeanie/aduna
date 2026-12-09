@@ -55,6 +55,8 @@ const featuresLib = require('./features'); // feature releases: off / testing (c
 const releasesLib = require('./releases'); // "What's new" releases: every release is a private draft until a creator publishes it (see the "releases" block below)
 const calllog = require('./calllog');
 const recap = require('./recap'); // the yearly recap: counters, the 25 December build and one small file per person (see the "yearly recap" block below)
+const recapLedger = require('./recap-ledger'); // what the recap counts as it happens, so deleting things cannot take it back
+const recapCount = recapLedger.shared;         // (the live hooks do nothing until startRecapLedger() has loaded or seeded it)
 const groupsLib = require('./groups');
 const gallery = require('./themegallery');
 const devthemes = require('./devthemes');
@@ -733,7 +735,7 @@ async function loadLimits() {
 const DUMMY_HASH = bcrypt.hashSync('aduna-not-a-real-password', 10); // so a wrong username takes as long as a wrong password
 
 // ----- applying to join -----
-// With APPLY_TO_JOIN on (the default; set APPLY_TO_JOIN=off to open sign-up again), sign-up does not make an account. It files an application
+// With APPLY_TO_JOIN on (off by default now; set APPLY_TO_JOIN=on to require applications), sign-up does not make an account. It files an application
 // (db().applications) holding everything the account will need: username, email, a hashed password, the encryption keys the browser made, the
 // recovery choices, the profile design, and what the person wrote (a reason and where they heard of Aduna). An admin or creator reviews it on the
 // /admin page: approving makes the account exactly as sign-up used to, denying keeps a short note the applicant sees when they try to log in.
@@ -742,7 +744,8 @@ const DUMMY_HASH = bcrypt.hashSync('aduna-not-a-real-password', 10); // so a wro
 // design: { displayName, avatarColor, avatarLogo, profileTheme }, reason, source, createdAt, decidedAt?, decidedBy?, note? }.
 const applicationsOn = () => {
   const v = String(process.env.APPLY_TO_JOIN ?? '').trim().toLowerCase();
-  return v ? !['off', '0', 'false', 'no'].includes(v) : process.env.NODE_ENV !== 'test';
+  // Open sign-up is the default now: no application, no "why do you want to join". Set APPLY_TO_JOIN=on to bring applications back.
+  return v ? !['off', '0', 'false', 'no'].includes(v) : false;
 };
 const REASON_MIN = 20, REASON_MAX = 1000, SOURCE_MAX = 200, MAX_PENDING_APPS = posNum(process.env.MAX_PENDING_APPLICATIONS, 500);
 const DENIED_KEEP_MS = 30 * 24 * 3600_000; // a denial is remembered (so the person can be told) for 30 days
@@ -857,6 +860,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
   const user = newUserFromSignup({ username, email, googleSub: g ? g.profile.sub : '', passHash: await bcrypt.hash(password, 10), publicKey, encPrivKey, recovery, emailRecovery: req.body?.emailRecovery, lang: req.body?.lang, setup: req.body?.setup, deviceKey: devKey, terms: agreed });
   if (overLimit()) return res.status(403).json({ error: ACCOUNT_LIMIT_MSG, code: 'account_limit' }); // checked again after the slow password hash
   db().users[user.id] = user;
+  recapCount.joined(user);
 
   if (!needsVerify(user) && user.joinAduna !== false) joinDefaultServer(user);
   store.save();
@@ -2272,6 +2276,7 @@ app.post('/api/friends/request', auth, (req, res) => {
   if (f) { // they already asked you: that's a yes
     f.status = 'friends';
     f.acceptedAt = now();
+    recapCount.friends(f.from, f.to, f.acceptedAt);
     store.save();
     notifyFriends(me.id, target.id);
     introduce(me.id, target.id);
@@ -2292,6 +2297,7 @@ app.post('/api/friends/:id/accept', auth, (req, res) => {
   if (!f || f.status !== 'pending' || f.to !== req.user.id) return res.status(404).json({ error: 'No request from that user' });
   f.status = 'friends';
   f.acceptedAt = now();
+  recapCount.friends(f.from, f.to, f.acceptedAt);
   store.save();
   notifyFriends(f.from, f.to);
   res.json({ ok: true });
@@ -2395,7 +2401,7 @@ app.post('/api/servers', auth, (req, res) => {
   if (!name) return res.status(400).json({ error: 'Name required' });
   const badServer = appropriate.problem(name, 'server');
   if (badServer) return res.status(400).json({ error: badServer });
-  const s = { id: store.id(), name, ownerId: req.user.id, inviteCode: store.inviteCode(), members: [req.user.id],
+  const s = { id: store.id(), name, ownerId: req.user.id, inviteCode: store.inviteCode(), members: [req.user.id], createdAt: now(),
     channels: [{ id: store.id(), name: 'general', type: 'text' }] };
   // A template (standard, business, community, chill) gives the server its channels, categories and roles. Without one it starts with just #general, as before.
   if (req.body?.template !== undefined) {
@@ -2406,6 +2412,7 @@ app.post('/api/servers', auth, (req, res) => {
     if (built.roles.length) s.roles = built.roles;
   }
   db().servers[s.id] = s;
+  recapCount.serverMade(s.createdAt);
   store.save();
   joinRooms(req.user.id);
   res.json({ server: serverView(s, req.user.id) });
@@ -4769,6 +4776,7 @@ app.post('/api/admin/applications/:id/approve', auth, adminOnly, ah(async (req, 
   if (d.avatarLogo) user.avatarLogo = true;
   if (d.profileTheme) { try { credits.pthemes.wear(user, d.profileTheme); } catch { /* a theme that is gone just leaves the profile plain */ } }
   db().users[user.id] = user;
+  recapCount.joined(user);
   delete db().applications[a.id];
   if (!needsVerify(user) && user.joinAduna !== false) joinDefaultServer(user);
   store.save();
@@ -6642,11 +6650,43 @@ const recapData = () => {
   return { users: d.users, messages: d.messages, dms: d.dms, gmsgs: d.gmsgs, calllog: d.calllog, friendships: d.friendships, servers: d.servers, posts: d.posts, wordle: d.wordle, contexto: d.contexto, puzzle: d.puzzle };
 };
 // the servers the recap may name are the ones the public explorer shows, and never the official Aduna server
-const recapOptions = () => ({ skipServer: defaultServer()?.id, listed: (s) => s.visibility === 'public' && !s.listingHold && !listing.listingProblem(s, BLOCKED_WORDS) });
+// `year` is the year being built: with it the running totals for that year (and for all time) go in, so what was deleted still counts (recap-ledger.js)
+const recapOptions = (year) => ({
+  skipServer: defaultServer()?.id, listed: (s) => s.visibility === 'public' && !s.listingHold && !listing.listingProblem(s, BLOCKED_WORDS),
+  ...(recapCount.enabled && Number.isInteger(year) ? { ledger: recapCount.forBuild(year) } : {}),
+});
+
+// ----- the running totals (recap-ledger.js) -----
+// One small record in the meta table holds everybody's numbers per year and for all time (never reset); each person's own numbers for a year sit in
+// u.recap[year]. The first start with this in place adds what is in the database right now, then everything is counted as it happens (db.js tells it
+// about every new message; the other hooks are next to the code that makes the like, the call, the friendship ...). Off in the tests, which count by hand.
+async function saveRecapTotals() {
+  if (!recapCount.dirty) return;
+  const json = recapCount.dump();
+  recapCount.clean();
+  try { await store.setMeta(recapLedger.META_KEY, json); }
+  catch (e) { recapCount.markDirty(); console.error('Recap totals not saved (will retry):', e.message); }
+}
+async function startRecapLedger() {
+  recapCount.attach({ users: () => db().users });
+  let loaded = false;
+  try { loaded = recapCount.load(await store.getMeta(recapLedger.META_KEY)); } catch (e) { console.error('Recap totals could not be read:', e.message); }
+  if (!loaded) {
+    recapCount.seed(db(), now()); // first time (or the record was lost): what people have right now, each thing under the year it was made
+    store.save();
+    console.log('Recap totals started from what is in the database now');
+  }
+  await saveRecapTotals();
+  recapCount.enable();
+  store.setCreateHook((table, rec) => recapCount.recordCreated(table, rec));
+  store.closeHooks.add(saveRecapTotals);
+  setInterval(() => { saveRecapTotals().catch(() => {}); }, 5000).unref();
+}
+app.get('/api/admin/recap/totals', auth, adminOnly, needCreator, (_req, res) => res.json(recapCount.totals())); // everyone, per year and for all time
 function recapSweep() {
   const year = recap.dueYear(RECAP_DIR, now());
   if (!year) return null;
-  const built = recap.buildAll(recapData(), year, Math.random, recapOptions());
+  const built = recap.buildAll(recapData(), year, Math.random, recapOptions(year));
   recap.write(RECAP_DIR, year, built);
   return { year, people: Object.keys(built.users).length };
 }
@@ -6661,7 +6701,7 @@ app.post('/api/admin/recap/test', auth, adminOnly, needCreator, (req, res) => { 
   const asId = req.body?.userId === undefined || req.body.userId === null || req.body.userId === '' ? req.user.id : req.body.userId; // a creator can try it as another person
   const as = typeof asId === 'string' ? db().users[asId] : null;
   if (!as || as.deleted) return res.status(404).json({ error: 'No such account' });
-  const built = recap.buildAll(recapData(), year, Math.random, recapOptions());
+  const built = recap.buildAll(recapData(), year, Math.random, recapOptions(year));
   res.json({ year, global: built.global, mine: built.users[as.id] || null, user: as.id === req.user.id ? undefined : publicUser(as) });
 });
 
@@ -6672,7 +6712,7 @@ app.get('/api/recap/popup', auth, (req, res) => {
   const due = recap.popupFor(u, ready, (y) => recap.read(RECAP_DIR, y, u.id) !== null, now());
   if (!due) return res.json({ popup: null });
   if (!due.test) return res.json({ popup: { ...due, global: recap.read(RECAP_DIR, due.year), mine: recap.read(RECAP_DIR, due.year, u.id) } });
-  const built = recap.buildAll(recapData(), due.year, Math.random, recapOptions());
+  const built = recap.buildAll(recapData(), due.year, Math.random, recapOptions(due.year));
   res.json({ popup: { ...due, global: built.global, mine: built.users[u.id] || null } });
 });
 app.post('/api/recap/popup/seen', auth, (req, res) => {
@@ -6893,6 +6933,7 @@ function logCall(c, reason) {
     const convo = convoKey(c.a, c.b);
     const rec = calllog.makeRecord(c, reason, convo, now());
     db().calllog[rec.id] = rec;
+    recapCount.call(rec); // counted now, so the 200-per-chat limit and deleting a chat cannot take it back
     for (const id of calllog.overflow(db().calllog, convo)) delete db().calllog[id];
     store.save();
     io.to('user:' + c.a).to('user:' + c.b).emit('call:log', rec);
@@ -7185,6 +7226,7 @@ io.on('connection', (socket) => {
     const added = i < 0;
     if (!list.length) delete msg.reactions[emoji];
     if (Object.keys(msg.reactions).length > 20) { list.splice(list.indexOf(uid), 1); if (!list.length) delete msg.reactions[emoji]; return reply({ error: 'Too many reactions' }); }
+    if (added) recapCount.reacted(uid, now()); // for the yearly recap: a reaction that was made stays counted even if it is taken back or the message is deleted
     if (added && !db().users[msg.authorId]?.bot && !msg.hook) credits.noteReaction(db().users[uid], msg.id, msg.authorId || msg.from); // counts towards the daily react quest (not for bots or webhook messages)
     if (added && !db().users[msg.authorId]?.bot && !msg.hook) { const me = db().users[uid]; credits.events.noteReaction(me, emoji, msg.id, msg.authorId || msg.from, { dev: isCreator(me), minAgeMs: credits.EARN.minAccountAgeMs }); } // Pumpkin patch / Holiday cheer
     store.save();
@@ -7247,8 +7289,11 @@ io.on('connection', (socket) => {
     if (!allowed()) return reply({ error: 'Slow down' });
     const hit = pollOf(p?.messageId);
     if (!hit) return reply({ error: 'Forbidden' });
+    const voted = (poll) => Array.isArray(poll.options) && poll.options.some((o) => ((o && o.votes) || []).includes(uid));
+    const hadVote = voted(hit.msg.poll);
     const r = polls.castVote(hit.msg.poll, uid, p.options, now());
     if (r.error) return reply({ error: r.error });
+    if (!hadVote && voted(hit.msg.poll)) recapCount.voted(uid, now()); // the recap counts a person's first vote on a poll
     store.save();
     io.to('channel:' + hit.msg.channelId).emit('poll:update', { channelId: hit.msg.channelId, messageId: hit.msg.id, poll: hit.msg.poll });
     reply({ ok: true });
@@ -7458,6 +7503,7 @@ async function start() {
   await store.backfillFileOwners();                                               // files from before owners were kept in the open
   try { await syncReleases(); } catch (e) { console.error('Releases sync failed:', e.message); } // new releases arrive as private drafts
   SECRET = store.jwtSecret;
+  if (process.env.NODE_ENV !== 'test') await startRecapLedger(); // the recap's running totals: first start adds what is there now, then it counts up (tests count by hand)
   if (foundingLib.backfill(db().users)) store.save(); // people who joined before the Founding Member badge existed: the earliest 1,000 get it (safe to repeat)
   await loadLimits();
   store.closeHooks.add(saveLimits);

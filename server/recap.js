@@ -5,6 +5,8 @@
 // Pure, no Express and no database (recap-test.js). index.js builds it on 25 December and keeps one small file per person.
 //
 // What the server already knew: messages, dms, gmsgs, calllog, friendships, clips, servers, posts, wordle, contexto, puzzle, user.badges.
+// Deleting any of those used to take it out of the numbers, so they are also counted as they happen (recap-ledger.js: a bucket on each person for the year,
+// and totals for everyone per year and for all time, which never reset). buildAll takes the larger of what is left and what was counted (opts.ledger).
 // What it did not, so it is counted on the user from now on (u.recap[year]): credits earned, quests completed, badges earned, scrolls through the posts feed
 // (the app sends them in batches: POST /api/posts/scrolls), and time in server
 // voice channels and group calls (each person's own stay, from when someone else was there). Calls in a DM come from the call log, which keeps the
@@ -220,8 +222,30 @@ function globalSongs(counts, sample, postsBy, rng) {
   return out;
 }
 
+// ---------- the running totals (recap-ledger.js) ----------
+// A person's own bucket (u.recap[year]) and the totals for everyone are put together with what is still in the database by taking the larger of the two for
+// each number. A count is never taken back when something is deleted, so counted >= what is left; when there are no totals (an old database, the tests) it is
+// simply what is left, as before.
+const mx = (a, b) => Math.max(Number(a) || 0, Number(b) || 0);
+function mergeMap(into, from, key = (k) => k) {
+  if (!from || typeof from !== 'object') return;
+  for (const [k, n] of Object.entries(from)) { const kk = key(k); if (n > 0) into.set(kk, mx(into.get(kk), n)); }
+}
+// the numbers for all time, which never reset (the ledger keeps them, one record for everybody)
+const ALL_TIME_NUMBERS = ['messages', 'files', 'privateMessages', 'polls', 'wheels', 'pollVotes', 'reactions', 'callSeconds', 'friendships', 'posts', 'postLikes', 'postComments', 'postViews', 'joined', 'serversCreated'];
+function allTimeView(all, rng) {
+  const a = all && typeof all === 'object' ? all : {}, out = {};
+  for (const k of ALL_TIME_NUMBERS) out[k] = Number(a[k]) || 0;
+  const top = (m) => pickTop(new Map(Object.entries(m && typeof m === 'object' ? m : {})), rng);
+  const hour = top(a.hours);
+  out.longestCallMin = Math.round((Number(a.longestCall) || 0) / 60);
+  out.busiestDay = top(a.days); out.busiestHour = hour === null ? null : Number(hour); out.topEmoji = top(a.emoji);
+  return out;
+}
+
 // db: the collections of the main database. Returns { global, users: { [id]: recap } }; people with nothing to show are left out.
 // opts.skipServer is the id of the official server, which is left out of the fastest growing ones; opts.listed says which servers may be named.
+// opts.ledger is the running totals ({ year, all } from recap-ledger.js forBuild): with it, what was deleted still counts and global.allTime is added.
 function buildAll(db, year, rng = Math.random, opts = {}) {
   const { users = {}, messages = {}, dms = {}, gmsgs = {}, calllog = {}, friendships = {}, clips = {}, servers = {}, posts = {}, wordle = {}, contexto = {}, puzzle = {} } = db;
   const per = new Map();
@@ -253,6 +277,30 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
   for (const c of Object.values(clips)) if (CLIP_STATES.has(c.state) && inYear(c.createdAt, year) && users[c.owner]) of(c.owner).clips++;
   const postsBy = postStats(posts, users, year);
   const viewsBy = viewerStats(posts, users, year);
+
+  // Running totals: what a person did this year stays counted after they delete it, so each number is the larger of what is left and what was counted.
+  const led = opts.ledger && typeof opts.ledger === 'object' ? opts.ledger : null;
+  const G = led && led.year && typeof led.year === 'object' ? led.year : null;
+  if (led) {
+    for (const u of Object.values(users)) {
+      const c = u && !u.bot && u.recap && u.recap[year];
+      if (!c || typeof c !== 'object') continue;
+      const p = of(u.id);
+      p.messages = mx(p.messages, c.messages); p.files = mx(p.files, c.files);
+      p.callSeconds = mx(p.callSeconds, c.callSeconds); p.longestCall = mx(p.longestCall, c.longestCall); p.friends = mx(p.friends, c.friends);
+      mergeMap(p.hours, c.hours, Number); mergeMap(p.days, c.days, (k) => year + '-' + k); mergeMap(p.emoji, c.emoji);
+      if (c.posts || c.postLikes || c.postComments || c.postViews) {
+        const s = postsBy.get(u.id) || { posts: 0, likes: 0, comments: 0, views: 0, viewers: new Set(), song: null, songScore: -1, songAt: 0 };
+        s.posts = mx(s.posts, c.posts); s.likes = mx(s.likes, c.postLikes); s.comments = mx(s.comments, c.postComments); s.views = mx(s.views, c.postViews);
+        postsBy.set(u.id, s);
+      }
+      if (c.postsViewed || c.postsLiked || c.postsCommented || c.postsShared) {
+        const s = viewsBy.get(u.id) || { viewed: 0, liked: 0, commented: 0, shared: 0 };
+        s.viewed = mx(s.viewed, c.postsViewed); s.liked = mx(s.liked, c.postsLiked); s.commented = mx(s.commented, c.postsCommented); s.shared = mx(s.shared, c.postsShared);
+        viewsBy.set(u.id, s);
+      }
+    }
+  }
 
   const people = Object.values(users).filter((u) => !u.bot && !u.deleted);
   const rows = people.map((u) => {
@@ -289,6 +337,10 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
     if (song && song.kind === 'track' && song.title) { const key = song.title.trim().toLowerCase(); add(songs, key); if (!sample.has(key)) sample.set(key, { ...song, title: song.title.trim() }); }
     if (u.profileTheme && u.profileTheme !== 'custom') add(themes, u.profileTheme);
   }
+  if (G) { mergeMap(hours, G.hours, Number); mergeMap(days, G.days); mergeMap(emoji, G.emoji); } // everybody's, including accounts that are gone
+  const gx = (k, live) => (G ? mx(live, G[k]) : live);
+  const chat = chatStats(messages, dms, gmsgs, users, year);
+  if (G) for (const k of ['privateMessages', 'reactions', 'polls', 'pollVotes', 'wheels']) chat[k] = mx(chat[k], G[k]);
   const sum = (f) => rows.reduce((s, r) => s + f(r), 0);
   const tracked = (k) => (rows.some((r) => r[k] !== null) ? sum((r) => r[k] || 0) : null);
   const postSum = (k) => sum((r) => (postsBy.get(r.u.id) || {})[k] || 0);
@@ -296,19 +348,20 @@ function buildAll(db, year, rng = Math.random, opts = {}) {
   for (const { u } of rows) for (const v of (postsBy.get(u.id) || { viewers: [] }).viewers) postViewers.add(v);
   const topSongs = globalSongs(songs, sample, postsBy, rng);
   const global = {
-    year, users: people.length, joinedThisYear: people.filter((u) => inYear(u.createdAt, year)).length,
-    messages: sum((r) => r.p.messages), files: sum((r) => r.p.files), clips: sum((r) => r.p.clips),
-    posts: postSum('posts'), postLikes: postSum('likes'), postComments: postSum('comments'), postViews: postSum('views'), postViewers: postViewers.size,
+    year, users: people.length, joinedThisYear: gx('joined', people.filter((u) => inYear(u.createdAt, year)).length),
+    messages: gx('messages', sum((r) => r.p.messages)), files: gx('files', sum((r) => r.p.files)), clips: sum((r) => r.p.clips),
+    posts: gx('posts', postSum('posts')), postLikes: gx('postLikes', postSum('likes')), postComments: gx('postComments', postSum('comments')), postViews: gx('postViews', postSum('views')), postViewers: postViewers.size,
     scrolls: tracked('scrolls'),
-    activePeople: rows.filter((r) => r.p.messages > 0).length, ...chatStats(messages, dms, gmsgs, users, year),
+    activePeople: rows.filter((r) => r.p.messages > 0).length, ...chat,
     vcHours: Math.round(sum((r) => r.vcSeconds) / 3600), credits: tracked('credits'), quests: tracked('quests'),
     busiestDay: pickTop(days, rng), busiestHour: pickTop(hours, rng), topEmoji: pickTop(emoji, rng),
     topSong: topSongs[0] || null, topSongs, topTheme: pickTop(themes, rng),
     topServers: topServers(servers, users, year, { skip: opts.skipServer, listed: opts.listed }),
     supporters: topSupporters(users, year, opts.now),
-    friendships: friendshipsMade, serversCreated: Object.values(servers).filter((s) => inYear(s.createdAt, year)).length,
+    friendships: gx('friendships', friendshipsMade), serversCreated: gx('serversCreated', Object.values(servers).filter((s) => inYear(s.createdAt, year)).length),
     wordle: sum((r) => gameTotals(wordle[r.u.id], 'won')), contexto: sum((r) => gameTotals(contexto[r.u.id], 'won')), puzzle: sum((r) => gameTotals(puzzle[r.u.id], 'solved')),
-    badges: tracked('badges'), longestCallMin: Math.round(rows.reduce((m, r) => Math.max(m, r.longest), 0) / 60),
+    badges: tracked('badges'), longestCallMin: Math.round(Math.max(rows.reduce((m, r) => Math.max(m, r.longest), 0), G ? Number(G.longestCall) || 0 : 0) / 60),
+    ...(led ? { allTime: allTimeView(led.all, rng) } : {}), // everybody, every year so far: never reset
   };
   return { global, users: out };
 }

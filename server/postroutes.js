@@ -16,6 +16,7 @@ const express = require('express');
 const security = require('./security');
 const posts = require('./posts');
 const recap = require('./recap');
+const recapCount = require('./recap-ledger').shared; // the same running totals index.js loads and saves (nothing is counted until it is switched on)
 const follows = require('./follows');
 const avif = require('./avif');
 const { sniffImage, trimImage } = require('./images');
@@ -281,6 +282,7 @@ function create(deps) {
       for (const p of pics) pending.delete(p.id);
       if (clip) pending.delete(clip.id);
       db().posts[post.id] = post;
+      recapCount.post(post);
       store.save();
       res.json({ post: posts.view(post, viewCtx(me.id)) });
     }));
@@ -298,6 +300,7 @@ function create(deps) {
       const p = find(req, res);
       if (!p) return;
       const liked = posts.toggleLike(p, req.user.id);
+      if (liked) recapCount.postLiked(p, req.user.id, now());
       store.save();
       res.json({ liked, likes: p.likes.length });
     });
@@ -317,7 +320,7 @@ function create(deps) {
       if (!shareHits.allow(req.user.id)) return res.status(429).json({ error: 'Slow down' });
       const p = find(req, res);
       if (!p) return;
-      if (posts.markShared(p, req.user.id)) store.save();
+      if (posts.markShared(p, req.user.id)) { recapCount.postShared(p, req.user.id, now()); store.save(); }
       res.json({ shares: Array.isArray(p.shares) ? p.shares.length : 0 });
     });
 
@@ -330,7 +333,11 @@ function create(deps) {
       const key = req.user.id + ':' + p.id, t = now();
       if (p.authorId !== req.user.id && !(viewSeen.get(key) > t - VIEW_GAP_MS)) {
         viewSeen.set(key, t);
-        if (posts.markViewed(p, req.user.id, t)) store.save();
+        const knew = Array.isArray(p.viewers) && p.viewers.includes(req.user.id);
+        if (posts.markViewed(p, req.user.id, t)) {
+          recapCount.postViewed(p, req.user.id, t, !knew && p.viewers.includes(req.user.id));
+          store.save();
+        }
       }
       res.json({ ok: true });
     });
@@ -427,8 +434,10 @@ function create(deps) {
       const parent = req.body && req.body.parent !== undefined ? req.body.parent : null;
       const target = typeof parent === 'string' ? p.comments.find((c) => c.id === parent) : null;
       if (target && blockedEither(target.by, me.id)) return res.status(404).json({ error: 'That comment is gone' });
+      const firstComment = !p.comments.some((c) => c && c.by === me.id);
       const r = posts.addComment(p, { id: store.id(), by: me.id, text: req.body && req.body.text, parent, now: now() });
       if (r.error) return res.status(r.status || 400).json({ error: r.error });
+      recapCount.postCommented(p, me.id, now(), firstComment);
       store.save();
       res.json({ comment: posts.commentView(r.comment, viewCtx(me.id)), comments: p.comments.length });
     });

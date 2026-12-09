@@ -16,7 +16,7 @@ pub struct Config {
     pub turnstile_site_key: String,
     /// "Continue with Google" is set up (both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).
     pub google_login: bool,
-    /// Sign-up files an application for an admin to approve (APPLY_TO_JOIN; on unless NODE_ENV is "test").
+    /// Sign-up files an application for an admin to approve (APPLY_TO_JOIN; off unless set to on).
     pub apply_to_join: bool,
     /// The invite code of the server everyone starts in (DEFAULT_SERVER_INVITE, "aduna" when unset); None when it is off.
     pub default_server_invite: Option<String>,
@@ -54,7 +54,7 @@ impl Config {
             turnstile: !trimmed("TURNSTILE_SECRET").is_empty() && !trimmed("TURNSTILE_SITE_KEY").is_empty(),
             turnstile_site_key: trimmed("TURNSTILE_SITE_KEY"),
             google_login: !trimmed("GOOGLE_CLIENT_ID").is_empty() && !trimmed("GOOGLE_CLIENT_SECRET").is_empty(),
-            apply_to_join: if apply.is_empty() { var("NODE_ENV").as_deref() != Some("test") } else { !matches!(apply.as_str(), "off" | "0" | "false" | "no") },
+            apply_to_join: if apply.is_empty() { false } else { !matches!(apply.as_str(), "off" | "0" | "false" | "no") },
             default_server_invite: Some(default_invite).filter(|code| !code.is_empty() && code != "off"),
             adsense_client: text("ADSENSE_CLIENT"),
             status_notice_url: text("STATUS_NOTICE_URL"),
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn sign_up_options_follow_the_environment() {
         let c = with(&[]);
-        assert!(c.apply_to_join && !c.google_login && c.turnstile_site_key.is_empty());
+        assert!(!c.apply_to_join && !c.google_login && c.turnstile_site_key.is_empty());
         assert_eq!(c.default_server_invite.as_deref(), Some("aduna"));
         assert!(!with(&[("NODE_ENV", "test")]).apply_to_join);
         assert!(with(&[("NODE_ENV", "test"), ("APPLY_TO_JOIN", "Yes")]).apply_to_join);
