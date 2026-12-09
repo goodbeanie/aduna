@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::config::Config;
 use crate::ipbans::IpBans;
-use crate::limits::Limits;
+use crate::limits::{Limits, RateWindow};
 use crate::session::verify_token;
 use crate::text::truthy;
 
@@ -20,6 +20,10 @@ pub struct AppState {
     ip_ban_saves: Arc<tokio::sync::Mutex<()>>,
     /// (when it was counted, how many people) for the home page's member goal.
     pub member_count: Arc<Mutex<(i64, usize)>>,
+    /// Username checks per address on the sign-up screen. Memory only.
+    pub name_checks: Arc<RateWindow>,
+    /// (when it was counted, the sign-up bar's numbers) for the Founding Member bar.
+    pub founding_bar: Arc<Mutex<(i64, Option<Value>)>>,
 }
 
 impl AppState {
@@ -34,6 +38,8 @@ impl AppState {
             ip_bans: Arc::new(RwLock::new(IpBans::default())),
             ip_ban_saves: Arc::new(tokio::sync::Mutex::new(())),
             member_count: Arc::new(Mutex::new((0, 0))),
+            name_checks: Arc::new(RateWindow::new(60.0, 60_000)),
+            founding_bar: Arc::new(Mutex::new((0, None))),
         }
     }
 

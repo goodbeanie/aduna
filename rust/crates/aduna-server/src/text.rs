@@ -97,6 +97,11 @@ pub fn clean_name(v: Option<&Value>, max: usize, what: &str) -> Result<String, S
     Ok(s.to_string())
 }
 
+/// `s.replace(/\s+/g, ' ').trim()`: runs of white space become one space.
+pub fn collapse_spaces(s: &str) -> String {
+    s.split(crate::email::js_space).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 pub fn random_hex<const N: usize>() -> String {
     let mut bytes = [0u8; N];
     rand::thread_rng().fill_bytes(&mut bytes);
@@ -154,6 +159,13 @@ mod tests {
             assert_eq!(clean_name(Some(&json!(bad)), 40, "Name"), Err("Name cannot contain < or > or control characters".into()));
         }
         assert_eq!(clean_name(Some(&json!("   ")), 40, "Name"), Ok(String::new()));
+    }
+
+    #[test]
+    fn spaces_collapse_and_the_ends_are_trimmed() {
+        assert_eq!(collapse_spaces("  a \t b\n\n c  "), "a b c");
+        assert_eq!(collapse_spaces("a\u{a0}\u{3000}b"), "a b");
+        assert_eq!(collapse_spaces(" \n "), "");
     }
 
     #[test]

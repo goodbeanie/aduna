@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::email::{clean_email, email_key};
+use crate::email::{clean_email, email_key, js_space};
 
 pub struct Config {
     pub port: u16,
@@ -13,6 +13,13 @@ pub struct Config {
     pub csp_mode: String,
     pub tax_collect_in: bool,
     pub turnstile: bool,
+    pub turnstile_site_key: String,
+    /// "Continue with Google" is set up (both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).
+    pub google_login: bool,
+    /// Sign-up files an application for an admin to approve (APPLY_TO_JOIN; on unless NODE_ENV is "test").
+    pub apply_to_join: bool,
+    /// The invite code of the server everyone starts in (DEFAULT_SERVER_INVITE, "aduna" when unset); None when it is off.
+    pub default_server_invite: Option<String>,
     pub adsense_client: String,
     pub status_notice_url: String,
     /// IP_BAN=off is the way back in if a mistake ever blocks everybody.
@@ -34,6 +41,9 @@ impl Config {
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
         let var = |k: &str| get(k).filter(|v| !v.is_empty());
         let text = |k: &str| var(k).unwrap_or_default();
+        let trimmed = |k: &str| text(k).trim_matches(js_space).to_string();
+        let apply = trimmed("APPLY_TO_JOIN").to_lowercase();
+        let default_invite = get("DEFAULT_SERVER_INVITE").map_or_else(|| "aduna".to_string(), |v| v.trim_matches(js_space).to_lowercase());
         Self {
             port: var("PORT").and_then(|p| p.parse().ok()).unwrap_or(3000),
             client_dist: PathBuf::from(var("CLIENT_DIST").unwrap_or_else(|| "client/dist".into())),
@@ -41,7 +51,11 @@ impl Config {
             mailer_enabled: var("BREVO_API_KEY").is_some() || (var("GMAIL_USER").is_some() && var("GMAIL_APP_PASSWORD").is_some()) || var("RESEND_API_KEY").is_some(),
             csp_mode: var("CSP_MODE").unwrap_or_else(|| "enforce".into()).to_lowercase(),
             tax_collect_in: var("TAX_COLLECT_IN").is_some(),
-            turnstile: var("TURNSTILE_SECRET").is_some() && var("TURNSTILE_SITE_KEY").is_some(),
+            turnstile: !trimmed("TURNSTILE_SECRET").is_empty() && !trimmed("TURNSTILE_SITE_KEY").is_empty(),
+            turnstile_site_key: trimmed("TURNSTILE_SITE_KEY"),
+            google_login: !trimmed("GOOGLE_CLIENT_ID").is_empty() && !trimmed("GOOGLE_CLIENT_SECRET").is_empty(),
+            apply_to_join: if apply.is_empty() { var("NODE_ENV").as_deref() != Some("test") } else { !matches!(apply.as_str(), "off" | "0" | "false" | "no") },
+            default_server_invite: Some(default_invite).filter(|code| !code.is_empty() && code != "off"),
             adsense_client: text("ADSENSE_CLIENT"),
             status_notice_url: text("STATUS_NOTICE_URL"),
             ip_ban_on: !matches!(text("IP_BAN").trim().to_lowercase().as_str(), "off" | "0" | "false" | "no"),
@@ -107,6 +121,25 @@ mod tests {
             let c = Config::from_lookup(|k| (k == "MEMBER_GOAL").then(|| v.to_string()));
             assert_eq!(c.member_goal, 1000, "{v}");
         }
+    }
+
+    #[test]
+    fn sign_up_options_follow_the_environment() {
+        let c = with(&[]);
+        assert!(c.apply_to_join && !c.google_login && c.turnstile_site_key.is_empty());
+        assert_eq!(c.default_server_invite.as_deref(), Some("aduna"));
+        assert!(!with(&[("NODE_ENV", "test")]).apply_to_join);
+        assert!(with(&[("NODE_ENV", "test"), ("APPLY_TO_JOIN", "Yes")]).apply_to_join);
+        assert!(!with(&[("APPLY_TO_JOIN", " OFF ")]).apply_to_join);
+        assert_eq!(with(&[("DEFAULT_SERVER_INVITE", " Lobby ")]).default_server_invite.as_deref(), Some("lobby"));
+        for off in ["off", "OFF", "  "] {
+            let c = Config::from_lookup(|k| (k == "DEFAULT_SERVER_INVITE").then(|| off.to_string()));
+            assert_eq!(c.default_server_invite, None, "{off:?}");
+        }
+        let c = with(&[("GOOGLE_CLIENT_ID", "id"), ("GOOGLE_CLIENT_SECRET", " "), ("TURNSTILE_SECRET", "s"), ("TURNSTILE_SITE_KEY", " key ")]);
+        assert!(!c.google_login);
+        assert_eq!((c.turnstile, c.turnstile_site_key.as_str()), (true, "key"));
+        assert!(with(&[("GOOGLE_CLIENT_ID", "id"), ("GOOGLE_CLIENT_SECRET", "secret")]).google_login);
     }
 
     #[test]
