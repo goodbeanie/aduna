@@ -1225,5 +1225,19 @@
       { "title": "Bug fixes", "text": "The server badge no longer overlaps the boosted ring around a server icon. YouTube links in server channels show their title and thumbnail again. The save bar in Settings no longer cuts off what scrolls under it." },
       { "title": "More bug fixes", "text": "The camera on your avatar now matches its rounded shape. The pronoun suggestions no longer sit right against the box. The layout preset buttons no longer look like success messages." }
     ]
+  },
+  {
+    "id": "2026.12.8.2",
+    "date": "2026-12-08",
+    "title": "Chat history, whole-chat search and Posts changes",
+    "features": ["social-posts"],
+    "items": [
+      { "title": "Older messages load as you scroll", "text": "A chat opens with its newest messages. Scroll to the top, or press Load older messages, to get the ones before. They are dropped again when you leave the chat, so a long chat no longer stays in memory." },
+      { "title": "Search covers the whole chat", "text": "Searching a chat now looks through every message, not just the ones already loaded. If older messages can’t be fetched, the search says it only covered part of the chat and offers a retry." },
+      { "title": "Your messages in Storage", "text": "Settings > Storage now lists the messages you wrote, with the date, where it is and the chat type. Filter by chat type and delete only that type. This replaces the Clear messages button." },
+      { "title": "Posts opens on its own page", "text": "The Shortcuts button and links to posts or profiles now open /posts as a separate page instead of showing the feed inside the app." },
+      { "title": "One sound setting in Posts", "text": "Songs and videos now share one sound setting, which is off until you turn it on. On wide screens the buttons are the same height on every post." },
+      { "title": "Interested and Not interested", "text": "The … menu on someone else’s post has Interested and Not interested. For you shows more or less from that author and those hashtags, and leaves out posts marked Not interested. Only you see your choice." }
+    ]
   }
 ]
