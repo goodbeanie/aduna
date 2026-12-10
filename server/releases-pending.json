@@ -1256,5 +1256,14 @@
     "items": [
       { "title": "Numbers and a graph on the admin Overview", "text": "Admins can pick Day, Month, Year or All time and see people joined, people who sent a message, messages, posts, servers created, credit purchases and revenue. Click a number or use the Graph menu to change what the graph shows." }
     ]
+  },
+  {
+    "id": "2026.12.10",
+    "date": "2026-12-10",
+    "title": "Pick days in the admin numbers",
+    "items": [
+      { "title": "Look at specific days", "text": "The admin numbers have a new Pick days option. Choose a start and end date (or the same day twice) to see the numbers and graph for just those days." },
+      { "title": "Applications removed from the admin page", "text": "The Applications tab and its count are gone, since signing up no longer needs approval." }
+    ]
   }
 ]
