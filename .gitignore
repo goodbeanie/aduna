@@ -27,3 +27,8 @@ ad/
 footage-assets/
 README.md.new
 security-scan.txt
+
+# test scripts that only run on this PC
+check-*.bat
+security-scan.bat
+test-*.bat
