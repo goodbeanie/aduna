@@ -13,6 +13,14 @@ import './sharesheet.css';
 const wrapDm = (text) => JSON.stringify({ v: 1, t: text, a: [] }); // the envelope Aduna's DMs use
 const firstText = (s) => (s.channels || []).find((c) => (c.type || 'text') === 'text');
 const nameOf = (u) => u.displayName || u.username || 'Someone';
+// Who this device shared with last, newest first, so they show up at the front of the lists. Read once when the sheet opens so the tiles do not jump around while you tap.
+const RECENT_KEY = 'aduna.share.recent';
+const readRecent = () => { try { const a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 40) : []; } catch { return []; } };
+const rememberRecent = (id) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readRecent().filter((x) => x !== id)].slice(0, 40))); } catch { /* storage is blocked: the order just stays as it was */ } };
+const byRecent = (list, recent) => {
+  const rank = (x) => { const i = recent.indexOf(x.id); return i < 0 ? 1e9 : i; };
+  return list.map((x, i) => [x, i]).sort((a, b) => (rank(a[0]) - rank(b[0])) || a[1] - b[1]).map((p) => p[0]);
+};
 
 const LinkIcon = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 14a4.500 4.500 0 0 0 6.400.4l3-3a4.500 4.500 0 0 0-6.400-6.400l-1.100 1.100" /><path d="M14 10a4.500 4.500 0 0 0-6.400-.4l-3 3a4.500 4.500 0 0 0 6.400 6.400l1.100-1.100" /></svg>;
 const MoreIcon = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.900" /><circle cx="12" cy="12" r="1.900" /><circle cx="19" cy="12" r="1.900" /></svg>;
@@ -25,6 +33,8 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
   const [friends, setFriends] = useState(null);
   const [servers, setServers] = useState(null);
   const [q, setQ] = useState('');
+  const [note, setNote] = useState(''); // an optional message that goes out right after the shared thing
+  const recent = useRef(readRecent());
   const [done, setDone] = useState({}); // id -> 'sending' | 'sent'
   const [unlock, setUnlock] = useState(null); // { f, pw, busy, err } when this browser does not hold the message key yet
   const [manual, setManual] = useState(false); // the clipboard was blocked: show the link to copy by hand
@@ -49,6 +59,7 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
 
   const toFriend = async (f) => {
     if (done[f.id]) return;
+    const extra = note.trim();
     mark(f.id, 'sending');
     try {
       await keyReady.current;
@@ -58,7 +69,13 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
       if (!f.publicKey) throw new Error(nameOf(f) + ' has not set up messages yet.');
       const enc = await encryptFor(key.current, f.publicKey, wrapDm(sent));
       await emitAck(socket(), 'dm:send', { to: f.id, ...enc, files: [] });
-      mark(f.id, 'sent'); onShared();
+      mark(f.id, 'sent'); onShared(); rememberRecent(f.id);
+      if (extra) {
+        try {
+          const encNote = await encryptFor(key.current, f.publicKey, wrapDm(extra));
+          await emitAck(socket(), 'dm:send', { to: f.id, ...encNote, files: [] });
+        } catch { toast('Shared, but your message did not send', 'error'); }
+      }
     } catch (e) { mark(f.id, ''); toast(e.message || 'Could not send', 'error'); }
   };
   const unlockNow = async () => {
@@ -78,12 +95,14 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
   };
   const toServer = async (s) => {
     if (done[s.id]) return;
+    const extra = note.trim();
     mark(s.id, 'sending');
     try {
       const ch = firstText(s);
       await emitAck(socket(), 'message:send', { channelId: ch.id, content: sent });
-      mark(s.id, 'sent'); onShared();
+      mark(s.id, 'sent'); onShared(); rememberRecent(s.id);
       toast(`Sent to ${s.name} #${ch.name || 'channel'}`);
+      if (extra) await emitAck(socket(), 'message:send', { channelId: ch.id, content: extra }).catch(() => toast('Shared, but your message did not send', 'error'));
     } catch (e) { mark(s.id, ''); toast(e.message || 'Could not send', 'error'); }
   };
   const copy = async () => {
@@ -104,8 +123,8 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
   };
 
   const ql = q.trim().toLowerCase();
-  const fl = (friends || []).filter((f) => !ql || (nameOf(f) + ' ' + (f.username || '')).toLowerCase().includes(ql));
-  const sl = (servers || []).filter((s) => !ql || String(s.name).toLowerCase().includes(ql));
+  const fl = byRecent(friends || [], recent.current).filter((f) => !ql || (nameOf(f) + ' ' + (f.username || '')).toLowerCase().includes(ql));
+  const sl = byRecent(servers || [], recent.current).filter((s) => !ql || String(s.name).toLowerCase().includes(ql));
   const many = (friends || []).length + (servers || []).length > 8;
 
   const tile = (id, label, avatar, onClick) => (
@@ -150,6 +169,7 @@ export default function ShareSheet({ link, text, message, title, what = 'link', 
             {draft.err && <p className="ss-err">{draft.err}</p>}
           </div>
         )}
+        <input className="ss-msg" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Add a message (optional)" aria-label="Message to send with it" />
         {many && <input className="ss-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search friends and servers" aria-label="Search friends and servers" />}
 
         <div className="ss-label">Friends</div>
