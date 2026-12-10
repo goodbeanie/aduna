@@ -1265,5 +1265,15 @@
       { "title": "Look at specific days", "text": "The admin numbers have a new Pick days option. Choose a start and end date (or the same day twice) to see the numbers and graph for just those days." },
       { "title": "Applications removed from the admin page", "text": "The Applications tab and its count are gone, since signing up no longer needs approval." }
     ]
+  },
+  {
+    "id": "2026.12.10.2",
+    "date": "2026-12-10",
+    "title": "Add a message when you share",
+    "items": [
+      { "title": "Message with a share", "text": "The share sheet has a new box, Add a message (optional). Whatever you write is sent right after the link to each friend or server you pick. Messages to friends stay encrypted." },
+      { "title": "Recent shares first", "text": "The people and servers you shared with last now show first in the share sheet. The order is kept on that device." },
+      { "title": "Share sheet row", "text": "The row of friends and servers no longer scrolls up and down, only sideways." }
+    ]
   }
 ]
