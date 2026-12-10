@@ -1302,32 +1302,43 @@ function Log() {
 
 // ---------- overview ----------
 // The numbers for a window you pick. The server does the counting (GET /api/admin/stats); admins only, so this is never drawn for moderators.
-const RANGES = [['day', 'Day'], ['month', 'Month'], ['year', 'Year'], ['all', 'All time']];
+const RANGES = [['day', 'Day'], ['month', 'Month'], ['year', 'Year'], ['all', 'All time'], ['custom', 'Pick days']];
 const RANGE_NOTE = { day: 'The last 24 hours, hour by hour', month: 'The last 30 days, day by day', year: 'The last 12 months, month by month', all: 'Everything since the first account, month by month' };
+const STEP_NOTE = { hour: 'hour by hour', day: 'day by day', month: 'month by month' };
 const CHARTS = [['newPeople', 'People joined'], ['activePeople', 'People who sent a message'], ['messages', 'Messages (all)'], ['serverMessages', 'Messages in servers'], ['dmMessages', 'Messages in DMs'], ['groupMessages', 'Messages in groups'], ['posts', 'Posts'], ['newServers', 'Servers created'], ['sales', 'Credit purchases']];
 const num = (n) => (Number(n) || 0).toLocaleString();
 const money = (cents, cur) => {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: String(cur).toUpperCase() }).format((cents || 0) / 100); } catch { return `${((cents || 0) / 100).toFixed(2)} ${String(cur).toUpperCase()}`; }
 };
+const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function Stats() {
   const { say } = useAdm();
   const [range, setRange] = useState('month');
+  const [from, setFrom] = useState(todayLocal); // the days to look at when the range is "Pick days"; a single day is from = to
+  const [to, setTo] = useState(todayLocal);
   const [chart, setChart] = useState('newPeople');
   const [data, setData] = useState(null); // null while loading, false if it failed
   useEffect(() => {
+    if (range === 'custom' && !from) return undefined;
     let live = true;
     setData(null);
-    api('/admin/stats?range=' + range).then((r) => { if (live) setData(r); }).catch((e) => { if (live) { setData(false); say(e.message, 'error'); } });
+    const q = range === 'custom' ? `custom&from=${from}&to=${to || from}&tz=${new Date().getTimezoneOffset()}` : range;
+    api('/admin/stats?range=' + q).then((r) => { if (live) setData(r); }).catch((e) => { if (live) { setData(false); say(e.message, 'error'); } });
     return () => { live = false; };
-  }, [range, say]);
+  }, [range, from, to, say]);
   const t = data && data.totals;
   const revenue = t ? Object.entries(t.revenue || {}) : [];
+  const step = (data && data.step) || { day: 'hour', month: 'day' }[range] || 'month';
   const edgeLabel = (e) => {
     const d = new Date(e);
-    if (range === 'day') return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' });
-    if (range === 'month') return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    if (step === 'hour') return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' });
+    if (step === 'day') return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
     return d.toLocaleDateString([], { month: 'short', year: 'numeric' });
   };
+  const dayName = (s) => new Date(`${s}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  const note = range === 'custom'
+    ? (!to || to === from ? dayName(from) : `${dayName(from < to ? from : to)} to ${dayName(from < to ? to : from)}`) + `, ${STEP_NOTE[step]}`
+    : RANGE_NOTE[range];
   const options = data && data.series
     ? [...CHARTS, ...Object.keys(data.revenueSeries || {}).map((cur) => ['rev:' + cur, `Revenue before tax (${cur.toUpperCase()})`])]
     : CHARTS;
@@ -1356,7 +1367,21 @@ function Stats() {
           {RANGES.map(([v, name]) => <button key={v} type="button" className={'adm-chip' + (range === v ? ' on' : '')} aria-pressed={range === v} onClick={() => setRange(v)}>{name}</button>)}
         </div>
       </div>
-      <p className="adm-muted" style={{ margin: 0 }}>{RANGE_NOTE[range]}. Click a number to graph it, or pick one below the graph.</p>
+      {range === 'custom' && (
+        <div className="adm-range">
+          <label className="adm-field adm-date"><span>From</span>
+            <input className="adm-input" type="date" value={from} max={todayLocal()} onChange={(e) => { const v = e.target.value; setFrom(v); if (v && (!to || to < v)) setTo(v); }} />
+          </label>
+          <label className="adm-field adm-date"><span>To</span>
+            <input className="adm-input" type="date" value={to} min={from || undefined} max={todayLocal()} onChange={(e) => setTo(e.target.value)} />
+          </label>
+          <div className="adm-subtabs">
+            <button type="button" className="adm-chip" onClick={() => { const d = new Date(); const y = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1); const s = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`; setFrom(s); setTo(s); }}>Yesterday</button>
+            <button type="button" className="adm-chip" onClick={() => { const s = todayLocal(); setFrom(s); setTo(s); }}>Today</button>
+          </div>
+        </div>
+      )}
+      <p className="adm-muted" style={{ margin: 0 }}>{note}. Click a number to graph it, or pick one below the graph.</p>
       {data === null && <p className="adm-muted">Loading…</p>}
       {data === false && <p className="adm-muted">The numbers could not be loaded.</p>}
       {t && (

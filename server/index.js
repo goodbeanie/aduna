@@ -4801,7 +4801,24 @@ app.get('/api/admin/summary', auth, reviewOnly, (req, res) => {
 // ----- admin stats: the same numbers over a window you pick (day, month, year, all time) -----
 // day = the last 24 hours in hourly steps, month = the last 30 days in daily steps, year = the last 12 calendar months, all = every month since the first record
 // (the chart keeps the latest 60 months; the totals always cover everything). Admins only: moderators never see numbers about accounts.
-const STAT_RANGES = ['day', 'month', 'year', 'all'];
+const STAT_RANGES = ['day', 'month', 'year', 'all', 'custom'];
+const STAT_STEP = { day: 'hour', month: 'day', year: 'month', all: 'month' };
+// custom = a stretch of days the admin picks (from and to are YYYY-MM-DD in the admin's own time zone, tz is the browser's getTimezoneOffset()).
+// One day is shown hour by hour, up to 62 days day by day, anything longer month by month.
+function statCustomEdges(start, end) {
+  const H = 3600_000, D = 24 * H;
+  const monthStart = (ts) => { const x = new Date(ts); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1); };
+  const addMonths = (ts, n) => { const x = new Date(ts); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + n, 1); };
+  const days = Math.max(1, Math.round((end - start) / D));
+  if (days <= 1) return { step: 'hour', edges: Array.from({ length: 25 }, (_, i) => start + i * H) };
+  if (days <= 62) return { step: 'day', edges: Array.from({ length: days + 1 }, (_, i) => start + i * D) };
+  let first = monthStart(start);
+  const last = addMonths(monthStart(end - 1), 1);
+  first = Math.max(first, addMonths(last, -60));
+  const edges = [];
+  for (let m = first; m <= last; m = addMonths(m, 1)) edges.push(m);
+  return { step: 'month', edges };
+}
 function statEdges(range, t, earliest) {
   const H = 3600_000, D = 24 * H;
   const monthStart = (ts) => { const x = new Date(ts); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1); };
@@ -4821,9 +4838,29 @@ app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
   const isBot = (id) => !!d.users[id]?.bot;
   const people = Object.values(d.users).filter((u) => !u.bot);
   const earliest = people.reduce((m, u) => (u.createdAt && u.createdAt < m ? u.createdAt : m), t);
-  const edges = statEdges(range, t, earliest);
+  let edges, step = STAT_STEP[range], since, until = t, picked = null;
+  if (range === 'custom') {
+    const tz = Math.max(-840, Math.min(840, Math.trunc(Number(req.query.tz)) || 0));
+    const dayStart = (s) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+      if (!m) return null;
+      const ms = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+      const back = new Date(ms);
+      if (back.getUTCFullYear() !== +m[1] || back.getUTCMonth() !== +m[2] - 1 || back.getUTCDate() !== +m[3]) return null; // 2026-02-31 and the like
+      return ms + tz * 60_000;
+    };
+    let a = dayStart(req.query.from), b = dayStart(req.query.to || req.query.from);
+    if (a === null || b === null) return res.status(400).json({ error: 'Pick a valid date.' });
+    if (b < a) [a, b] = [b, a];
+    const end = b + 24 * 3600_000;
+    ({ step, edges } = statCustomEdges(a, end));
+    since = a; until = end - 1;
+    picked = { from: a, to: b };
+  } else {
+    edges = statEdges(range, t, earliest);
+    since = range === 'all' ? 0 : edges[0];
+  }
   const buckets = edges.length - 1;
-  const since = range === 'all' ? 0 : edges[0];
   const slot = (ts) => { // which bucket a time falls in, or -1 for before the chart
     if (ts < edges[0] || ts >= edges[buckets]) return -1;
     let lo = 0, hi = buckets - 1;
@@ -4834,7 +4871,7 @@ app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
     const series = new Array(buckets).fill(0); let total = 0;
     for (const r of list) {
       const ts = tsOf(r);
-      if (!Number.isFinite(ts) || ts < since || ts > t || (keep && !keep(r))) continue;
+      if (!Number.isFinite(ts) || ts < since || ts > until || (keep && !keep(r))) continue;
       total++;
       const i = slot(ts); if (i >= 0) series[i]++;
     }
@@ -4852,7 +4889,7 @@ app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
   const activeBy = Array.from({ length: buckets }, () => new Set()); // people who sent something in each step of the chart
   for (const [list, who] of [[d.messages, (m) => m.authorId], [d.dms, (m) => m.from], [d.gmsgs, (m) => m.from]]) {
     for (const m of Object.values(list || {})) {
-      if (m.system || !(m.createdAt >= since && m.createdAt <= t)) continue;
+      if (m.system || !(m.createdAt >= since && m.createdAt <= until)) continue;
       const id = who(m); if (!id || isBot(id)) continue;
       active.add(id);
       const i = slot(m.createdAt); if (i >= 0) activeBy[i].add(id);
@@ -4861,7 +4898,7 @@ app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
   const revenue = {}; // cents before tax, per currency (one number per currency: they are never added together)
   const revenueSeries = {}; // the same, per step of the chart
   for (const p of Object.values(d.payments || {})) {
-    if (p.reversed || !(p.createdAt >= since && p.createdAt <= t)) continue;
+    if (p.reversed || !(p.createdAt >= since && p.createdAt <= until)) continue;
     const cur = String(p.currency || 'usd').toLowerCase();
     const net = Math.max(0, (p.cents || 0) - (p.tax || 0));
     revenue[cur] = (revenue[cur] || 0) + net;
@@ -4870,7 +4907,7 @@ app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
   }
   const sum = (...a) => a[0].map((_, i) => a.reduce((n, x) => n + x[i], 0));
   res.json({
-    range, from: since || (earliest < t ? earliest : null), to: t, edges: edges.slice(0, -1),
+    range, step, from: picked ? picked.from : since || (earliest < t ? earliest : null), to: picked ? picked.to : t, edges: edges.slice(0, -1),
     totals: {
       newPeople: signups.total, activePeople: active.size, messages: sv.total + dm.total + gr.total,
       serverMessages: sv.total, dmMessages: dm.total, groupMessages: gr.total,
