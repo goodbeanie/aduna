@@ -1275,5 +1275,19 @@
       { "title": "Recent shares first", "text": "The people and servers you shared with last now show first in the share sheet. The order is kept on that device." },
       { "title": "Share sheet row", "text": "The row of friends and servers no longer scrolls up and down, only sideways." }
     ]
+  },
+  {
+    "id": "2026.12.10.3",
+    "date": "2026-12-10",
+    "title": "New notification look on Android and desktop",
+    "desktop": "1.4.122",
+    "android": "2026.12.10.2302",
+    "items": [
+      { "title": "Android notifications look like the rest of your phone", "text": "The Android app now shows normal Android notifications with the sender’s profile picture, or their first letter on grey if they have none. Several messages stack under one notification you can expand. This needs the new Android version." },
+      { "title": "Server messages say where they are from", "text": "A notification for a server message is titled with the server and channel, like “Hub - #general”, and mentions show as @Name. A DM shows the person’s name and a group chat shows the group’s name." },
+      { "title": "Longer text on Android", "text": "Expand a notification in the Android app to read up to 800 characters of a channel message or DM. For DMs this only works if the person you are writing to left “Show message text in notifications” on." },
+      { "title": "Desktop cards match the phone", "text": "In the desktop app, notification cards now show the sender’s picture, a one-line title and the message, on a frosted glass background tinted with your theme. This needs desktop 1.4.122." },
+      { "title": "Read the whole message on desktop", "text": "If a desktop notification card cuts the message off, press the arrow at the bottom to show all of it. The card stays open until you close it." }
+    ]
   }
 ]
