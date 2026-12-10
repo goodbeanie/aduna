@@ -1248,5 +1248,13 @@
       { "title": "Sign up straight away", "text": "New accounts are made right away. Sign-up no longer files an application or asks why you want to join." },
       { "title": "Recap numbers keep what you did", "text": "The yearly recap now counts messages, posts, likes, comments, views, calls, friends and servers as they happen. Deleting a message, a post, a chat or an account afterwards no longer lowers the numbers. Each year starts again from zero on 1 January." }
     ]
+  },
+  {
+    "id": "2026.12.9.2",
+    "date": "2026-12-09",
+    "title": "Admin numbers and graph",
+    "items": [
+      { "title": "Numbers and a graph on the admin Overview", "text": "Admins can pick Day, Month, Year or All time and see people joined, people who sent a message, messages, posts, servers created, credit purchases and revenue. Click a number or use the Graph menu to change what the graph shows." }
+    ]
   }
 ]
