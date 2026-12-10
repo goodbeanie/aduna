@@ -3,7 +3,7 @@ const assert = require('assert');
 const Module = require('module');
 // Normally `npm install` provides quickjs-emscripten. If it is missing, fall back to a copy that happens to be installed on this machine.
 try { require.resolve('quickjs-emscripten'); } catch {
-  const fb = (process.env.QJS_FALLBACK || '/home/claude/.npm-global/lib/node_modules/@mermaid-js/mermaid-cli/node_modules');
+  const fb = (process.env.QJS_FALLBACK || '');
   process.env.NODE_PATH = fb; Module._initPaths();
 }
 const S = require('./sandbox');
