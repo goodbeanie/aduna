@@ -1,6 +1,6 @@
 // Tests for server/push.js (no database needed): node server/push-test.js
 const assert = require('assert');
-const { createPush, cleanLook, cleanPrefs, cleanSub, DEFAULT_PREFS } = require('./push');
+const { createPush, cleanLook, cleanPrefs, cleanSub, DEFAULT_PREFS, CARD_TEXT } = require('./push');
 
 const goodSub = (n = 1) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/' + n, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } });
 
@@ -102,8 +102,9 @@ assert.deepStrictEqual(cleanPrefs({ calls: false }, { ...DEFAULT_PREFS, dm: fals
     assert.strictEqual(cleanLook({ icon: '/api/images/../../etc/passwd' }).icon, undefined);
     assert.strictEqual(cleanLook({ sender: 'x'.repeat(100) }).sender.length, 40);
     assert.deepStrictEqual(cleanLook({ card: { title: 'Hub - #general', body: '@Sam hi', icon: '/api/images/sam123' } }).card, { title: 'Hub - #general', body: '@Sam hi', icon: '/api/images/sam123' });
-    const longCard = cleanLook({ card: { title: 'T'.repeat(200), body: 'B'.repeat(500), icon: 'https://evil.example/x.png' } }).card;
-    assert.ok(longCard.title.length <= 80 && longCard.body.length <= 240 && longCard.icon === undefined, 'card text is clipped and foreign pictures dropped');
+    const longCard = cleanLook({ card: { title: 'T'.repeat(200), body: 'B'.repeat(2000), icon: 'https://evil.example/x.png' } }).card;
+    assert.ok(longCard.title.length <= 80 && longCard.body.length === CARD_TEXT && longCard.icon === undefined, 'card text is clipped and foreign pictures dropped');
+    assert.strictEqual(cleanLook({ card: { body: 'B'.repeat(600) } }).card.body.length, 600, 'a long message fits on the card whole');
     assert.strictEqual(cleanLook({ card: { title: 5, icon: '/x' } }).card, undefined, 'an empty card is left out');
     const seen = [];
     const lp = createPush({ users: () => users, save() {}, enabled: true, sender: async (sub, body) => { seen.push(JSON.parse(body)); } });
@@ -142,6 +143,11 @@ assert.deepStrictEqual(cleanPrefs({ calls: false }, { ...DEFAULT_PREFS, dm: fals
     assert.strictEqual(cu.b.pushSubs.find((s) => s.fcm === 'H'.repeat(40)).cardUi, true);
     assert.strictEqual(cu.b.pushSubs.find((s) => s.fcm === 'I'.repeat(40)).cardUi, undefined);
     assert.strictEqual(cu.b.pushSubs.find((s) => s.fcm === 'F'.repeat(40)).cardUi, undefined, 'older registrations keep the system notification');
+    // the card part only goes to the app; browsers get the same push without it (Web Push has no room for the long text)
+    sent.length = 0;
+    await cp.send('b', 'mention', { title: 'Sam', body: 'Hub \u00b7 #general\nhi', card: { title: 'Hub - #general', body: 'x'.repeat(700) } });
+    assert.ok(sent.filter((s) => s.sub.startsWith('fcm:')).every((s) => s.body.card && s.body.card.body.length === 700), 'apps get the card');
+    assert.ok(sent.filter((s) => !s.sub.startsWith('fcm:')).every((s) => s.body.card === undefined && s.body.title === 'Sam'), 'browsers do not');
   }
 
   // status notices: every account's devices (switches and Do Not Disturb do not apply) plus signed-out devices, each endpoint once

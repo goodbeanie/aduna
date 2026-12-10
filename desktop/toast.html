@@ -13,35 +13,61 @@
   html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
   #stack { width: 388px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .card {
-    position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 13px 14px; border-radius: 14px; cursor: pointer;
-    background: var(--raised); color: var(--text); font: 14px/1.35 var(--font);
-    box-shadow: 0 8px 28px rgba(0,0,0,.24), inset 0 0 0 1px var(--line);
+    position: relative; isolation: isolate; overflow: hidden; display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; cursor: pointer;
+    background: color-mix(in srgb, var(--raised) 95%, transparent); color: var(--text); font: 14px/1.35 var(--font);
+    box-shadow: 0 10px 30px rgba(0,0,0,.28), inset 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent);
     animation: in .28s cubic-bezier(.2,.8,.2,1) both; transition: opacity .2s ease, transform .2s ease;
   }
+  /* Glass: a blurred copy of the screen behind the card (main.js takes it), under a see-through wash of the theme colour */
+  .glass { position: absolute; inset: -30px; z-index: -1; background-repeat: no-repeat; filter: blur(22px) saturate(1.5); opacity: 0; transition: opacity .25s ease; pointer-events: none; }
+  .card.has-bd { background: transparent; box-shadow: 0 10px 30px rgba(0,0,0,.28); }
+  .card.has-bd .glass { opacity: 1; }
+  .card.has-bd::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    background: color-mix(in srgb, var(--raised) 58%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--head) 14%, transparent), inset 0 1px 0 rgba(255,255,255,.18);
+  }
   .card:hover { background: color-mix(in srgb, var(--head) 4%, var(--raised)); }
+  .card.has-bd:hover { background: transparent; }
+  .card.has-bd:hover::after { background: color-mix(in srgb, var(--raised) 68%, transparent); }
   .card.out { opacity: 0; transform: translateX(24px); }
   .card.swap { animation: none; }
   @keyframes in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
-  .ico { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--on-ink); }
-  .card.call .ico { background: var(--green); color: #fff; animation: ring 1s ease-in-out infinite; }
-  .card.status-down .ico { background: #b3261e; color: #fff; }
-  .card.status-warn .ico { background: #d9a21b; color: #fff; }
-  .card.status-good .ico { background: #2e7d32; color: #fff; }
-  .ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  .pic { flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; }
+  .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pic.letter { background: #a3a9b0; color: #1c1b1f; font-size: 19px; }
+  .pic.glyph { background: var(--ink); color: var(--on-ink); }
+  .card.call .pic.glyph { background: var(--green); color: #fff; animation: ring 1s ease-in-out infinite; }
+  .card.status-down .pic.glyph { background: #b3261e; color: #fff; }
+  .card.status-warn .pic.glyph { background: #d9a21b; color: #fff; }
+  .card.status-good .pic.glyph { background: #2e7d32; color: #fff; }
+  .pic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   @keyframes ring { 0%,100% { transform: rotate(0); } 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } 80% { transform: rotate(5deg); } }
-  .txt { min-width: 0; flex: 1; padding-right: 14px; }
-  .title { color: var(--head); font-size: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-  .body { margin-top: 3px; color: var(--muted); font-size: 13px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-  .x { position: absolute; top: 7px; right: 7px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); padding: 0; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
+
+  .txt { min-width: 0; flex: 1; padding-right: 18px; }
+  .title { color: var(--head); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .body { margin-top: 2px; color: var(--text); opacity: .82; font-size: 13px; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .body[hidden] { display: none; }
+  .card.open .body { display: block; -webkit-line-clamp: unset; max-height: 300px; overflow-y: auto; user-select: text; -webkit-user-select: text; }
+  .body::-webkit-scrollbar { width: 6px; }
+  .body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--head) 25%, transparent); border-radius: 3px; }
+
+  .x, .more { position: absolute; right: 7px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); padding: 0; display: grid; place-items: center; cursor: pointer; }
+  .x { top: 7px; opacity: 0; transition: opacity .12s, background-color .12s; }
+  .more { bottom: 7px; }
+  .more[hidden] { display: none; }
   .card:hover .x { opacity: 1; }
-  .x:hover { background: var(--hover); color: var(--head); }
+  .x:hover, .more:hover { background: color-mix(in srgb, var(--head) 10%, transparent); color: var(--head); }
   .x svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-  @media (prefers-reduced-motion: reduce) { .card, .card.call .ico { animation: none; } }
+  .more svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+  .card.open .more svg { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .card, .card.call .pic.glyph { animation: none; } }
 </style>
 <div id="stack"></div>
 <script>
   var root = document.documentElement, stack = document.getElementById('stack');
-  var cards = new Map(), MAX = 4, SHOW_MS = 7000, HOVER_MS = 3000;
+  var cards = new Map(), MAX = 4, SHOW_MS = 7000, HOVER_MS = 3000, W = 388;
+  var backdrop = null; // { url, h }: the screen corner behind this window, bottom-aligned with it
   var G = {
     chat: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.5 3v-3A2.5 2.5 0 0 1 4 10.5z"/>',
     at: '<circle cx="10" cy="10" r="3"/><path d="M13 10v1.2a2 2 0 0 0 4 0V10a7 7 0 1 0-2.8 5.6"/>',
@@ -52,8 +78,21 @@
   };
   var KIND = { dm: 'chat', mention: 'at', announcement: 'horn', call: 'phone', friend: 'user' };
   var X = '<svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg>';
+  var DOWN = '<svg viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>';
 
-  function report() { adunaToast.size(388, cards.size ? stack.offsetHeight : 0); }
+  // Lines each card's blurred copy up with the spot on screen it sits over.
+  function placeGlass() {
+    var wh = cards.size ? stack.offsetHeight : 0;
+    cards.forEach(function (c) {
+      var g = c.el.querySelector('.glass');
+      if (!backdrop) { c.el.classList.remove('has-bd'); g.style.backgroundImage = ''; return; }
+      g.style.backgroundImage = 'url("' + backdrop.url + '")';
+      g.style.backgroundSize = W + 'px ' + backdrop.h + 'px';
+      g.style.backgroundPosition = (30 - c.el.offsetLeft) + 'px ' + (wh - backdrop.h - c.el.offsetTop + 30) + 'px';
+      c.el.classList.add('has-bd');
+    });
+  }
+  function report() { placeGlass(); adunaToast.size(W, cards.size ? stack.offsetHeight : 0); }
   function blip() { // one quiet tone per new card (calls ring inside the app already)
     try {
       var c = blip.ctx || (blip.ctx = new (window.AudioContext || window.webkitAudioContext)());
@@ -65,23 +104,52 @@
   }
   function arm(c, ms) {
     clearTimeout(c.timer);
-    if (!c.sticky) c.timer = setTimeout(function () { remove(c.id, true); }, ms);
+    if (!c.sticky && !c.el.classList.contains('open')) c.timer = setTimeout(function () { remove(c.id, true); }, ms);
+  }
+  // The sender's picture; their first letter on grey when there is none (or it won't load); the kind's glyph when there is no sender at all.
+  function letter(p, name, kind) {
+    p.className = 'pic'; p.innerHTML = '';
+    if (name) { p.classList.add('letter'); p.textContent = Array.from(name)[0].toUpperCase(); return; }
+    p.classList.add('glyph'); p.innerHTML = '<svg viewBox="0 0 20 20">' + G[KIND[kind] || 'bell'] + '</svg>';
+  }
+  function picture(p, t) {
+    var name = String(t.sender || '').trim();
+    if (!t.icon) { letter(p, name, t.kind); return; }
+    p.className = 'pic'; p.innerHTML = '';
+    var img = new Image();
+    img.alt = '';
+    img.onerror = function () { letter(p, name, t.kind); };
+    img.src = t.icon;
+    p.appendChild(img);
   }
   function fill(c, t) {
     c.sticky = !!t.sticky;
-    c.el.className = 'card ' + (t.kind || '') + (c.el.classList.contains('swap') ? ' swap' : '');
-    c.el.querySelector('.ico').innerHTML = '<svg viewBox="0 0 20 20">' + G[KIND[t.kind] || 'bell'] + '</svg>';
+    var keep = ['card', t.kind || ''];
+    if (c.el.classList.contains('swap')) keep.push('swap');
+    if (c.el.classList.contains('has-bd')) keep.push('has-bd');
+    c.el.className = keep.join(' ');
+    picture(c.el.querySelector('.pic'), t);
     c.el.querySelector('.title').textContent = t.title || 'Aduna';
     var b = c.el.querySelector('.body'); b.textContent = t.body || ''; b.hidden = !t.body;
+    var more = c.el.querySelector('.more');
+    more.hidden = !t.body || b.scrollHeight <= b.clientHeight + 1; // only when the text is cut off
   }
   function add(t) {
     var c = cards.get(t.id);
     if (c) { c.el.classList.add('swap'); fill(c, t); arm(c, SHOW_MS); report(); return; } // same tag: update in place
     var el = document.createElement('div');
-    el.innerHTML = '<div class="ico"></div><div class="txt"><div class="title"></div><div class="body"></div></div><button class="x" aria-label="Dismiss">' + X + '</button>';
+    el.innerHTML = '<div class="glass"></div><div class="pic"></div><div class="txt"><div class="title"></div><div class="body"></div></div>' +
+      '<button class="x" aria-label="Dismiss">' + X + '</button><button class="more" aria-label="Show all" hidden>' + DOWN + '</button>';
     c = { id: t.id, el: el, timer: 0, sticky: false };
     el.onclick = function () { adunaToast.open(c.id); remove(c.id, true); };
     el.querySelector('.x').onclick = function (e) { e.stopPropagation(); remove(c.id, true); };
+    el.querySelector('.more').onclick = function (e) {
+      e.stopPropagation();
+      el.classList.toggle('open');
+      el.querySelector('.more').setAttribute('aria-label', el.classList.contains('open') ? 'Show less' : 'Show all');
+      report();
+    };
+    el.querySelector('.body').onclick = function (e) { if (el.classList.contains('open')) e.stopPropagation(); }; // let people select and scroll the full text
     el.onmouseenter = function () { clearTimeout(c.timer); };
     el.onmouseleave = function () { arm(c, HOVER_MS); };
     cards.set(t.id, c); stack.appendChild(el); fill(c, t); arm(c, SHOW_MS);
@@ -102,4 +170,5 @@
   adunaToast.onTheme(function (vars) {
     for (var k in vars) root.style.setProperty(k, vars[k]);
   });
+  adunaToast.onBackdrop(function (b) { backdrop = b && b.url ? { url: b.url, h: Number(b.h) || 0 } : null; placeGlass(); });
 </script>

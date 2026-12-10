@@ -130,8 +130,9 @@ ipcMain.on('bar-action', (e, action) => {
 });
 
 // ----- notifications: the page says what to show; the app draws it as a small card in the bottom-right corner of the screen,
-// in the current Aduna theme (toast.html, its own transparent always-on-top window). Clicking a card brings the window forward and
-// tells the page which chat to open. If that window ever fails, it falls back to a native Windows notification. -----
+// like the phone's: the sender's picture, a title and the message, on frosted glass tinted with the current Aduna theme (toast.html,
+// its own transparent always-on-top window). Clicking a card brings the window forward and tells the page which chat to open.
+// If that window ever fails, it falls back to a native Windows notification. -----
 const THEME_KEYS = ['--bg', '--bg3', '--raised', '--text', '--line', '--head', '--muted', '--hover', '--danger', '--green', '--ink', '--on-ink'];
 const TOAST_W = 388;                  // 360 card + 14px of room for its shadow on each side
 let toastWin = null, toastReady = false;
@@ -202,12 +203,38 @@ ipcMain.on('toast-open', (e, id) => {
 });
 ipcMain.on('toast-gone', (e, id) => { if (alive(toastWin) && e.sender === toastWin.webContents) toastTargets.delete(clean(id, 80)); });
 
+// The glass: a window can't blur what is behind it, so when the first card of a stack appears we take a picture of the screen corner it
+// covers and the card shows a blurred copy of it. Taken only while no card is showing, so the cards never end up in their own background.
+// It doesn't follow things that move behind the cards; with this much blur that is hard to notice.
+const BACKDROP_H = 1000;
+async function snapBackdrop() {
+  try {
+    const d = screen.getPrimaryDisplay(), a = d.workArea, sf = d.scaleFactor || 1;
+    const size = { width: Math.round(d.bounds.width * sf), height: Math.round(d.bounds.height * sf) };
+    const list = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    const src = list.find((s) => s.display_id === String(d.id)) || list[0];
+    if (!src || src.thumbnail.isEmpty()) return null;
+    const k = src.thumbnail.getSize().width / d.bounds.width; // image pixels per screen point
+    const h = Math.min(BACKDROP_H, a.height);
+    const crop = src.thumbnail.crop({
+      x: Math.round((a.x - d.bounds.x + a.width - TOAST_W) * k), y: Math.round((a.y - d.bounds.y + a.height - h) * k),
+      width: Math.round(TOAST_W * k), height: Math.round(h * k),
+    });
+    return { url: 'data:image/jpeg;base64,' + crop.resize({ width: Math.round(TOAST_W / 2), quality: 'good' }).toJPEG(70).toString('base64'), h };
+  } catch { return null; }
+}
+
 let toastSeq = 0;
-function showToast(n) {
+async function showToast(n) {
   const id = clean(n.tag, 80) || 'n' + (++toastSeq);
   try {
+    if (!alive(toastWin) || !toastWin.isVisible()) {
+      const snap = await Promise.race([snapBackdrop(), new Promise((r) => setTimeout(() => r(null), 900))]); // never hold a card back for long
+      sendToast('toast-backdrop', snap);
+    }
     toastTargets.set(id, clean(n.target, 80));
-    sendToast('toast-add', { id, title: clean(n.title, 100) || 'Aduna', body: clean(n.body, 200), kind: clean(n.kind, 20), sticky: !!n.sticky });
+    const icon = typeof n.icon === 'string' && n.icon.startsWith(ORIGIN + '/api/images/') ? clean(n.icon, 200) : '';
+    sendToast('toast-add', { id, title: clean(n.title, 100) || 'Aduna', body: clean(n.body, 2000), kind: clean(n.kind, 20), sticky: !!n.sticky, sender: clean(n.sender, 40), icon });
   } catch (err) {
     console.error('Toast window failed, using a Windows notification:', err && err.message);
     nativeToast(n);

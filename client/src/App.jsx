@@ -95,6 +95,11 @@ const mergeById = (a, b) => {
   return [...map.values()].sort((x, y) => x.createdAt - y.createdAt);
 };
 
+// The desktop app's card can expand to the whole message, up to this much
+const CARD_TEXT = 2000;
+// The phone's: the server keeps a DM push preview to the same length (see dm:send in server/index.js)
+const DM_PREVIEW = 800;
+
 const CHANNEL_ICON = { voice: 'speaker', rules: 'rules', announcements: 'megaphone', todo: 'todo', goals: 'goal' };
 
 const INVITE_PATH = /^\/invite\/([a-z0-9_-]{3,32})\/?$/i;
@@ -360,10 +365,12 @@ function Main({ me, setMe, privKey, openServerId }) {
         (async () => { // like DMs: this device decrypts the text for the notification, the server never sees it
           const t = await read();
           const who = usersRef.current[m.from];
+          const text = t.invite ? 'Sent a server invite' : plainText(t.text) || (t.attachments?.length ? 'Sent an attachment' : 'Sent a message');
           notify.show({
             title: `${who?.displayName || 'Someone'} \u00b7 ${groupsRef.current.titleFor(m.group)}`,
-            body: t.invite ? 'Sent a server invite' : plainText(t.text)?.slice(0, 140) || (t.attachments?.length ? 'Sent an attachment' : 'Sent a message'),
+            body: text.slice(0, 140),
             tag: 'm:' + m.id, target: 'g:' + m.group, kind: 'dm', sender: who?.displayName, icon: imageUrl(who?.avatarImage) || undefined, msgId: m.id, read: true,
+            card: { title: groupsRef.current.titleFor(m.group), body: text.slice(0, CARD_TEXT) },
           });
         })().catch(() => {});
       }
@@ -545,12 +552,14 @@ function Main({ me, setMe, privKey, openServerId }) {
       if (!watching && d.count) (kind === 'message' ? bump : bumpMention)('c:' + m.channelId);
       if (d.alert && kind !== 'message' && notify.away() && prefsOf().mentions !== false) {
         const who = usersRef.current[m.authorId]?.displayName || 'Someone';
+        const text = mentionPreview(plainText(m.content), usersRef.current) || 'Sent an attachment';
         notify.show({
           title: who,
-          body: `${sv?.name || 'a server'}${ch ? ' \u00b7 #' + ch.name : ''} \u00b7 ${kind === 'everyone' ? '@everyone' : 'mentioned you'}\n${mentionPreview(plainText(m.content), usersRef.current).slice(0, 140) || 'Sent an attachment'}`,
+          body: `${sv?.name || 'a server'}${ch ? ' \u00b7 #' + ch.name : ''} \u00b7 ${kind === 'everyone' ? '@everyone' : 'mentioned you'}\n${text.slice(0, 140)}`,
           tag: 'm:' + m.id, target: `c:${m.serverId}:${m.channelId}`, kind: 'mention',
           sender: who, icon: imageUrl(sv?.iconImage) || imageUrl(usersRef.current[m.authorId]?.avatarImage) || undefined, theme: sv?.theme || undefined,
           serverId: m.serverId, channelId: m.channelId, msgId: m.id, read: true, reply: ch?.type === 'announcements' ? undefined : 'inline',
+          card: { title: `${sv?.name || 'Server'}${ch ? ' - #' + ch.name : ''}`, body: text.slice(0, CARD_TEXT), icon: imageUrl(usersRef.current[m.authorId]?.avatarImage) || undefined },
         });
       }
       if (!m.hook && !usersRef.current[m.authorId]) api('/users/' + m.authorId).then((r) => addUsers([r.user])).catch(() => {}); // a webhook is not a user: nothing to fetch
@@ -573,8 +582,10 @@ function Main({ me, setMe, privKey, openServerId }) {
         // DMs are encrypted: this device decrypts the text for the notification, the server never sees it
         (async () => {
           const [t, who] = await Promise.all([decryptMsg(m), usersRef.current[partner] || api('/users/' + partner).then((r) => r.user).catch(() => null)]);
-          notify.show({ title: who?.displayName || 'New message', body: t.invite ? 'Sent you a server invite' : plainText(t.text)?.slice(0, 140) || (t.attachments?.length ? 'Sent an attachment' : 'Sent you a message'), tag: 'm:' + m.id, target: 'd:' + partner, kind: 'dm',
-            sender: who?.displayName, icon: imageUrl(who?.avatarImage) || undefined, peerId: partner, msgId: m.id, reply: 'open', read: true });
+          const text = t.invite ? 'Sent you a server invite' : plainText(t.text) || (t.attachments?.length ? 'Sent an attachment' : 'Sent you a message');
+          notify.show({ title: who?.displayName || 'New message', body: text.slice(0, 140), tag: 'm:' + m.id, target: 'd:' + partner, kind: 'dm',
+            sender: who?.displayName, icon: imageUrl(who?.avatarImage) || undefined, peerId: partner, msgId: m.id, reply: 'open', read: true,
+            card: { body: text.slice(0, CARD_TEXT) } });
         })().catch(() => {});
       }
       if (!usersRef.current[partner]) api('/users/' + partner).then((r) => addUsers([r.user])).catch(() => {});
@@ -642,10 +653,14 @@ function Main({ me, setMe, privKey, openServerId }) {
       const v = viewRef.current;
       if (v?.kind === 'server' && !v.lounge && v.channelId === channelId && !document.hidden) return; // already reading it
       const title = `${sv.name} · #${ch.name}`;
-      let body = 'New announcement';
-      try { const m = (await api(`/channels/${channelId}/messages`)).messages.find((x) => x.id === messageId); if (m?.content) body = m.content.slice(0, 140); } catch { /* keep the default */ }
+      let body = 'New announcement', full = body;
+      try {
+        const m = (await api(`/channels/${channelId}/messages`)).messages.find((x) => x.id === messageId);
+        if (m?.content) { body = m.content.slice(0, 140); full = mentionPreview(plainText(m.content), usersRef.current) || body; }
+      } catch { /* keep the default */ }
       setToast({ key: messageId, serverId, channelId, title, body });
-      if (notify.away() && prefsOf().announcements !== false) notify.show({ title: usersRef.current[authorId]?.displayName || sv.name, body: `${title} \u00b7 announcement\n${body}`, tag: 'm:' + messageId, target: `c:${serverId}:${channelId}`, kind: 'announcement', sender: usersRef.current[authorId]?.displayName || sv.name, icon: imageUrl(sv.iconImage) || undefined, theme: sv.theme || undefined, serverId, channelId, msgId: messageId, read: true });
+      if (notify.away() && prefsOf().announcements !== false) notify.show({ title: usersRef.current[authorId]?.displayName || sv.name, body: `${title} \u00b7 announcement\n${body}`, tag: 'm:' + messageId, target: `c:${serverId}:${channelId}`, kind: 'announcement', sender: usersRef.current[authorId]?.displayName || sv.name, icon: imageUrl(sv.iconImage) || undefined, theme: sv.theme || undefined, serverId, channelId, msgId: messageId, read: true,
+        card: { title: `${sv.name} - #${ch.name}`, body: full.slice(0, CARD_TEXT), icon: imageUrl(usersRef.current[authorId]?.avatarImage) || undefined } });
     });
     // An event reminder ("Game night · Starts in 15 minutes"): a banner with a one-tap Join voice button, and a system notification when Aduna is not in front.
     s.on('gathering:reminder', ({ serverId, gatheringId, kind, title, text, serverName, channelId }) => {
@@ -1001,8 +1016,8 @@ function Main({ me, setMe, privKey, openServerId }) {
     if (group) return groups.send(group.id, text, atts, replyTo);
     const enc = await encryptFor(privKey, dmUser.publicKey, wrapDm(text, atts));
     // The server cannot read the message, so the phone notification would only say who wrote. If they left "Show message text in
-    // notifications" on (the default), attach a short plain preview for that one push (the server never stores it).
-    const preview = dmUser.dmPreview !== false ? (plainText(text) || '').slice(0, 140) : '';
+    // notifications" on (the default), attach a plain preview for that one push (the server never stores it).
+    const preview = dmUser.dmPreview !== false ? (plainText(text) || '').slice(0, DM_PREVIEW) : '';
     return emitAck(s, 'dm:send', { to: dmUser.id, ...enc, replyTo, files: atts.map((a) => a.id).filter(Boolean), quest: questHint(text, atts), ...(preview ? { preview } : {}) });
   };
   // The getting-started list ticks "Say hello" once a message has gone out (FirstRun.jsx keeps the flag in this browser).

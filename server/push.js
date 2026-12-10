@@ -11,6 +11,9 @@ const DEFAULT_PREFS = { dm: true, mentions: true, announcements: true, calls: tr
 const MAX_SUBS = 10;
 const MAX_LOOSE = 20000;
 const STATUS_COLORS = { down: '#b3261e', warn: '#d9a21b', good: '#2e7d32' }; // red, yellow, green
+// The Android card expands to the whole message, up to this much. An FCM message holds 4 KB, which 800 characters of any script fit in
+// with room for the rest. Only the app gets it: Web Push is just as tight and browsers cut the text short anyway.
+const CARD_TEXT = 800;
 
 // Per-account switches. Unknown keys are dropped, missing ones keep their current value.
 function cleanPrefs(input, current = DEFAULT_PREFS) {
@@ -63,7 +66,7 @@ function cleanLook(p) {
   if (p.card && typeof p.card === 'object') {
     const c = {};
     if (typeof p.card.title === 'string' && p.card.title) c.title = clip(p.card.title, 80);
-    if (typeof p.card.body === 'string' && p.card.body) c.body = clip(p.card.body, 240);
+    if (typeof p.card.body === 'string' && p.card.body) c.body = clip(p.card.body, CARD_TEXT);
     if (typeof p.card.icon === 'string' && /^\/api\/images\/[A-Za-z0-9_-]{4,80}$/.test(p.card.icon)) c.icon = p.card.icon;
     if (Object.keys(c).length) out.card = c;
   }
@@ -169,7 +172,7 @@ function createPush(d) {
     const prefs = prefsOf(u);
     if (!prefs[KINDS[kind]]) return 0;
     if (u.status === 'dnd' && kind !== 'call') return 0; // Do Not Disturb: only a ringing call breaks through
-    const body = JSON.stringify({
+    const full = {
       kind,
       title: clip(payload.title, 80),
       body: clip(payload.body, 240),
@@ -177,11 +180,13 @@ function createPush(d) {
       tag: clip(payload.tag, 80) || undefined,
       ...cleanLook(payload),
       ts: nowFn(),
-    });
+    };
+    const { card, ...web } = full;
+    const body = JSON.stringify(full), webBody = card ? JSON.stringify(web) : body; // the card part is only for the Android app
     const opts = { TTL: kind === 'call' ? 45 : 3600, urgency: kind === 'call' || kind === 'dm' || kind === 'mention' ? 'high' : 'normal' };
     let sent = 0, dead = [];
     await Promise.all(u.pushSubs.map(async (sub) => {
-      try { await d.sender(sub, body, opts); sent++; }
+      try { await d.sender(sub, sub.fcm ? body : webBody, opts); sent++; }
       catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) dead.push(sub.endpoint); else if (d.onError) d.onError(e); /* anything else: try again next time */ }
     }));
     if (dead.length) { u.pushSubs = u.pushSubs.filter((x) => !dead.includes(x.endpoint)); d.save(); }
@@ -230,4 +235,4 @@ function createPush(d) {
   return { add, addFcm, remove, broadcast, send, cancelCall, test, prefsOf, get enabled() { return !!d.enabled; }, get publicKey() { return d.publicKey || null; } };
 }
 
-module.exports = { createPush, cleanLook, cleanPrefs, cleanSub, cleanFcm, DEFAULT_PREFS };
+module.exports = { createPush, cleanLook, cleanPrefs, cleanSub, cleanFcm, DEFAULT_PREFS, CARD_TEXT };

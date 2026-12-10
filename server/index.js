@@ -31,7 +31,7 @@ const turnstile = require('./turnstile');
 const passkeys = require('./passkeys');
 const mailer = require('./mailer');
 const webpush = require('web-push');
-const { createPush, cleanPrefs } = require('./push');
+const { createPush, cleanPrefs, CARD_TEXT } = require('./push');
 const { createFcm } = require('./fcm');
 const np = require('./notifprefs');
 const listing = require('./listing');
@@ -6107,7 +6107,7 @@ function postBotMessage(s, channel, botUser, { text, replyTo, mentions }) {
     if (!np.decide(uidPrefs(id, s.id), channel.id, 'mention', now()).alert) continue;
     pushSafe(id, 'mention', { title: botUser.displayName, body: `${s.name} \u00b7 #${channel.name} \u00b7 mentioned you\n${preview}`, url: `/app?n=c:${s.id}:${channel.id}`, tag: 'm:' + msg.id,
       sender: botUser.displayName, icon: imgPath(s.iconImage) || imgPath(botUser.avatarImage), theme: s.theme || undefined, serverId: s.id, channelId: channel.id, msgId: msg.id, read: true, reply: 'inline',
-      card: { title: `${s.name} - #${channel.name}`, body: clip(mentionNames(text), 240), icon: imgPath(botUser.avatarImage) } });
+      card: { title: `${s.name} - #${channel.name}`, body: clip(mentionNames(text), CARD_TEXT), icon: imgPath(botUser.avatarImage) } });
   }
   return msg;
 }
@@ -7193,7 +7193,7 @@ function pushChannelMessage(f, msg, kind, uid) {
     sender: who, icon: imgPath(f.server.iconImage) || imgPath(author?.avatarImage), theme: f.server.theme || undefined,
     serverId: f.server.id, channelId: f.channel.id, msgId: msg.id, read: true,
     reply: typeOf(f.channel) === 'announcements' ? undefined : 'inline',
-    card: { title: `${f.server.name} - #${f.channel.name}`, body: sticker ? stickersLib.LABEL : clip(mentionNames(msg.content), 240) || fallback, icon: imgPath(author?.avatarImage) },
+    card: { title: `${f.server.name} - #${f.channel.name}`, body: sticker ? stickersLib.LABEL : clip(mentionNames(msg.content), CARD_TEXT) || fallback, icon: imgPath(author?.avatarImage) },
   };
   // Each person's own settings for this server decide whether it may alert them (mute, mentions only, @everyone off, ...).
   const to = (id, k, how, what) => {
@@ -7390,16 +7390,17 @@ io.on('connection', (socket) => {
     store.save();
     io.to('user:' + uid).to('user:' + to.id).emit('dm:new', msg);
     // end-to-end encrypted: the server cannot read it. The notification says who wrote, and, only if the recipient left "Show message text in
-    // notifications" on (the default), a short preview the sender's app attached for this one push. The preview is never stored or sent anywhere else.
+    // notifications" on (the default), a preview the sender's app attached for this one push. The preview is never stored or sent anywhere else.
+    // Browsers get the first 240 characters of it; the Android app's card expands to all of it.
     let pushBody = 'Sent you a message';
     if (to.dmPreview !== false) {
-      const pv = typeof p.preview === 'string' ? p.preview.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+      const pv = typeof p.preview === 'string' ? p.preview.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CARD_TEXT) : '';
       if (pv) pushBody = pv;
       else if (files.length) pushBody = 'Sent an attachment';
     }
     if (!isDmMuted(to, uid)) // the recipient muted this person: the message arrives quietly, with no phone notification
       pushSafe(to.id, 'dm', { title: db().users[uid]?.displayName || 'Someone', body: pushBody, url: `/app?n=d:${uid}`, tag: 'm:' + msg.id,
-        sender: db().users[uid]?.displayName, icon: imgPath(db().users[uid]?.avatarImage), peerId: uid, msgId: msg.id, reply: 'open', read: true });
+        sender: db().users[uid]?.displayName, icon: imgPath(db().users[uid]?.avatarImage), peerId: uid, msgId: msg.id, reply: 'open', read: true, card: { body: pushBody } });
     reply({ ok: true });
   });
 

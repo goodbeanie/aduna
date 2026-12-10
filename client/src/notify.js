@@ -107,7 +107,8 @@ export function registration() {
 export const away = () => { const d = desktop(); return d?.isActive ? !d.isActive() : document.hidden || !document.hasFocus(); };
 
 // Show one notification. n: { title, body, tag, target ('c:<serverId>:<channelId>' | 'd:<userId>' | 'f'), kind ('dm' | 'mention' | 'announcement' | 'call' | 'friend'), sticky,
-//   and for the look: sender (name), icon ('/api/images/<id>'), theme ({ dark, bg, accent } of a server), serverId, channelId, peerId, msgId, reply ('inline' | 'open'), read (true) }
+//   and for the look: sender (name), icon ('/api/images/<id>'), theme ({ dark, bg, accent } of a server), serverId, channelId, peerId, msgId, reply ('inline' | 'open'), read (true),
+//   card ({ title, body, icon }: what the desktop app's card shows instead, the same layout as the Android one: "Server - #channel", the whole message, the author's picture) }
 // Safe to call whenever: does nothing unless notifications are allowed.
 export async function show(n) {
   try {
@@ -118,7 +119,13 @@ export async function show(n) {
       return;
     }
     const d = desktop();
-    if (d) { d.notify({ title: n.title, body: n.body || '', tag: n.tag || '', target: n.target || '', kind: n.kind || '', sticky: !!n.sticky }); return; }
+    if (d) {
+      const c = n.card || {};
+      const pic = c.icon || n.icon;
+      d.notify({ title: c.title || n.title, body: c.body || n.body || '', tag: n.tag || '', target: n.target || '', kind: n.kind || '', sticky: !!n.sticky,
+        sender: n.sender || '', icon: pic ? new URL(pic, location.origin).href : '' });
+      return;
+    }
     const opts = { body: n.body || '', tag: n.tag, icon: '/notif-icon-192.png', badge: '/icon-192.png', data: { url }, requireInteraction: !!n.sticky };
     const reg = await registration();
     // The service worker draws it (picture on a themed tile, Reply / Mark as read buttons), the same way as a pushed one. See sw.js present().
