@@ -36,6 +36,9 @@
   .pic { flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; }
   .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .pic.letter { background: #a3a9b0; color: #1c1b1f; font-size: 19px; }
+  .pic.letter.own { color: #fffaf0; }
+  .pic.letter.emoji { font-size: 21px; }
+  .pic img.mark { width: 46%; height: 46%; object-fit: contain; }
   .pic.glyph { background: var(--ink); color: var(--on-ink); }
   .card.call .pic.glyph { background: var(--green); color: #fff; animation: ring 1s ease-in-out infinite; }
   .card.status-down .pic.glyph { background: #b3261e; color: #fff; }
@@ -106,19 +109,28 @@
     clearTimeout(c.timer);
     if (!c.sticky && !c.el.classList.contains('open')) c.timer = setTimeout(function () { remove(c.id, true); }, ms);
   }
-  // The sender's picture; their first letter on grey when there is none (or it won't load); the kind's glyph when there is no sender at all.
-  function letter(p, name, kind) {
-    p.className = 'pic'; p.innerHTML = '';
-    if (name) { p.classList.add('letter'); p.textContent = Array.from(name)[0].toUpperCase(); return; }
+  // The sender's picture. Without one, their avatar as the app draws it: the Aduna logo, their emoji or their first letter on their own colour
+  // (grey when the page did not say). The kind's glyph when there is no sender at all.
+  function letter(p, name, kind, face) {
+    p.className = 'pic'; p.innerHTML = ''; p.style.background = '';
+    face = face || {};
+    if (name || face.logo || face.emoji) {
+      p.classList.add('letter');
+      if (face.color) { p.style.background = face.color; p.classList.add('own'); }
+      if (face.logo) { var m = new Image(); m.className = 'mark'; m.alt = ''; m.src = 'build/icon-white.png'; p.appendChild(m); return; }
+      if (face.emoji) { p.classList.add('emoji'); p.textContent = face.emoji; return; }
+      p.textContent = Array.from(name)[0].toUpperCase();
+      return;
+    }
     p.classList.add('glyph'); p.innerHTML = '<svg viewBox="0 0 20 20">' + G[KIND[kind] || 'bell'] + '</svg>';
   }
   function picture(p, t) {
     var name = String(t.sender || '').trim();
-    if (!t.icon) { letter(p, name, t.kind); return; }
-    p.className = 'pic'; p.innerHTML = '';
+    if (!t.icon) { letter(p, name, t.kind, t.face); return; }
+    p.className = 'pic'; p.innerHTML = ''; p.style.background = '';
     var img = new Image();
     img.alt = '';
-    img.onerror = function () { letter(p, name, t.kind); };
+    img.onerror = function () { letter(p, name, t.kind, t.face); };
     img.src = t.icon;
     p.appendChild(img);
   }

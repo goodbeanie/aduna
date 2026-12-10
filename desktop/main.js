@@ -234,7 +234,9 @@ async function showToast(n) {
     }
     toastTargets.set(id, clean(n.target, 80));
     const icon = typeof n.icon === 'string' && n.icon.startsWith(ORIGIN + '/api/images/') ? clean(n.icon, 200) : '';
-    sendToast('toast-add', { id, title: clean(n.title, 100) || 'Aduna', body: clean(n.body, 2000), kind: clean(n.kind, 20), sticky: !!n.sticky, sender: clean(n.sender, 40), icon });
+    const f = n.face && typeof n.face === 'object' ? n.face : {};
+    const face = { color: /^#[0-9a-fA-F]{3,8}$/.test(String(f.color || '')) ? String(f.color) : '', emoji: clean(f.emoji, 16), logo: f.logo === true };
+    sendToast('toast-add', { id, title: clean(n.title, 100) || 'Aduna', body: clean(n.body, 2000), kind: clean(n.kind, 20), sticky: !!n.sticky, sender: clean(n.sender, 40), icon, face });
   } catch (err) {
     console.error('Toast window failed, using a Windows notification:', err && err.message);
     nativeToast(n);

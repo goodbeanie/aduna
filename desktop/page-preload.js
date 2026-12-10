@@ -11,8 +11,9 @@ if (location.protocol === 'https:') {
   ipcRenderer.on('notif-click', (_e, target) => { if (onClick) onClick(String(target || '')); });
   ipcRenderer.on('presence', (_e, v) => { active = !!v; });
   contextBridge.exposeInMainWorld('adunaDesktop', {
-    // sender: the name for the picture's letter; icon: the full https address of their picture
-    notify: (n) => ipcRenderer.send('notify', { title: String(n && n.title || ''), body: String(n && n.body || ''), tag: String(n && n.tag || ''), target: String(n && n.target || ''), kind: String(n && n.kind || ''), sticky: !!(n && n.sticky), sender: String(n && n.sender || ''), icon: String(n && n.icon || '') }),
+    // sender: the name for the picture's letter; icon: the full https address of their picture; face: { color, emoji, logo } of an avatar with no picture
+    notify: (n) => ipcRenderer.send('notify', { title: String(n && n.title || ''), body: String(n && n.body || ''), tag: String(n && n.tag || ''), target: String(n && n.target || ''), kind: String(n && n.kind || ''), sticky: !!(n && n.sticky), sender: String(n && n.sender || ''), icon: String(n && n.icon || ''),
+      face: n && n.face && typeof n.face === 'object' ? { color: String(n.face.color || ''), emoji: String(n.face.emoji || ''), logo: !!n.face.logo } : null }),
     dismiss: (tag) => ipcRenderer.send('notify-dismiss', String(tag || '')),
     // The posted status notice, shown in the middle of the title bar: { kind: 'down' | 'warn' | 'good', text }, or null to clear it.
     statusBar: (s) => ipcRenderer.send('status-bar', s && typeof s === 'object' ? { kind: String(s.kind || ''), text: String(s.text || '') } : null),

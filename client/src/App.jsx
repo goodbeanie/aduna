@@ -99,6 +99,8 @@ const mergeById = (a, b) => {
 const CARD_TEXT = 2000;
 // The phone's: the server keeps a DM push preview to the same length (see dm:send in server/index.js)
 const DM_PREVIEW = 800;
+// How someone's avatar looks when they have no picture, so the desktop card can draw it like the app does
+const faceOf = (u) => (u ? { color: u.avatarColor || '', emoji: u.avatarEmoji || '', logo: !!u.avatarLogo } : undefined);
 
 const CHANNEL_ICON = { voice: 'speaker', rules: 'rules', announcements: 'megaphone', todo: 'todo', goals: 'goal' };
 
@@ -370,7 +372,7 @@ function Main({ me, setMe, privKey, openServerId }) {
             title: `${who?.displayName || 'Someone'} \u00b7 ${groupsRef.current.titleFor(m.group)}`,
             body: text.slice(0, 140),
             tag: 'm:' + m.id, target: 'g:' + m.group, kind: 'dm', sender: who?.displayName, icon: imageUrl(who?.avatarImage) || undefined, msgId: m.id, read: true,
-            card: { title: groupsRef.current.titleFor(m.group), body: text.slice(0, CARD_TEXT) },
+            card: { title: groupsRef.current.titleFor(m.group), body: text.slice(0, CARD_TEXT), icon: imageUrl(who?.avatarImage) || undefined, face: faceOf(who) },
           });
         })().catch(() => {});
       }
@@ -559,7 +561,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           tag: 'm:' + m.id, target: `c:${m.serverId}:${m.channelId}`, kind: 'mention',
           sender: who, icon: imageUrl(sv?.iconImage) || imageUrl(usersRef.current[m.authorId]?.avatarImage) || undefined, theme: sv?.theme || undefined,
           serverId: m.serverId, channelId: m.channelId, msgId: m.id, read: true, reply: ch?.type === 'announcements' ? undefined : 'inline',
-          card: { title: `${sv?.name || 'Server'}${ch ? ' - #' + ch.name : ''}`, body: text.slice(0, CARD_TEXT), icon: imageUrl(usersRef.current[m.authorId]?.avatarImage) || undefined },
+          card: { title: `${sv?.name || 'Server'}${ch ? ' - #' + ch.name : ''}`, body: text.slice(0, CARD_TEXT), icon: imageUrl(usersRef.current[m.authorId]?.avatarImage) || undefined, face: faceOf(usersRef.current[m.authorId]) },
         });
       }
       if (!m.hook && !usersRef.current[m.authorId]) api('/users/' + m.authorId).then((r) => addUsers([r.user])).catch(() => {}); // a webhook is not a user: nothing to fetch
@@ -585,7 +587,7 @@ function Main({ me, setMe, privKey, openServerId }) {
           const text = t.invite ? 'Sent you a server invite' : plainText(t.text) || (t.attachments?.length ? 'Sent an attachment' : 'Sent you a message');
           notify.show({ title: who?.displayName || 'New message', body: text.slice(0, 140), tag: 'm:' + m.id, target: 'd:' + partner, kind: 'dm',
             sender: who?.displayName, icon: imageUrl(who?.avatarImage) || undefined, peerId: partner, msgId: m.id, reply: 'open', read: true,
-            card: { body: text.slice(0, CARD_TEXT) } });
+            card: { body: text.slice(0, CARD_TEXT), icon: imageUrl(who?.avatarImage) || undefined, face: faceOf(who) } });
         })().catch(() => {});
       }
       if (!usersRef.current[partner]) api('/users/' + partner).then((r) => addUsers([r.user])).catch(() => {});
@@ -660,7 +662,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       } catch { /* keep the default */ }
       setToast({ key: messageId, serverId, channelId, title, body });
       if (notify.away() && prefsOf().announcements !== false) notify.show({ title: usersRef.current[authorId]?.displayName || sv.name, body: `${title} \u00b7 announcement\n${body}`, tag: 'm:' + messageId, target: `c:${serverId}:${channelId}`, kind: 'announcement', sender: usersRef.current[authorId]?.displayName || sv.name, icon: imageUrl(sv.iconImage) || undefined, theme: sv.theme || undefined, serverId, channelId, msgId: messageId, read: true,
-        card: { title: `${sv.name} - #${ch.name}`, body: full.slice(0, CARD_TEXT), icon: imageUrl(usersRef.current[authorId]?.avatarImage) || undefined } });
+        card: { title: `${sv.name} - #${ch.name}`, body: full.slice(0, CARD_TEXT), icon: imageUrl(usersRef.current[authorId]?.avatarImage) || undefined, face: faceOf(usersRef.current[authorId]) } });
     });
     // An event reminder ("Game night · Starts in 15 minutes"): a banner with a one-tap Join voice button, and a system notification when Aduna is not in front.
     s.on('gathering:reminder', ({ serverId, gatheringId, kind, title, text, serverName, channelId }) => {
