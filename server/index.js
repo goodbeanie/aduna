@@ -4795,7 +4795,7 @@ app.get('/api/admin/summary', auth, reviewOnly, (req, res) => {
     bots: Object.values(db().bots).filter((b) => (b.reports || []).length || b.listingHold).length,
   };
   if (!isAdmin(req.user)) return res.json({ reports }); // a moderator sees the reports and nothing about accounts or applications
-  res.json({ users: people.filter((u) => !u.deleted).length, suspended: people.filter((u) => u.suspended).length, applications: pendingApps().length, reports });
+  res.json({ users: people.filter((u) => !u.deleted).length, suspended: people.filter((u) => u.suspended).length, reports });
 });
 
 // ----- admin stats: the same numbers over a window you pick (day, month, year, all time) -----
