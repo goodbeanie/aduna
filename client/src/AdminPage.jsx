@@ -1350,6 +1350,122 @@ function Log() {
 }
 
 // ---------- overview ----------
+// The numbers for a window you pick. The server does the counting (GET /api/admin/stats); admins only, so this is never drawn for moderators.
+const RANGES = [['day', 'Day'], ['month', 'Month'], ['year', 'Year'], ['all', 'All time']];
+const RANGE_NOTE = { day: 'The last 24 hours, hour by hour', month: 'The last 30 days, day by day', year: 'The last 12 months, month by month', all: 'Everything since the first account, month by month' };
+const CHARTS = [['newPeople', 'People joined'], ['activePeople', 'People who sent a message'], ['messages', 'Messages (all)'], ['serverMessages', 'Messages in servers'], ['dmMessages', 'Messages in DMs'], ['groupMessages', 'Messages in groups'], ['posts', 'Posts'], ['newServers', 'Servers created'], ['sales', 'Credit purchases']];
+const num = (n) => (Number(n) || 0).toLocaleString();
+const money = (cents, cur) => {
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: String(cur).toUpperCase() }).format((cents || 0) / 100); } catch { return `${((cents || 0) / 100).toFixed(2)} ${String(cur).toUpperCase()}`; }
+};
+function Stats() {
+  const { say } = useAdm();
+  const [range, setRange] = useState('month');
+  const [chart, setChart] = useState('newPeople');
+  const [data, setData] = useState(null); // null while loading, false if it failed
+  useEffect(() => {
+    let live = true;
+    setData(null);
+    api('/admin/stats?range=' + range).then((r) => { if (live) setData(r); }).catch((e) => { if (live) { setData(false); say(e.message, 'error'); } });
+    return () => { live = false; };
+  }, [range, say]);
+  const t = data && data.totals;
+  const revenue = t ? Object.entries(t.revenue || {}) : [];
+  const edgeLabel = (e) => {
+    const d = new Date(e);
+    if (range === 'day') return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' });
+    if (range === 'month') return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString([], { month: 'short', year: 'numeric' });
+  };
+  const options = data && data.series
+    ? [...CHARTS, ...Object.keys(data.revenueSeries || {}).map((cur) => ['rev:' + cur, `Revenue before tax (${cur.toUpperCase()})`])]
+    : CHARTS;
+  const isRev = chart.startsWith('rev:');
+  const series = data && data.series ? (isRev ? (data.revenueSeries || {})[chart.slice(4)] : data.series[chart]) || new Array(data.edges.length).fill(0) : [];
+  const chartName = (options.find((c) => c[0] === chart) || options[0])[1];
+  const fmt = (n) => (isRev ? money(n, chart.slice(4)) : num(n));
+  const [hover, setHover] = useState(null);
+  useEffect(() => { setHover(null); }, [range, chart]);
+  // the graph: a line over a soft fill, with a few guide lines. 600 x 220 units, scaled to the width of the card.
+  const W = 600, H = 220, L = 44, R = 10, T = 10, B = 24;
+  const max = Math.max(1, ...series);
+  const top = isRev ? max : max <= 4 ? 4 : Math.ceil(max / 4) * 4; // whole-number guide lines for counts
+  const px = (i) => L + (series.length > 1 ? (i / (series.length - 1)) * (W - L - R) : (W - L - R) / 2);
+  const py = (v) => T + (1 - v / top) * (H - T - B);
+  const line = series.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
+  const area = series.length ? `${line} L${px(series.length - 1).toFixed(1)} ${py(0)} L${px(0).toFixed(1)} ${py(0)} Z` : '';
+  const guides = [0, 1, 2, 3, 4].map((k) => (top * k) / 4);
+  const total = series.reduce((a, b) => a + b, 0);
+  const shown = hover !== null && series[hover] !== undefined ? hover : null;
+  return (
+    <div className="adm-card">
+      <div className="adm-range">
+        <h3>Numbers</h3>
+        <div className="adm-subtabs" role="group" aria-label="Time range">
+          {RANGES.map(([v, name]) => <button key={v} type="button" className={'adm-chip' + (range === v ? ' on' : '')} aria-pressed={range === v} onClick={() => setRange(v)}>{name}</button>)}
+        </div>
+      </div>
+      <p className="adm-muted" style={{ margin: 0 }}>{RANGE_NOTE[range]}. Click a number to graph it, or pick one below the graph.</p>
+      {data === null && <p className="adm-muted">Loading…</p>}
+      {data === false && <p className="adm-muted">The numbers could not be loaded.</p>}
+      {t && (
+        <>
+          <div className="adm-stats">
+            {[
+              ['newPeople', t.newPeople, 'People joined'],
+              ['activePeople', t.activePeople, 'People who sent a message'],
+              ['messages', t.messages, 'Messages', `${num(t.serverMessages)} in servers · ${num(t.dmMessages)} in DMs · ${num(t.groupMessages)} in groups`],
+              ['posts', t.posts, 'Posts'],
+              ['newServers', t.newServers, 'Servers created'],
+              ['sales', t.sales, 'Credit purchases'],
+            ].map(([key, value, name, note]) => (
+              <button key={key} type="button" className={'adm-stat pick' + (chart === key ? ' on' : '')} aria-pressed={chart === key} onClick={() => setChart(key)}>
+                <b>{num(value)}</b><span>{name}</span>{note && <small>{note}</small>}
+              </button>
+            ))}
+            <div className="adm-stat flat">
+              <b>{revenue.length ? revenue.map(([cur, c]) => money(c, cur)).join(' + ') : '—'}</b>
+              <span>Revenue before tax</span>
+              {revenue.length > 1 && <small>One amount per currency, not added together</small>}
+            </div>
+          </div>
+          <div className="adm-range">
+            <label className="adm-field" style={{ flex: '1 1 240px', maxWidth: 360 }}><span>Graph</span>
+              <select className="adm-input" value={options.some((o) => o[0] === chart) ? chart : 'newPeople'} onChange={(e) => setChart(e.target.value)}>
+                {options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+              </select>
+            </label>
+            <div className="adm-graph-read" aria-live="polite">
+              {shown !== null ? <><b>{fmt(series[shown])}</b> <span className="adm-muted">{edgeLabel(data.edges[shown])}</span></> : <><b>{fmt(total)}</b> <span className="adm-muted">{chartName} in total, or hover the graph</span></>}
+            </div>
+          </div>
+          <svg className="adm-graph" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${chartName} over this time range`} onMouseLeave={() => setHover(null)}>
+            {guides.map((g, k) => (
+              <g key={k}>
+                <line x1={L} x2={W - R} y1={py(g)} y2={py(g)} className="adm-graph-grid" />
+                <text x={L - 6} y={py(g) + 4} textAnchor="end" className="adm-graph-txt">{isRev ? money(g, chart.slice(4)).replace(/\.00$/, '') : num(Math.round(g))}</text>
+              </g>
+            ))}
+            {series.length > 0 && <path d={area} className="adm-graph-area" />}
+            {series.length > 0 && <path d={line} className="adm-graph-line" />}
+            {shown !== null && <><line x1={px(shown)} x2={px(shown)} y1={T} y2={H - B} className="adm-graph-cursor" /><circle cx={px(shown)} cy={py(series[shown])} r="4.5" className="adm-graph-dot" /></>}
+            {series.length <= 31 && series.map((v, i) => <circle key={i} cx={px(i)} cy={py(v)} r="2" className="adm-graph-pt" />)}
+            {series.map((_, i) => {
+              const w = (W - L - R) / Math.max(1, series.length - 1);
+              return <rect key={i} x={px(i) - w / 2} y={T} width={w} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} onMouseMove={() => setHover(i)} onClick={() => setHover(i)} />;
+            })}
+            {data.edges.length > 0 && <>
+              <text x={L} y={H - 6} textAnchor="start" className="adm-graph-txt">{edgeLabel(data.edges[0])}</text>
+              <text x={(L + W - R) / 2} y={H - 6} textAnchor="middle" className="adm-graph-txt">{edgeLabel(data.edges[Math.floor((data.edges.length - 1) / 2)])}</text>
+              <text x={W - R} y={H - 6} textAnchor="end" className="adm-graph-txt">{edgeLabel(data.edges[data.edges.length - 1])}</text>
+            </>}
+          </svg>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Overview({ go }) {
   const { summary } = useAdm();
   if (!summary) return <p className="adm-muted">Loading…</p>;
@@ -1366,6 +1482,7 @@ function Overview({ go }) {
         <button className={'adm-stat' + (r.servers ? ' hot' : '')} onClick={() => open('servers')}><b>{r.servers}</b><span>Servers reported</span></button>
         <button className={'adm-stat' + (r.bots ? ' hot' : '')} onClick={() => open('bots')}><b>{r.bots}</b><span>Bots reported</span></button>
       </div>
+      {!mod && <Stats />}
       {mod ? (
         <div className="adm-card">
           <h3>How this works</h3>

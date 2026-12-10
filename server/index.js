@@ -329,7 +329,18 @@ const artistShopOf = (u) => (u && !u.bot && u.showShop === true && artistsLib.is
 // The game someone is playing right now (server/activity.js). Memory only: it is not saved, and a restart simply forgets it.
 const activities = new Map(); // userId -> { name, source, since, seen, changedAt }
 const activityOf = (u) => activityLib.view(u, activityLib.current(activities, u.id, now()), isOnline(u.id) && u.status !== 'invisible');
+// An account in its 3 days before deletion (u.pendingDelete = { at, due }) shows to everyone else as the same empty "Deleted user" the final deletion leaves.
+// Written out in full, not built by publicUser, so nothing looked up by id (artist or affiliate badge, plan) can show through.
+const hiddenProfile = (u) => ({
+  id: u.id, creator: false, artistShop: null, activity: null, listed: false, badges: [], plus: false, frame: null, serverTag: null,
+  username: 'deleted-' + u.id.slice(0, 8), displayName: 'Deleted user', bio: '', pronouns: '', games: [], song: null,
+  avatarColor: '#8c6b4f', avatarEmoji: '', avatarLogo: false, links: [], usernameChangedAt: null, bannerColor: '#e3dccb',
+  avatarImage: null, bannerImage: null, avatarAnim: null, bannerAnim: null, bannerBlur: false, accentColor: '#2a251e',
+  nameFont: null, nameGradient: null, profileTheme: null, profileGradient: null, status: 'offline', publicKey: u.publicKey,
+  dmPreview: true, createdAt: u.createdAt, bot: false,
+});
 function publicUser(u) {
+  if (u.pendingDelete) return hiddenProfile(u);
   return {
     id: u.id,
     creator: isCreator(u),
@@ -421,7 +432,7 @@ const convoKey = (a, b) => [a, b].sort().join(':');
 const revokedTokens = new security.RevokedTokens(); // ids of tokens ended by a plain log out (POST /api/logout); saved with the rate limits, see LIMITERS
 const sessions = security.createSessions({ jwt, getSecret: () => SECRET, revoked: revokedTokens });
 const signToken = (u) => sessions.sign(u);
-const userFromToken = (token) => sessions.user(token, (uid) => { const u = db().users[uid]; return u && !u.bot && !u.deleted && !u.suspended ? u : undefined; }); // a bot account has no password and no session, whatever token is presented; a suspended or deleted account (see the admin page) is signed out everywhere
+const userFromToken = (token) => sessions.user(token, (uid) => { const u = db().users[uid]; return u && !u.bot && !u.deleted && !u.suspended && !u.pendingDelete ? u : undefined; }); // a bot account has no password and no session, whatever token is presented; a suspended, deleted or waiting-to-be-deleted account is signed out everywhere
 
 // The web app is logged in by an httpOnly cookie (see security.js). The token is still accepted in an Authorization header (older apps,
 // the tests, scripts), and still returned in the JSON unless the caller sends "X-Session: cookie", which the web app always does:
@@ -480,7 +491,7 @@ function fullServerView(s) {
     lounge: s.lounge || null, // the info page (server/lounge.js); while lounge.enabled is off the app only shows it to people who manage the server
     bots: (s.installedBots || []).map((i) => { const bt = db().bots[i.botId]; return { botId: i.botId, userId: i.userId, channels: Array.isArray(i.channels) ? i.channels : null, prefix: (bt && bt.prefix) || botsLib.DEFAULT_PREFIX, commands: bt && Array.isArray(bt.commands) ? bt.commands : [] }; }), // prefix + commands feed the chat box popup
     channels: s.channels,
-    members: s.members.map((m) => db().users[m]).filter(Boolean).map(publicUser),
+    members: s.members.map((m) => db().users[m]).filter((u) => u && !u.pendingDelete).map(publicUser),
   };
 }
 
@@ -993,6 +1004,11 @@ async function revokeAllSessions(u, keepSocketId = '') {
   }
 }
 
+// An account that asked to be deleted stays for 3 days (u.pendingDelete = { at, due }). Signing in is refused with this answer, and the login page offers
+// "Restore my account" (POST /api/restore-account), which needs the password and the 2FA code. Sessions of such an account are already ended (userFromToken).
+const DELETE_GRACE_MS = 3 * 24 * 3600_000;
+const pendingDeletionReply = (res, u) => res.status(403).json({ error: 'This account is scheduled for deletion. Log in with your username and password to restore it.', code: 'pending_deletion', deleteAt: u.pendingDelete.due });
+
 // Finds the account for what was typed in the login box: a username, or an email address. Usernames are only letters, numbers and
 // underscores (see /api/register), so anything with an "@" is an email. An address can sit on several accounts (only VERIFIED ones are
 // unique, and the creator address can back any number), so the verified one wins and anything still ambiguous finds nobody: the same
@@ -1028,6 +1044,7 @@ app.post('/api/login', authLimiter, ah(async (req, res) => {
     return res.status(403).json({ error: applicant.note ? `Your application was not approved: ${applicant.note}` : 'Your application was not approved.', code: 'application_denied' });
   }
   if (!user || !ok) { loginGuard.fail(name, req.ip); return res.status(401).json({ error: 'Invalid username, email or password' }); }
+  if (user.pendingDelete) return pendingDeletionReply(res, user); // only someone who knows the password is told, like a suspension
   // a moderator suspended this account (admin page): only someone who knows the password is told, so names cannot be probed
   if (user.suspended) return res.status(403).json({ error: user.suspended.reason ? `This account has been suspended: ${user.suspended.reason}` : 'This account has been suspended.', code: 'suspended' });
   // Two-factor: the password was right, so say a code is needed (nothing is issued yet). Wrong codes feed the same lockout, and the
@@ -1038,6 +1055,36 @@ app.post('/api/login', authLimiter, ah(async (req, res) => {
     if (!secondFactorOk(user, code)) { loginGuard.fail(name, req.ip); return res.status(401).json({ error: 'That code is not right.', code: '2fa_invalid' }); }
   }
   loginGuard.success(name, req.ip);
+  res.json({ token: startSession(req, res, user), user: ownUser(user), encPrivKey: user.encPrivKey });
+}));
+
+// Cancels a deletion that is waiting out its 3 days. Same proof as logging in (password, and the 2FA code when it is on), and it signs the person in,
+// because a 2FA code works once and cannot be sent to /api/login again. Wrong guesses feed the same lockout.
+app.post('/api/restore-account', authLimiter, ah(async (req, res) => {
+  const typed = String(req.body?.username || '').trim();
+  const user = findLoginUser(typed);
+  const name = user ? user.username : typed.includes('@') ? typed.toLowerCase() : typed;
+  const lock = loginGuard.check(name, req.ip);
+  if (lock.blocked) {
+    res.set('Retry-After', String(lock.retryAfterSec));
+    return res.status(429).json({ error: `Too many failed attempts. Try again in ${Math.ceil(lock.retryAfterSec / 60)} minute${lock.retryAfterSec > 90 ? 's' : ''}.` });
+  }
+  const ok = await bcrypt.compare(String(req.body?.password || ''), user ? user.passHash : DUMMY_HASH);
+  if (!user || !ok) { loginGuard.fail(name, req.ip); return res.status(401).json({ error: 'Invalid username, email or password' }); }
+  if (!user.pendingDelete) return res.status(400).json({ error: 'This account is not scheduled for deletion. Log in as usual.' });
+  if (user.suspended) return res.status(403).json({ error: user.suspended.reason ? `This account has been suspended: ${user.suspended.reason}` : 'This account has been suspended.', code: 'suspended' });
+  if (user.totp && user.totp.enabled) {
+    const code = str(req.body?.code).trim();
+    if (!code) return res.status(401).json({ error: 'Enter the 6-digit code from your authenticator app.', code: '2fa_required' });
+    if (!secondFactorOk(user, code)) { loginGuard.fail(name, req.ip); return res.status(401).json({ error: 'That code is not right.', code: '2fa_invalid' }); }
+  }
+  loginGuard.success(name, req.ip);
+  delete user.pendingDelete;
+  store.save();
+  emitUserUpdate(user);
+  notifyFriendsOf(user.id);
+  adminLogAdd({ username: 'account owner' }, 'restore account', user.username, 'the person cancelled their deletion');
+  notifyByEmail(user, 'Your Aduna account was restored', 'The deletion of your Aduna account was cancelled. If this was not you, change your password in Settings > Security and use "Log out of all devices".');
   res.json({ token: startSession(req, res, user), user: ownUser(user), encPrivKey: user.encPrivKey });
 }));
 
@@ -1173,6 +1220,7 @@ app.post('/api/auth/google/signin', authLimiter, ah(async (req, res) => {
   if (!r || r.status !== 'ready' || !r.profile) return res.status(410).json({ error: 'That Google sign-in expired. Start again.', code: 'google_expired' });
   const user = googleAccounts(r.profile).find((u) => u.id === str(req.body?.account));
   if (!user) return res.status(404).json({ error: 'That account does not match this Google account.' });
+  if (user.pendingDelete) return pendingDeletionReply(res, user);
   if (user.suspended) return res.status(403).json({ error: user.suspended.reason ? `This account has been suspended: ${user.suspended.reason}` : 'This account has been suspended.', code: 'suspended' });
   const lock = loginGuard.check(user.username, req.ip);
   if (lock.blocked) {
@@ -1293,6 +1341,7 @@ app.post('/api/passkey/login/finish', authLimiter, ah(async (req, res) => {
   let out;
   try { out = passkeys.verifyAssertion({ clientDataJSON: b.clientDataJSON, authenticatorData: b.authenticatorData, signature: b.signature, challenge, origin: rp.origin, rpId: rp.id, credential: cred }); }
   catch { return fail(); }
+  if (owner.pendingDelete) return pendingDeletionReply(res, owner);
   if (owner.suspended) return res.status(403).json({ error: owner.suspended.reason ? `This account has been suspended: ${owner.suspended.reason}` : 'This account has been suspended.', code: 'suspended' });
   cred.signCount = out.signCount;
   cred.lastUsedAt = now();
@@ -2222,7 +2271,7 @@ app.get('/api/gifs', auth, async (req, res) => {
 
 app.get('/api/users/:id', auth, (req, res) => {
   const u = db().users[req.params.id];
-  if (!u) return res.status(404).json({ error: 'Not found' });
+  if (!u || u.pendingDelete) return res.status(404).json({ error: 'Not found' });
   res.json({ user: u.id === req.user.id ? selfView(u) : publicUser(u) });
 });
 
@@ -2241,13 +2290,15 @@ const canDm = (a, b) => {
   return isCreator(B) && store.dmsInConvo(convoKey(a, b)).some((m) => m.from === b);
 };
 const notifyFriends = (...ids) => ids.forEach((id) => io.to('user:' + id).emit('friends:changed'));
+// Tells everyone who is friends with (or has a request with) this person to reload their friends list, after they vanish or come back.
+const notifyFriendsOf = (uid) => { for (const f of Object.values(db().friendships)) if (f.from === uid || f.to === uid) notifyFriends(f.from, f.to); };
 
 function friendsView(uid) {
   const out = { friends: [], incoming: [], outgoing: [] };
   for (const f of Object.values(db().friendships)) {
     if (f.from !== uid && f.to !== uid) continue;
     const other = db().users[f.from === uid ? f.to : f.from];
-    if (!other) continue;
+    if (!other || other.pendingDelete) continue;
     if (f.status === 'friends') out.friends.push(publicUser(other));
     else if (f.to === uid) out.incoming.push({ user: publicUser(other), createdAt: f.createdAt });
     else out.outgoing.push({ user: publicUser(other), createdAt: f.createdAt });
@@ -2264,7 +2315,7 @@ app.post('/api/friends/request', auth, (req, res) => {
   const me = req.user;
   const name = str(req.body?.username).trim().replace(/^@/, '').toLowerCase();
   if (!name) return res.status(400).json({ error: 'Enter a username' });
-  const target = Object.values(db().users).find((u) => !u.bot && u.username.toLowerCase() === name);
+  const target = Object.values(db().users).find((u) => !u.bot && !u.pendingDelete && u.username.toLowerCase() === name);
   if (!target) return res.status(404).json({ error: "We couldn't find anyone with that username" });
   if (target.id === me.id) return res.status(400).json({ error: "You can't add yourself" });
   if (hasBlocked(me, target.id)) return res.status(400).json({ error: `You blocked ${target.displayName}. Unblock them first.` });
@@ -2322,7 +2373,10 @@ const SOCIAL_MAX = 1000;
 const SOCIAL_ID = /^[0-9a-f]{16}$/;
 const socialIds = (u, key) => (Array.isArray(u?.[key]) ? u[key] : []);
 const hasBlocked = (u, id) => socialIds(u, 'blocked').includes(id); // did u block id?
-const blockedEither = (a, b) => hasBlocked(db().users[a], b) || hasBlocked(db().users[b], a);
+const hiddenAccount = (id) => !!db().users[id]?.pendingDelete; // waiting out its 3 days before deletion: nobody else sees it or what it wrote
+const blockedEither = (a, b) => hasBlocked(db().users[a], b) || hasBlocked(db().users[b], a) || hiddenAccount(a) || hiddenAccount(b);
+// Who this person does not see in channels: people they blocked, and accounts waiting to be deleted.
+const hiddenAuthors = (u) => { const blocked = new Set(socialIds(u, 'blocked')); return (id) => blocked.has(id) || hiddenAccount(id); };
 const isDmMuted = (u, id) => socialIds(u, 'mutedDms').includes(id);
 const socialView = (u) => {
   const list = (key) => socialIds(u, key).map((id) => db().users[id]).filter(Boolean).map(publicUser);
@@ -4744,6 +4798,93 @@ app.get('/api/admin/summary', auth, reviewOnly, (req, res) => {
   res.json({ users: people.filter((u) => !u.deleted).length, suspended: people.filter((u) => u.suspended).length, applications: pendingApps().length, reports });
 });
 
+// ----- admin stats: the same numbers over a window you pick (day, month, year, all time) -----
+// day = the last 24 hours in hourly steps, month = the last 30 days in daily steps, year = the last 12 calendar months, all = every month since the first record
+// (the chart keeps the latest 60 months; the totals always cover everything). Admins only: moderators never see numbers about accounts.
+const STAT_RANGES = ['day', 'month', 'year', 'all'];
+function statEdges(range, t, earliest) {
+  const H = 3600_000, D = 24 * H;
+  const monthStart = (ts) => { const x = new Date(ts); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1); };
+  const addMonths = (ts, n) => { const x = new Date(ts); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + n, 1); };
+  if (range === 'day') { const first = Math.floor(t / H) * H - 23 * H; return Array.from({ length: 25 }, (_, i) => first + i * H); }
+  if (range === 'month') { const first = Math.floor(t / D) * D - 29 * D; return Array.from({ length: 31 }, (_, i) => first + i * D); }
+  const cur = monthStart(t);
+  const first = range === 'year' ? addMonths(cur, -11) : Math.max(monthStart(Math.min(earliest, t)), addMonths(cur, -59));
+  const out = [];
+  for (let m = first; m <= addMonths(cur, 1); m = addMonths(m, 1)) out.push(m);
+  return out; // the last edge is the end of the final bucket
+}
+app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
+  const range = STAT_RANGES.includes(req.query.range) ? req.query.range : 'month';
+  const t = now();
+  const d = db();
+  const isBot = (id) => !!d.users[id]?.bot;
+  const people = Object.values(d.users).filter((u) => !u.bot);
+  const earliest = people.reduce((m, u) => (u.createdAt && u.createdAt < m ? u.createdAt : m), t);
+  const edges = statEdges(range, t, earliest);
+  const buckets = edges.length - 1;
+  const since = range === 'all' ? 0 : edges[0];
+  const slot = (ts) => { // which bucket a time falls in, or -1 for before the chart
+    if (ts < edges[0] || ts >= edges[buckets]) return -1;
+    let lo = 0, hi = buckets - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (edges[mid] <= ts) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
+  const tally = (list, tsOf, keep) => {
+    const series = new Array(buckets).fill(0); let total = 0;
+    for (const r of list) {
+      const ts = tsOf(r);
+      if (!Number.isFinite(ts) || ts < since || ts > t || (keep && !keep(r))) continue;
+      total++;
+      const i = slot(ts); if (i >= 0) series[i]++;
+    }
+    return { series, total };
+  };
+  const created = (r) => r.createdAt || 0;
+  const signups = tally(people, created);
+  const sv = tally(Object.values(d.messages || {}), created, (m) => !m.system && !isBot(m.authorId));
+  const dm = tally(Object.values(d.dms || {}), created, (m) => !isBot(m.from));
+  const gr = tally(Object.values(d.gmsgs || {}), created, (m) => !isBot(m.from));
+  const posts = tally(Object.values(d.posts || {}), created);
+  const servers = tally(Object.values(d.servers || {}), created);
+  const sales = tally(Object.values(d.payments || {}), created, (p) => !p.reversed);
+  const active = new Set();
+  const activeBy = Array.from({ length: buckets }, () => new Set()); // people who sent something in each step of the chart
+  for (const [list, who] of [[d.messages, (m) => m.authorId], [d.dms, (m) => m.from], [d.gmsgs, (m) => m.from]]) {
+    for (const m of Object.values(list || {})) {
+      if (m.system || !(m.createdAt >= since && m.createdAt <= t)) continue;
+      const id = who(m); if (!id || isBot(id)) continue;
+      active.add(id);
+      const i = slot(m.createdAt); if (i >= 0) activeBy[i].add(id);
+    }
+  }
+  const revenue = {}; // cents before tax, per currency (one number per currency: they are never added together)
+  const revenueSeries = {}; // the same, per step of the chart
+  for (const p of Object.values(d.payments || {})) {
+    if (p.reversed || !(p.createdAt >= since && p.createdAt <= t)) continue;
+    const cur = String(p.currency || 'usd').toLowerCase();
+    const net = Math.max(0, (p.cents || 0) - (p.tax || 0));
+    revenue[cur] = (revenue[cur] || 0) + net;
+    const i = slot(p.createdAt);
+    if (i >= 0) { if (!revenueSeries[cur]) revenueSeries[cur] = new Array(buckets).fill(0); revenueSeries[cur][i] += net; }
+  }
+  const sum = (...a) => a[0].map((_, i) => a.reduce((n, x) => n + x[i], 0));
+  res.json({
+    range, from: since || (earliest < t ? earliest : null), to: t, edges: edges.slice(0, -1),
+    totals: {
+      newPeople: signups.total, activePeople: active.size, messages: sv.total + dm.total + gr.total,
+      serverMessages: sv.total, dmMessages: dm.total, groupMessages: gr.total,
+      posts: posts.total, newServers: servers.total, sales: sales.total, revenue,
+    },
+    series: {
+      newPeople: signups.series, activePeople: activeBy.map((s) => s.size), messages: sum(sv.series, dm.series, gr.series),
+      serverMessages: sv.series, dmMessages: dm.series, groupMessages: gr.series,
+      posts: posts.series, newServers: servers.series, sales: sales.series,
+    },
+    revenueSeries,
+  });
+});
+
 // ----- applications to join (see "applying to join" near sign-up) -----
 // Any admin or creator reviews them. Unlike everywhere else on this page the applicant's email IS shown here: it is part of what they applied
 // with, and a reviewer needs it to judge the request. The password hash and encryption keys are never sent.
@@ -5248,11 +5389,14 @@ app.post('/api/admin/users/:id/delete', auth, adminOnly, ah(async (req, res) => 
   res.json({ ok: true, ...out });
 }));
 
-// Delete my own account. Everything from or about the person is removed (deleteAccount with `full`): the account, servers they own, friendships,
-// bots, posts, every message (channels, DMs both ways, groups), every file and picture they uploaded, emoji, themes, profile song, call history and
-// their sign-up application. Only the bare "Deleted user" shell stays, so other people's lists do not break, plus the payment records the law makes
-// us keep. Asks for the password (and the 2FA code if it is on) and the username typed exactly; a running storage plan is cancelled first so
-// nobody is charged after deleting. The official server's owner has to hand it over first.
+// Delete my own account. It is hidden at once and deleted for good 3 days later (deletionSweep, which runs deleteAccount with `full`): until then the
+// person can log in and press "Restore my account" (POST /api/restore-account). While it waits, everyone else sees "Deleted user" and none of its posts,
+// messages or friendship, and every session of the account is ended; nothing is erased yet, so a restore brings it all back. When the 3 days are over
+// everything from or about the person is removed: the account, servers they own, friendships, bots, posts, every message (channels, DMs both ways,
+// groups), every file and picture they uploaded, emoji, themes, profile song, call history and their sign-up application. Only the bare "Deleted user"
+// shell stays, so other people's lists do not break, plus the payment records the law makes us keep. Asks for the password (and the 2FA code if it is
+// on) and the username typed exactly; a running storage plan is cancelled now, not after the 3 days, so nobody is charged in between. The official
+// server's owner has to hand it over first.
 app.post('/api/me/delete', auth, needFeature('account-delete'), ah(async (req, res) => {
   const u = req.user, b = req.body || {};
   if (u.bot) return res.status(403).json({ error: 'Bots cannot delete accounts' });
@@ -5266,10 +5410,29 @@ app.post('/api/me/delete', auth, needFeature('account-delete'), ah(async (req, r
     try { await storagePlan.cancelSubscription({ user: u, now: now() }); }
     catch (e) { console.error('Could not cancel the plan before deleting an account:', e.message); return res.status(502).json({ error: 'Could not cancel your storage plan, so nothing was deleted. Cancel it from Manage billing, then try again.' }); }
   }
-  const out = await deleteAccount(u, { purge: true, full: true });
-  adminLogAdd({ username: 'account owner' }, 'delete account', u.username, 'the person deleted their own account');
-  res.json({ ok: true, ...out });
+  u.pendingDelete = { at: now(), due: now() + DELETE_GRACE_MS };
+  await revokeAllSessions(u); // saves the record too
+  emitUserUpdate(u); // servers and friends see "Deleted user" straight away
+  notifyFriendsOf(u.id);
+  adminLogAdd({ username: 'account owner' }, 'request account deletion', u.username, 'the person asked to delete their own account; it is deleted for good on ' + new Date(u.pendingDelete.due).toISOString().slice(0, 16) + 'Z unless they restore it');
+  notifyByEmail(u, 'Your Aduna account will be deleted in 3 days', 'Your Aduna account was hidden and will be deleted for good in 3 days. To keep it, log in before then and press "Restore my account". If this was not you, log in now to restore it, then change your password in Settings > Security.');
+  res.json({ ok: true, due: u.pendingDelete.due });
 }));
+
+// Finishes the deletions whose 3 days are over (hourly, and once at start-up for ones that came due while the server was off).
+async function deletionSweep() {
+  const out = { deleted: 0 }, t = now();
+  for (const u of Object.values(db().users)) {
+    if (!u.pendingDelete || u.deleted || u.pendingDelete.due > t) continue;
+    const name = u.username;
+    try {
+      await deleteAccount(u, { purge: true, full: true });
+      out.deleted++;
+      adminLogAdd({ username: 'account owner' }, 'delete account', name, 'the 3 days after the person asked to delete their own account ran out');
+    } catch (e) { console.error('Could not finish deleting an account:', e.message); }
+  }
+  return out;
+}
 
 // servers: search by name / invite code / id, and delete one for good (the official server is protected)
 app.get('/api/admin/servers', auth, adminOnly, (req, res) => {
@@ -6197,10 +6360,10 @@ function noteCounts(u, servers) {
     const sp = serverPrefsOf(u, s.id);
     for (const c of s.channels) if (chanPerms.canView(s, c, u.id)) info.set(c.id, { sp, pos: np.readPosition(u, c.id, s.joinedAt?.[u.id]), msgs: [] });
   }
-  const blocked = new Set(socialIds(u, 'blocked')); // messages from people you blocked are hidden, so they never count as unread or as a mention
+  const hidden = hiddenAuthors(u); // what people you blocked, or accounts waiting to be deleted, wrote is hidden, so it never counts as unread or as a mention
   for (const m of Object.values(db().messages)) {
     const i = info.get(m.channelId);
-    if (i && m.createdAt > i.pos && !blocked.has(m.authorId)) i.msgs.push(m);
+    if (i && m.createdAt > i.pos && !hidden(m.authorId)) i.msgs.push(m);
   }
   const out = {};
   for (const [cid, i] of info) {
@@ -6319,16 +6482,16 @@ const { historyPage } = require('./history');
 app.get('/api/channels/:id/messages', auth, (req, res) => {
   const f = channelFor(req.params.id, req.user.id);
   if (!f) return res.status(403).json({ error: 'Forbidden' });
-  const blocked = new Set(socialIds(req.user, 'blocked')); // what people you blocked wrote in this server is not sent to you
-  res.json(historyPage(store.messagesIn(f.channel.id).filter((m) => !blocked.has(m.authorId)), req.query));
+  const hidden = hiddenAuthors(req.user); // what people you blocked (or accounts waiting to be deleted) wrote in this server is not sent to you
+  res.json(historyPage(store.messagesIn(f.channel.id).filter((m) => !hidden(m.authorId)), req.query));
 });
 
 // Pinned messages of a channel, newest pin first. A separate list because a pin can be older than the last 100 messages the history sends.
 app.get('/api/channels/:id/pins', auth, (req, res) => {
   const f = channelFor(req.params.id, req.user.id);
   if (!f) return res.status(403).json({ error: 'Forbidden' });
-  const blocked = new Set(socialIds(req.user, 'blocked'));
-  const pins = store.messagesIn(f.channel.id).filter((m) => m.pinnedAt && !blocked.has(m.authorId)).sort((a, b) => b.pinnedAt - a.pinnedAt);
+  const hidden = hiddenAuthors(req.user);
+  const pins = store.messagesIn(f.channel.id).filter((m) => m.pinnedAt && !hidden(m.authorId)).sort((a, b) => b.pinnedAt - a.pinnedAt);
   res.json({ messages: pins });
 });
 
@@ -6342,7 +6505,7 @@ app.get('/api/dms', auth, (req, res) => {
   }
   // A conversation the person hid (user.hiddenDms[otherId] = when) stays out of the list until something newer than that arrives.
   const hidden = req.user.hiddenDms || {};
-  const convos = [...latest.entries()].filter(([uid, last]) => !(hidden[uid] >= last.createdAt)).sort((a, b) => b[1].createdAt - a[1].createdAt)
+  const convos = [...latest.entries()].filter(([uid, last]) => !(hidden[uid] >= last.createdAt) && !hiddenAccount(uid)).sort((a, b) => b[1].createdAt - a[1].createdAt)
     .map(([uid, last]) => ({ user: publicUser(db().users[uid]), last })).filter((c) => c.user.id);
   res.json({ conversations: convos });
 });
@@ -6379,14 +6542,14 @@ app.post('/api/dms/:userId/unhide', auth, (req, res) => {
 });
 
 app.get('/api/dms/:userId/messages', auth, (req, res) => {
-  if (!db().users[req.params.userId]) return res.status(404).json({ error: 'Not found' });
+  if (!db().users[req.params.userId] || hiddenAccount(req.params.userId)) return res.status(404).json({ error: 'Not found' });
   const key = convoKey(req.user.id, req.params.userId);
   res.json(historyPage(store.dmsInConvo(key), req.query));
 });
 
 // Finished calls with this person (who called, voice or video, how it ended, how long): the client weaves them into the chat by time.
 app.get('/api/dms/:userId/calls', auth, (req, res) => {
-  if (!db().users[req.params.userId]) return res.status(404).json({ error: 'Not found' });
+  if (!db().users[req.params.userId] || hiddenAccount(req.params.userId)) return res.status(404).json({ error: 'Not found' });
   res.json({ calls: calllog.forConvo(db().calllog, convoKey(req.user.id, req.params.userId)) });
 });
 
@@ -7517,6 +7680,9 @@ async function start() {
   const modRun = async () => { try { const r = await moderationSweep(); if (r.unmuted || r.unsuspended || r.ipBansDropped) console.log('Moderation sweep:', JSON.stringify(r)); } catch (e) { console.error('Moderation sweep failed:', e.message); } };
   await modRun(); // mutes and suspensions that ran out while the server was off
   if (process.env.NODE_ENV !== 'test') setInterval(modRun, 60_000).unref(); // tests call moderationSweep() themselves
+  const deleteRun = async () => { try { const r = await deletionSweep(); if (r.deleted) console.log('Account deletion:', JSON.stringify(r)); } catch (e) { console.error('Deletion sweep failed:', e.message); } };
+  await deleteRun(); // deletions that came due while the server was off
+  if (process.env.NODE_ENV !== 'test') setInterval(deleteRun, 3600_000).unref(); // tests call deletionSweep() themselves
   // free storage limit: load the last one, work out the new one now and then every 6 hours; people who just went over it get the warning pushed to them,
   // and every free person gets the new limit (and the warning that older files could be removed) pushed when the cap is first on and whenever the limit changes
   await storageBudget.load();
@@ -7570,7 +7736,7 @@ if (require.main === module) {
     .catch((e) => { console.error('Startup failed:', e.message); process.exit(1); });
 }
 
-module.exports = { httpServer, app, io, expireOldAttachments, gatheringSweep, wheelSweep, nameSweep, moderationSweep, recapSweep, voiceTick, ready, loginGuard, inviteLookups, store, botHost, fetcher, referencedImages }; // loginGuard, store, referencedImages, sweepClips, gatheringSweep, wheelSweep: for the tests
+module.exports = { httpServer, app, io, expireOldAttachments, gatheringSweep, wheelSweep, nameSweep, moderationSweep, deletionSweep, recapSweep, voiceTick, ready, loginGuard, inviteLookups, store, botHost, fetcher, referencedImages }; // loginGuard, store, referencedImages, sweepClips, gatheringSweep, wheelSweep: for the tests
 
 
 

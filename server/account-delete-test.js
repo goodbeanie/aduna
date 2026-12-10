@@ -1,7 +1,7 @@
-// A person deleting their own account (POST /api/me/delete), end to end: node server/account-delete-test.js
+// A person deleting their own account (POST /api/me/delete): hidden for 3 days, restorable, then gone for good. node server/account-delete-test.js
 const assert = require('assert');
 const { cleanup } = require('./test-env');
-const { httpServer, ready } = require('./index');
+const { httpServer, ready, deletionSweep } = require('./index');
 const { io: connect } = require('socket.io-client');
 const store = require('./db');
 require('./features').REGISTRY.find((f) => f.id === 'account-delete').live = true; // the route is gated until a release lists it
@@ -95,15 +95,59 @@ ready.then(() => httpServer.listen(0, async () => {
     assert.strictEqual((await call('/me/delete', { method: 'POST', body: { confirm: 'ad_bob', password: 'password123' } })).status, 401, 'signed-out requests are refused');
     step('the username and password are both needed');
 
+    const asked = Date.now();
     r = await call('/me/delete', { method: 'POST', token: bob.token, body: { confirm: 'AD_BOB', password: 'password123' } });
     assert.strictEqual(r.status, 200, JSON.stringify(r));
-    assert.strictEqual(r.dms, 3, 'both directions of every DM');
-    assert.strictEqual(r.serversDeleted, 1);
+    assert.ok(Math.abs(r.due - (asked + 3 * 24 * 3600_000)) < 60_000, 'due in 3 days');
+    assert.ok(store.db.users[B].pendingDelete && !store.db.users[B].deleted, 'waiting, not deleted');
+    assert.strictEqual((await call('/servers', { token: bob.token })).status, 401, 'every session is gone');
+    assert.strictEqual(Object.values(store.db.dms).length, 3, 'nothing is erased yet');
+    assert.ok(store.db.servers[mine.id], 'their server is still there');
+    step('asking to delete hides the account, signs it out and erases nothing yet');
+
+    assert.deepStrictEqual((await call('/friends', { token: alice.token })).friends.map((f) => f.id), [], 'not in alice\'s friends');
+    assert.strictEqual((await call(`/users/${B}`, { token: alice.token })).status, 404, 'no profile');
+    assert.deepStrictEqual((await call('/dms', { token: alice.token })).conversations, [], 'no chat in the list');
+    assert.strictEqual((await call(`/dms/${B}/messages`, { token: alice.token })).status, 404, 'no chat history');
+    assert.ok(!(await call(`/channels/${cid}/messages`, { token: alice.token })).messages.some((m) => m.authorId === B), 'nothing they wrote in the channel');
+    const hubSeen = (await call('/servers', { token: alice.token })).servers.find((x) => x.id === hub.id);
+    assert.ok(!hubSeen.members.some((m) => m.id === B), 'not in the member list');
+    assert.strictEqual((await call('/friends/request', { method: 'POST', token: alice.token, body: { username: 'ad_bob' } })).status, 404, 'cannot be found to add');
+    sa = await sock(alice.token);
+    assert.ok((await ack(sa, 'dm:send', { to: B, ciphertext: 'ct9', iv: 'iv' })).error, 'no new messages to them');
+    sa.close();
+    assert.strictEqual(Object.values(store.db.dms).length, 3, 'and nothing was saved');
+    step('friends, profile, chats, channel history and member lists no longer show them');
+
+    r = await call('/login', { method: 'POST', body: { username: 'ad_bob', password: 'password123' } });
+    assert.deepStrictEqual([r.status, r.code], [403, 'pending_deletion']);
+    assert.ok(r.deleteAt > Date.now(), 'the page is told when it ends');
+    assert.strictEqual((await call('/login', { method: 'POST', body: { username: 'ad_bob', password: 'nope' } })).status, 401, 'a wrong password is told nothing');
+    assert.strictEqual((await call('/restore-account', { method: 'POST', body: { username: 'ad_bob', password: 'nope' } })).status, 401, 'restoring needs the password');
+    assert.ok(store.db.users[B].pendingDelete, 'still waiting after a wrong password');
+    step('logging in says the account is scheduled for deletion, and only to the right password');
+
+    r = await call('/restore-account', { method: 'POST', body: { username: 'ad_bob', password: 'password123' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    assert.ok(r.token && !store.db.users[B].pendingDelete, 'restored and signed in');
+    assert.strictEqual((await call('/servers', { token: r.token })).status, 200);
+    assert.deepStrictEqual((await call('/friends', { token: alice.token })).friends.map((f) => f.id), [B], 'back in the friends list');
+    assert.strictEqual((await call(`/users/${B}`, { token: alice.token })).status, 200, 'and the profile');
+    assert.strictEqual((await call(`/dms/${B}/messages`, { token: alice.token })).messages.length, 2, 'the chat with its messages is back');
+    assert.strictEqual((await call('/restore-account', { method: 'POST', body: { username: 'ad_bob', password: 'password123' } })).status, 400, 'nothing to restore twice');
+    step('restoring brings everything back');
+
+    r = await call('/me/delete', { method: 'POST', token: (await call('/login', { method: 'POST', body: { username: 'ad_bob', password: 'password123' } })).token, body: { confirm: 'ad_bob', password: 'password123' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    assert.deepStrictEqual(await deletionSweep(), { deleted: 0 }, 'not due yet');
+    assert.ok(store.db.users[B].pendingDelete && Object.values(store.db.dms).length === 3, 'still waiting');
+    store.db.users[B].pendingDelete.due = Date.now() - 1000;
+    assert.deepStrictEqual(await deletionSweep(), { deleted: 1 }, 'the 3 days are over');
 
     const u = store.db.users[B];
-    assert.ok(u.deleted && !u.email && !u.bio && u.displayName === 'Deleted user' && u.username !== 'ad_bob', 'only the empty shell is left');
-    assert.strictEqual((await call('/servers', { token: bob.token })).status, 401, 'every session is gone');
-    step('the account is an empty shell and signed out everywhere');
+    assert.ok(u.deleted && !u.pendingDelete && !u.email && !u.bio && u.displayName === 'Deleted user' && u.username !== 'ad_bob', 'only the empty shell is left');
+    assert.strictEqual((await call('/login', { method: 'POST', body: { username: 'ad_bob', password: 'password123' } })).status, 401, 'and it cannot be restored any more');
+    step('after the 3 days the account is an empty shell');
 
     assert.strictEqual(Object.values(store.db.dms).length, 0, 'DMs are gone for the other people too');
     assert.ok(!Object.values(store.db.messages).some((m) => m.authorId === B), 'no channel message of theirs is left');
