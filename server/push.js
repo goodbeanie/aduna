@@ -46,6 +46,8 @@ const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n
 //   icon     '/api/images/<id>' only (a profile picture or a server icon; images are public by id)
 //   sender   the name of the person, for the picture's letter when there is no image
 //   theme    { dark, bg, accent } of the server (the service worker uses the person's own theme for DMs)
+//   card     { title, body, icon } for the Android app's card when it should read differently from the browser one
+//            (title "Server - #channel", the plain message, the author's picture rather than the server's)
 //   serverId / channelId / peerId / msgId   what the Mark as read and Reply buttons act on
 //   reply    'inline' (type the answer in the notification, sent through POST /api/channels/:id/quick-reply) | 'open' (opens the chat with the box focused)
 //   read     true: show a Mark as read button
@@ -58,6 +60,13 @@ function cleanLook(p) {
   if (typeof p.icon === 'string' && /^\/api\/images\/[A-Za-z0-9_-]{4,80}$/.test(p.icon)) out.icon = p.icon;
   if (typeof p.sender === 'string' && p.sender) out.sender = clip(p.sender, 40);
   if (p.theme && typeof p.theme.dark === 'boolean' && HEX.test(p.theme.bg) && HEX.test(p.theme.accent)) out.theme = { dark: p.theme.dark, bg: p.theme.bg, accent: p.theme.accent };
+  if (p.card && typeof p.card === 'object') {
+    const c = {};
+    if (typeof p.card.title === 'string' && p.card.title) c.title = clip(p.card.title, 80);
+    if (typeof p.card.body === 'string' && p.card.body) c.body = clip(p.card.body, 240);
+    if (typeof p.card.icon === 'string' && /^\/api\/images\/[A-Za-z0-9_-]{4,80}$/.test(p.card.icon)) c.icon = p.card.icon;
+    if (Object.keys(c).length) out.card = c;
+  }
   for (const k of ['serverId', 'channelId', 'peerId', 'msgId', 'callId']) if (typeof p[k] === 'string' && ID.test(p[k])) out[k] = p[k];
   if (typeof p.declineToken === 'string' && /^[0-9a-f]{16,64}$/.test(p.declineToken)) out.declineToken = p.declineToken;
   if (p.reply === 'inline' || p.reply === 'open') out.reply = p.reply;
@@ -90,7 +99,7 @@ function createPush(d) {
     return true;
   }
   // caps.callUi: the app says it can show the native call screen (Answer / Decline, ringtone). Only then does it get data-only call pushes.
-  // caps.cardUi: the app draws its own notification card (themed like the desktop card). Only then does it get data-only pushes for everything else.
+  // caps.cardUi: the app draws its own notification card (mobile/scripts/prepare-android.mjs). Only then does it get data-only pushes for everything else.
   function addFcm(u, token, ua, caps) {
     const t = cleanFcm(token);
     if (!t) return false;

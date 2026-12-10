@@ -6106,7 +6106,8 @@ function postBotMessage(s, channel, botUser, { text, replyTo, mentions }) {
   for (const id of mentions) {
     if (!np.decide(uidPrefs(id, s.id), channel.id, 'mention', now()).alert) continue;
     pushSafe(id, 'mention', { title: botUser.displayName, body: `${s.name} \u00b7 #${channel.name} \u00b7 mentioned you\n${preview}`, url: `/app?n=c:${s.id}:${channel.id}`, tag: 'm:' + msg.id,
-      sender: botUser.displayName, icon: imgPath(s.iconImage) || imgPath(botUser.avatarImage), theme: s.theme || undefined, serverId: s.id, channelId: channel.id, msgId: msg.id, read: true, reply: 'inline' });
+      sender: botUser.displayName, icon: imgPath(s.iconImage) || imgPath(botUser.avatarImage), theme: s.theme || undefined, serverId: s.id, channelId: channel.id, msgId: msg.id, read: true, reply: 'inline',
+      card: { title: `${s.name} - #${channel.name}`, body: clip(mentionNames(text), 240), icon: imgPath(botUser.avatarImage) } });
   }
   return msg;
 }
@@ -6738,7 +6739,7 @@ app.get('/api/payments', auth, (req, res) => {
 // ----- push notifications (installed mobile app / browsers while Aduna is closed) -----
 // Keys are generated once and kept in the database (see db.js). The service worker (client/public/sw.js) shows the notification.
 let vapidReady = false;
-const fcm = createFcm({ raw: process.env.FCM_SERVICE_ACCOUNT }); // Android app (Firebase). Off unless FCM_SERVICE_ACCOUNT is set.
+const fcm = createFcm({ raw: process.env.FCM_SERVICE_ACCOUNT, origin: security.siteOrigin({ protocol: 'https', host: 'aduna.dpdns.org' }) }); // Android app (Firebase). Off unless FCM_SERVICE_ACCOUNT is set.
 const push = createPush({
   users: () => db().users,
   onError: (e) => console.error('push send failed:', e && e.statusCode, String((e && (e.body || e.message)) || e).slice(0, 200)),
@@ -7176,10 +7177,14 @@ function voiceTick() {
 // The notification shows who wrote (title), the server picture, where it was and what was said (body), and Reply / Mark as read buttons
 // (client/public/sw.js). `reply: 'inline'` lets the phone answer without opening the app (POST /api/channels/:id/quick-reply).
 const imgPath = (id) => (id ? `/api/images/${id}` : undefined);
+// The Android card shows mentions the way the chat does: @Name, and @everyone as typed.
+const mentionNames = (text) => String(text || '').replace(MENTION_TOKEN, (_, id) => '@' + (db().users[id]?.displayName || 'someone'));
 function pushChannelMessage(f, msg, kind, uid) {
   noteMessageStorage(uid);
   const author = db().users[uid];
-  const preview = stickersLib.idOf(msg.content) ? stickersLib.LABEL : clip(msg.content.replace(MENTION_TOKEN, '@someone'), 120) || wheels.wheelPreview(msg.wheel) || 'Sent an attachment';
+  const sticker = stickersLib.idOf(msg.content);
+  const fallback = wheels.wheelPreview(msg.wheel) || 'Sent an attachment';
+  const preview = sticker ? stickersLib.LABEL : clip(msg.content.replace(MENTION_TOKEN, '@someone'), 120) || fallback;
   const url = `/app?n=c:${f.server.id}:${f.channel.id}`;
   const who = author?.displayName || 'Someone';
   const where = `${f.server.name} \u00b7 #${f.channel.name}`;
@@ -7188,6 +7193,7 @@ function pushChannelMessage(f, msg, kind, uid) {
     sender: who, icon: imgPath(f.server.iconImage) || imgPath(author?.avatarImage), theme: f.server.theme || undefined,
     serverId: f.server.id, channelId: f.channel.id, msgId: msg.id, read: true,
     reply: typeOf(f.channel) === 'announcements' ? undefined : 'inline',
+    card: { title: `${f.server.name} - #${f.channel.name}`, body: sticker ? stickersLib.LABEL : clip(mentionNames(msg.content), 240) || fallback, icon: imgPath(author?.avatarImage) },
   };
   // Each person's own settings for this server decide whether it may alert them (mute, mentions only, @everyone off, ...).
   const to = (id, k, how, what) => {

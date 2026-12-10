@@ -313,8 +313,9 @@ public class AdunaUpdater extends Plugin {
 }
 `);
 
-  // Notification cards: the same card the desktop app draws (rounded, in the person's Aduna theme, a round icon, title and text),
-  // built as a custom notification. The server sends devices that register cardUi data-only pushes (card=1) and this service draws them.
+  // Notification cards: the phone's own notification look, nothing custom. The sender's picture is the large icon, the title is "Server - #channel"
+  // (the person's name for a DM, the group's name for a group chat) and the text is the message. They share one group, so a phone with several shows
+  // the newest with an arrow to expand the rest. The server sends devices that register cardUi data-only pushes (card=1) and this service draws them.
   writeFileSync(join(javaDir, 'AdunaCards.java'), `package com.aduna.app;
 
 import android.app.Notification;
@@ -323,33 +324,28 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.os.Build;
-import android.widget.RemoteViews;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
-// Draws one notification card. The theme colours are saved by the page (AdunaNotify.setTheme) so this also works while the app is closed.
 final class AdunaCards {
-    static final String PREFS = "aduna_notif";
     static volatile boolean foreground = false; // set by MainActivity: true while the app is on screen
+    private static final String GROUP = "aduna_messages";
 
     private AdunaCards() { }
-
-    private static int col(SharedPreferences sp, String key, String fallback) {
-        try { return Color.parseColor(sp.getString(key, fallback)); } catch (Throwable t) { return Color.parseColor(fallback); }
-    }
-
-    private static int glyph(String kind) {
-        if ("dm".equals(kind)) return R.drawable.aduna_g_chat;
-        if ("mention".equals(kind)) return R.drawable.aduna_g_at;
-        if ("announcement".equals(kind)) return R.drawable.aduna_g_horn;
-        if ("call".equals(kind)) return R.drawable.aduna_g_phone;
-        if ("friend".equals(kind)) return R.drawable.aduna_g_user;
-        return R.drawable.aduna_g_bell;
-    }
 
     static void channels(Context ctx) {
         if (Build.VERSION.SDK_INT < 26) return;
@@ -369,30 +365,61 @@ final class AdunaCards {
         }
     }
 
-    private static RemoteViews view(Context ctx, int layout, String title, String body, int glyph, int bg, int head, int muted, int dot, int dotFg) {
-        RemoteViews v = new RemoteViews(ctx.getPackageName(), layout);
-        v.setInt(R.id.an_root, "setBackgroundColor", bg);
-        v.setTextViewText(R.id.an_title, title);
-        v.setTextColor(R.id.an_title, head);
-        if (body == null || body.isEmpty()) {
-            v.setViewVisibility(R.id.an_body, android.view.View.GONE);
-        } else {
-            v.setTextViewText(R.id.an_body, body);
-            v.setTextColor(R.id.an_body, muted);
+    // The sender's picture cut to a circle. With no picture (or none that loads quickly) a grey circle with their first letter, or nothing at all.
+    private static Bitmap picture(String icon, String sender) {
+        int size = 128;
+        Bitmap src = null;
+        if (icon != null && icon.startsWith("https://")) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(icon).openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(4000);
+                try (InputStream in = c.getInputStream()) { src = BitmapFactory.decodeStream(in); }
+            } catch (Throwable ignored) { }
         }
-        v.setInt(R.id.an_dot, "setColorFilter", dot);
-        v.setImageViewResource(R.id.an_glyph, glyph);
-        v.setInt(R.id.an_glyph, "setColorFilter", dotFg);
-        return v;
+        String name = sender == null ? "" : sender.trim();
+        if (src == null && name.isEmpty()) return null;
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (src != null) {
+            float s = Math.max((float) size / src.getWidth(), (float) size / src.getHeight());
+            Matrix m = new Matrix();
+            m.setScale(s, s);
+            m.postTranslate((size - src.getWidth() * s) / 2f, (size - src.getHeight() * s) / 2f);
+            BitmapShader shader = new BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            shader.setLocalMatrix(m);
+            p.setShader(shader);
+            cv.drawCircle(size / 2f, size / 2f, size / 2f, p);
+        } else {
+            p.setColor(Color.parseColor("#A3A9B0"));
+            cv.drawCircle(size / 2f, size / 2f, size / 2f, p);
+            Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+            t.setColor(Color.parseColor("#1C1B1F"));
+            t.setTextAlign(Paint.Align.CENTER);
+            t.setTextSize(size * 0.5f);
+            String letter = new String(Character.toChars(Character.toUpperCase(name.codePointAt(0))));
+            cv.drawText(letter, size / 2f, size / 2f - (t.descent() + t.ascent()) / 2f, t);
+        }
+        return out;
+    }
+
+    private static PendingIntent open(Context ctx, String target, int code) {
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.setAction(Intent.ACTION_MAIN);
+        open.addCategory(Intent.CATEGORY_LAUNCHER);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.putExtra("adunaOpen", target);
+        return PendingIntent.getActivity(ctx, code, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     // force: draw even while the app is on screen (the Send test button in Settings)
     static void show(Context ctx, String kind, String title, String body, String tag, String url, boolean force) {
-        show(ctx, kind, title, body, tag, url, force, null);
+        show(ctx, kind, title, body, tag, url, force, null, null, null);
     }
 
-    // color: status notices come in red, yellow or green ("#rrggbb"); everything else wears the person's theme
-    static void show(Context ctx, String kind, String title, String body, String tag, String url, boolean force, String color) {
+    // color: status notices come in red, yellow or green ("#rrggbb"). icon: the full address of the sender's picture. sender: their name, for the letter when there is no picture.
+    static void show(Context ctx, String kind, String title, String body, String tag, String url, boolean force, String color, String icon, String sender) {
         try {
             if (foreground && !force) return;
             NotificationManagerCompat nm = NotificationManagerCompat.from(ctx);
@@ -403,48 +430,46 @@ final class AdunaCards {
             if (body == null) body = "";
             if (tag == null || tag.isEmpty()) tag = "n" + System.nanoTime();
             boolean call = "call".equals(kind);
+            boolean grouped = !call && !"status".equals(kind) && !"test".equals(kind);
 
-            SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            int raised = col(sp, "raised", "#FFFDF8");
-            int head = col(sp, "head", "#14110D");
-            int muted = col(sp, "muted", "#857B6A");
-            int ink = col(sp, "ink", "#1C1812");
-            int onInk = col(sp, "onInk", "#FBF8F1");
-            int green = col(sp, "green", "#3F8F5B");
-            int dot = call ? green : ink;
-            int dotFg = call ? Color.WHITE : onInk;
-            int accent = ink;
+            int accent = ContextCompat.getColor(ctx, R.color.aduna_notification);
             if (color != null && !color.isEmpty()) {
-                try { accent = Color.parseColor(color); dot = accent; dotFg = Color.WHITE; } catch (Throwable ignored) { }
+                try { accent = Color.parseColor(color); } catch (Throwable ignored) { }
             }
-            int g = glyph(kind);
-
-            RemoteViews small = view(ctx, R.layout.aduna_notif, title, body, g, raised, head, muted, dot, dotFg);
-            RemoteViews big = view(ctx, R.layout.aduna_notif_big, title, body, g, raised, head, muted, dot, dotFg);
-
             String target = "";
             try { String n = Uri.parse(url == null ? "" : url).getQueryParameter("n"); if (n != null) target = n; } catch (Throwable ignored) { }
-            Intent open = new Intent(ctx, MainActivity.class);
-            open.setAction(Intent.ACTION_MAIN);
-            open.addCategory(Intent.CATEGORY_LAUNCHER);
-            open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            open.putExtra("adunaOpen", target);
-            PendingIntent pi = PendingIntent.getActivity(ctx, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
             NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, call ? "calls" : "messages")
                 .setSmallIcon(R.drawable.ic_stat_icon)
                 .setColor(accent)
                 .setContentTitle(title)
                 .setContentText(body)
-                .setCustomContentView(small)
-                .setCustomBigContentView(big)
-                .setContentIntent(pi)
+                .setContentIntent(open(ctx, target, tag.hashCode()))
                 .setAutoCancel(true)
                 .setCategory(call ? NotificationCompat.CATEGORY_CALL : NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(NotificationCompat.PRIORITY_HIGH);
+            if (!body.isEmpty()) b.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+            if (grouped) {
+                Bitmap pic = picture(icon, sender);
+                if (pic != null) b.setLargeIcon(pic);
+                b.setGroup(GROUP);
+            }
             if (call) b.setTimeoutAfter(45000);
             Notification n = b.build();
             nm.notify(tag, 1, n);
+
+            if (grouped) { // the summary is what makes the phone stack them under one arrow
+                Notification sum = new NotificationCompat.Builder(ctx, "messages")
+                    .setSmallIcon(R.drawable.ic_stat_icon)
+                    .setColor(accent)
+                    .setContentIntent(open(ctx, "", 0))
+                    .setAutoCancel(true)
+                    .setGroup(GROUP)
+                    .setGroupSummary(true)
+                    .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                    .build();
+                nm.notify("aduna_summary", 0, sum);
+            }
         } catch (Throwable ignored) { /* a card is a nicety: never crash a push */ }
     }
 }
@@ -463,7 +488,7 @@ public class AdunaMessagingService extends MessagingService {
         try {
             Map<String, String> d = message.getData();
             if (message.getNotification() == null && "1".equals(d.get("card"))) {
-                AdunaCards.show(getApplicationContext(), d.get("kind"), d.get("title"), d.get("body"), d.get("tag"), d.get("url"), false, d.get("color"));
+                AdunaCards.show(getApplicationContext(), d.get("kind"), d.get("title"), d.get("body"), d.get("tag"), d.get("url"), false, d.get("color"), d.get("icon"), d.get("sender"));
             }
         } catch (Throwable ignored) { /* never lose the message because a card failed */ }
         super.onMessageReceived(message);
@@ -471,10 +496,9 @@ public class AdunaMessagingService extends MessagingService {
 }
 `);
 
-  // The page's side: save the theme, show a card now (Settings > Send test), and hand over a tap that opened the app from closed.
+  // The page's side: show a card now (Settings > Send test), and hand over a tap that opened the app from closed.
   writeFileSync(join(javaDir, 'AdunaNotify.java'), `package com.aduna.app;
 
-import android.content.SharedPreferences;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -484,20 +508,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "AdunaNotify")
 public class AdunaNotify extends Plugin {
     static volatile String pendingOpen = "";
-
-    // { raised, head, muted, ink, onInk, green }: "#rrggbb" each. Anything else is ignored.
-    @PluginMethod
-    public void setTheme(PluginCall call) {
-        try {
-            SharedPreferences.Editor e = getContext().getSharedPreferences(AdunaCards.PREFS, 0).edit();
-            for (String k : new String[] { "raised", "head", "muted", "ink", "onInk", "green" }) {
-                String v = call.getString(k, "");
-                if (v != null && v.matches("#[0-9a-fA-F]{6}")) e.putString(k, v);
-            }
-            e.apply();
-        } catch (Throwable ignored) { }
-        call.resolve();
-    }
 
     @PluginMethod
     public void show(PluginCall call) {

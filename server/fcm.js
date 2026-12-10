@@ -26,8 +26,10 @@ function parseAccount(raw) {
 // A registration token as the Android SDK hands it out: letters, digits, : _ -
 const validToken = (t) => typeof t === 'string' && t.length >= 20 && t.length <= 4096 && /^[A-Za-z0-9:_-]+$/.test(t);
 
-function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
+// origin: the site address, so the app can fetch '/api/images/<id>' pictures from outside the page
+function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now, origin = '' } = {}) {
   const acct = parseAccount(raw);
+  const site = /^https:\/\/[^\s/]+$/i.test(String(origin)) ? String(origin) : '';
   let tok = null, tokExp = 0, inflight = null;
 
   async function accessToken(force) {
@@ -57,8 +59,8 @@ function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
   // body: the same JSON string the Web Push path gets: { kind, title, body, url, tag }. opts: { TTL (seconds), callUi, cardUi }
   // callUi: this device's app has the native call screen (Answer / Decline buttons, looping ringtone). For it, a call is sent as a
   // data-only message (no "notification" block), because only the app's own service can draw that screen, even while the app is closed.
-  // cardUi: this device's app draws its own notification card (themed like the desktop app's card, see mobile/scripts/prepare-android.mjs).
-  // For it every kind is data-only too, with card: '1' so the service knows to draw it. The system draws nothing, so the app must have the service.
+  // cardUi: this device's app draws its own notification card (see mobile/scripts/prepare-android.mjs), with p.card's title, text and picture
+  // when the push has them. For it every kind is data-only too, with card: '1' so the service knows to draw it. The system draws nothing, so the app must have the service.
   // Older apps never say callUi / cardUi, so they keep getting the plain system notification below.
   async function send(token, body, opts = {}) {
     if (!acct) throw Object.assign(new Error('FCM is not configured'), { statusCode: 503 });
@@ -68,6 +70,9 @@ function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
     const ring = kind === 'call' && opts.callUi === true && /^[A-Za-z0-9_-]{1,64}$/.test(String(p.callId || ''));
     const card = !ring && opts.cardUi === true;
     const hex = /^#[0-9a-fA-F]{6}$/.test(String(p.color || '')) ? String(p.color) : ''; // status notices: red, yellow or green
+    const look = p.card && typeof p.card === 'object' ? p.card : {};
+    const iconPath = String(look.icon || p.icon || '');
+    const icon = site && /^\/api\/images\/[A-Za-z0-9_-]{4,80}$/.test(iconPath) ? site + iconPath : '';
     const message = ring
       ? {
         token,
@@ -82,7 +87,11 @@ function createFcm({ raw, fetchFn = globalThis.fetch, now = Date.now } = {}) {
       : card
         ? {
           token,
-          data: { card: '1', kind, url: String(p.url || '/app'), tag: String(p.tag || ''), title: String(p.title || 'Aduna'), body: String(p.body || ''), ...(hex ? { color: hex } : {}) },
+          data: {
+            card: '1', kind, url: String(p.url || '/app'), tag: String(p.tag || ''),
+            title: String(look.title || p.title || 'Aduna'), body: String(look.body || p.body || ''),
+            ...(p.sender ? { sender: String(p.sender) } : {}), ...(icon ? { icon } : {}), ...(hex ? { color: hex } : {}),
+          },
           android: { priority: 'HIGH', ttl },
         }
         : {

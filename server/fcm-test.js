@@ -84,6 +84,18 @@ assert.strictEqual(createFcm({ raw: '' }).enabled, false);
   Object.values(cd.data).forEach((v) => assert.strictEqual(typeof v, 'string', 'FCM data values must be strings'));
   await fcm.send(TOKEN, JSON.stringify({ kind: 'call', title: 'Sam is calling', body: 'Incoming voice call' }), { TTL: 45, cardUi: true });
   assert.deepStrictEqual(JSON.parse(calls[calls.length - 1].init.body).message.data, { card: '1', kind: 'call', url: '/app', tag: '', title: 'Sam is calling', body: 'Incoming voice call' }, 'a call without the call screen is a card too');
+  // the card's own title, text and picture win over the browser ones; the picture becomes a full address on our site
+  const site = createFcm({ raw: JSON.stringify(account), fetchFn, now: () => t, origin: 'https://aduna.example' });
+  await site.send(TOKEN, JSON.stringify({ kind: 'mention', title: 'Sam', body: 'Hub \u00b7 #general\nhi', tag: 'm:3', sender: 'Sam', icon: '/api/images/server1', card: { title: 'Hub - #general', body: '@everyone hi', icon: '/api/images/sam123' } }), { cardUi: true });
+  const sc = JSON.parse(calls[calls.length - 1].init.body).message.data;
+  assert.deepStrictEqual([sc.title, sc.body, sc.icon, sc.sender], ['Hub - #general', '@everyone hi', 'https://aduna.example/api/images/sam123', 'Sam']);
+  Object.values(sc).forEach((v) => assert.strictEqual(typeof v, 'string', 'FCM data values must be strings'));
+  await site.send(TOKEN, JSON.stringify({ kind: 'dm', title: 'Sam', body: 'yo', icon: '/api/images/sam123' }), { cardUi: true });
+  assert.strictEqual(JSON.parse(calls[calls.length - 1].init.body).message.data.icon, 'https://aduna.example/api/images/sam123', 'no card part: the push picture is used');
+  await site.send(TOKEN, JSON.stringify({ kind: 'dm', title: 'Sam', body: 'yo', icon: 'https://evil.example/x.png' }), { cardUi: true });
+  assert.strictEqual(JSON.parse(calls[calls.length - 1].init.body).message.data.icon, undefined, 'only our own image paths');
+  await createFcm({ raw: JSON.stringify(account), fetchFn, now: () => t, origin: 'http://localhost:3000' }).send(TOKEN, JSON.stringify({ kind: 'dm', icon: '/api/images/sam123' }), { cardUi: true });
+  assert.strictEqual(JSON.parse(calls[calls.length - 1].init.body).message.data.icon, undefined, 'no https site: no picture');
   // the call screen wins over the card when the app has both
   await fcm.send(TOKEN, JSON.stringify({ kind: 'call', title: 'Sam is calling', body: 'Incoming voice call', callId: 'ab12cd34ef56ab78' }), { TTL: 45, callUi: true, cardUi: true });
   assert.strictEqual(JSON.parse(calls[calls.length - 1].init.body).message.data.callId, 'ab12cd34ef56ab78');

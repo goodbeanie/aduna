@@ -101,6 +101,10 @@ assert.deepStrictEqual(cleanPrefs({ calls: false }, { ...DEFAULT_PREFS, dm: fals
     assert.deepStrictEqual(bad, {}, 'foreign icon, bad theme, bad ids, unknown reply mode and non-true read are all dropped');
     assert.strictEqual(cleanLook({ icon: '/api/images/../../etc/passwd' }).icon, undefined);
     assert.strictEqual(cleanLook({ sender: 'x'.repeat(100) }).sender.length, 40);
+    assert.deepStrictEqual(cleanLook({ card: { title: 'Hub - #general', body: '@Sam hi', icon: '/api/images/sam123' } }).card, { title: 'Hub - #general', body: '@Sam hi', icon: '/api/images/sam123' });
+    const longCard = cleanLook({ card: { title: 'T'.repeat(200), body: 'B'.repeat(500), icon: 'https://evil.example/x.png' } }).card;
+    assert.ok(longCard.title.length <= 80 && longCard.body.length <= 240 && longCard.icon === undefined, 'card text is clipped and foreign pictures dropped');
+    assert.strictEqual(cleanLook({ card: { title: 5, icon: '/x' } }).card, undefined, 'an empty card is left out');
     const seen = [];
     const lp = createPush({ users: () => users, save() {}, enabled: true, sender: async (sub, body) => { seen.push(JSON.parse(body)); } });
     users.a.status = 'online';
