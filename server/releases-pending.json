@@ -1306,5 +1306,13 @@
       { "title": "Admin tabs", "text": "Admins now see Overview, People, Bots, Themes, Reports, Status, Recap, Links and Log on the admin page. Artist review, Shop and Admins are left to creator accounts." },
       { "title": "Recap and Links for admins", "text": "Admins can generate test recaps, line up recap popup tests and change the blocked link list. These used to be for creator accounts only." }
     ]
+  },
+  {
+    "id": "2026.12.11.2",
+    "date": "2026-12-11",
+    "title": "Several lines on the admin graph",
+    "items": [
+      { "title": "Admin graph", "text": "Click more than one number on the admin Overview to compare them on the same graph, each in its own color. Revenue is still graphed on its own." }
+    ]
   }
 ]
