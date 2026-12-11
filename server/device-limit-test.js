@@ -1,4 +1,4 @@
-// At most two accounts per person (per browser): node server/device-limit-test.js
+// One account per person (per browser): node server/device-limit-test.js
 const assert = require('assert');
 const { cleanup } = require('./test-env');
 const S = require('./security');
@@ -40,11 +40,8 @@ const step = (m) => console.log('✓', m);
   step('the first account works and sets the cookie');
 
   r = await signup(a, 'devtwo');
-  assert.strictEqual(r.status, 200); step('the second account on the same browser works');
-
-  r = await signup(a, 'devthree');
   assert.strictEqual(r.status, 403); assert.strictEqual(r.code, 'account_limit');
-  assert.ok(!Object.values(db.users).some((u) => u.username === 'devthree')); step('the third account on the same browser is refused and makes nothing');
+  assert.ok(!Object.values(db.users).some((u) => u.username === 'devtwo')); step('a second account on the same browser is refused and makes nothing');
 
   const stored = Object.values(db.users).find((u) => u.username === 'devone');
   assert.ok(/^[0-9a-f]{64}$/.test(stored.deviceKey) && !a.cookie.includes(stored.deviceKey)); step('the account keeps a hash, not the cookie');
@@ -53,9 +50,9 @@ const step = (m) => console.log('✓', m);
   r = await signup(b, 'devfour');
   assert.strictEqual(r.status, 200); step('a different browser starts its own count');
 
-  Object.values(db.users).find((u) => u.username === 'devtwo').deleted = true;
+  stored.deleted = true;
   r = await signup(a, 'devfive');
-  assert.strictEqual(r.status, 200); step('deleting an account frees a place');
+  assert.strictEqual(r.status, 200); step('deleting the account frees the place');
 
   console.log('\ndevice-limit-test: all passed');
 })().catch((e) => { console.error('FAIL', e); process.exitCode = 1; }).finally(async () => { httpServer.close(); await cleanup(); process.exit(process.exitCode || 0); });

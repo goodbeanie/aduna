@@ -703,16 +703,18 @@ function inviteLimiter(req, res, next) {
   next();
 }
 
-// ----- at most two accounts per person -----
+// ----- one account per person -----
 // "A person" is a browser: the first sign-up sets a device cookie (security.js), and accounts and pending applications keep a hash of it.
-// MAX_ACCOUNTS_PER_PERSON (default 2) is how many may exist for one hash. Deleted accounts and denied applications do not count, so a person
-// can delete one account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address hourly limit and
+// MAX_ACCOUNTS_PER_PERSON (default 1) is how many may exist for one hash. Deleted accounts and denied applications do not count, so a person
+// can delete their account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address hourly limit and
 // Turnstile still apply on top.
-const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, 2);
+const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, 1);
 const accountsOnDevice = (key) =>
   Object.values(db().users).filter((u) => u.deviceKey === key && !u.bot && !u.deleted).length +
   Object.values(db().applications || {}).filter((a) => a.deviceKey === key && a.status === 'pending').length;
-const ACCOUNT_LIMIT_MSG = `You already have ${MAX_ACCOUNTS_PER_PERSON} accounts on this device. Log in to one of them instead.`;
+const ACCOUNT_LIMIT_MSG = MAX_ACCOUNTS_PER_PERSON === 1
+  ? 'You already have an account on this device. Log in to it instead.'
+  : `You already have ${MAX_ACCOUNTS_PER_PERSON} accounts on this device. Log in to one of them instead.`;
 
 // ----- rate limits survive restarts -----
 // The limits and the login lockout used to live only in memory, so every restart or redeploy (Render does both on its own) wiped them. The
