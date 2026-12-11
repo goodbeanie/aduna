@@ -105,6 +105,12 @@
 .adm-date { flex: 0 1 170px; }
 .adm-graph-read { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 15px; }
 .adm-graph-read b { font-size: 22px; color: var(--head); }
+.adm-graph-read { column-gap: 16px; }
+.adm-graph-key { display: inline-flex; align-items: baseline; gap: 6px; }
+.adm-graph-key b { font-size: 18px; }
+.adm-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; flex: none; align-self: center; }
+.adm-graph-key .adm-swatch { margin-right: 0; }
+.adm-graph-pick { flex-wrap: wrap; }
 .adm-graph { width: 100%; height: auto; display: block; overflow: visible; }
 .adm-graph-grid { stroke: var(--line); stroke-width: 1; }
 .adm-graph-txt { fill: var(--muted); font-size: 11px; }

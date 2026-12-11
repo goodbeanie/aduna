@@ -1305,6 +1305,7 @@ const RANGES = [['day', 'Day'], ['month', 'Month'], ['year', 'Year'], ['all', 'A
 const RANGE_NOTE = { day: 'The last 24 hours, hour by hour', month: 'The last 30 days, day by day', year: 'The last 12 months, month by month', all: 'Everything since the first account, month by month' };
 const STEP_NOTE = { hour: 'hour by hour', day: 'day by day', month: 'month by month' };
 const CHARTS = [['newPeople', 'People joined'], ['activePeople', 'People who sent a message'], ['messages', 'Messages (all)'], ['serverMessages', 'Messages in servers'], ['dmMessages', 'Messages in DMs'], ['groupMessages', 'Messages in groups'], ['posts', 'Posts'], ['newServers', 'Servers created'], ['sales', 'Credit purchases']];
+const LINE_COLORS = ['var(--link)', '#e8823a', '#2fa572', '#b35ad6', '#d4a72c', '#e0566b'];
 const num = (n) => (Number(n) || 0).toLocaleString();
 const money = (cents, cur) => {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: String(cur).toUpperCase() }).format((cents || 0) / 100); } catch { return `${((cents || 0) / 100).toFixed(2)} ${String(cur).toUpperCase()}`; }
@@ -1315,7 +1316,7 @@ function Stats() {
   const [range, setRange] = useState('month');
   const [from, setFrom] = useState(todayLocal); // the days to look at when the range is "Pick days"; a single day is from = to
   const [to, setTo] = useState(todayLocal);
-  const [chart, setChart] = useState('newPeople');
+  const [picked, setPicked] = useState([{ key: 'newPeople', c: 0 }]); // the lines on the graph, each with its color slot
   const [data, setData] = useState(null); // null while loading, false if it failed
   useEffect(() => {
     if (range === 'custom' && !from) return undefined;
@@ -1341,23 +1342,40 @@ function Stats() {
   const options = data && data.series
     ? [...CHARTS, ...Object.keys(data.revenueSeries || {}).map((cur) => ['rev:' + cur, `Revenue before tax (${cur.toUpperCase()})`])]
     : CHARTS;
-  const isRev = chart.startsWith('rev:');
-  const series = data && data.series ? (isRev ? (data.revenueSeries || {})[chart.slice(4)] : data.series[chart]) || new Array(data.edges.length).fill(0) : [];
-  const chartName = (options.find((c) => c[0] === chart) || options[0])[1];
-  const fmt = (n) => (isRev ? money(n, chart.slice(4)) : num(n));
+  const nameOf = (key) => (options.find((o) => o[0] === key) || [key, key])[1];
+  const seriesOf = (key) => {
+    if (!data || !data.series) return [];
+    const s = key.startsWith('rev:') ? (data.revenueSeries || {})[key.slice(4)] : data.series[key];
+    return s || new Array(data.edges.length).fill(0);
+  };
+  // money and counts can't share a scale, so a revenue line is always graphed on its own
+  const togglePick = (key) => setPicked((cur) => {
+    if (cur.some((p) => p.key === key)) return cur.length > 1 ? cur.filter((p) => p.key !== key) : cur;
+    if (key.startsWith('rev:') || cur.some((p) => p.key.startsWith('rev:'))) return [{ key, c: 0 }];
+    const kept = cur.length >= LINE_COLORS.length ? cur.slice(1) : cur;
+    const free = LINE_COLORS.findIndex((_, i) => !kept.some((p) => p.c === i));
+    return [...kept, { key, c: free }];
+  });
+  const lineOf = (p) => ({ ...p, name: nameOf(p.key), color: LINE_COLORS[p.c], values: seriesOf(p.key) });
+  const valid = picked.filter((p) => options.some((o) => o[0] === p.key));
+  const drawn = (valid.length ? valid : [{ key: 'newPeople', c: 0 }]).map(lineOf);
+  const revCur = drawn[0].key.startsWith('rev:') ? drawn[0].key.slice(4) : null;
+  const fmt = (n) => (revCur ? money(n, revCur) : num(n));
   const [hover, setHover] = useState(null);
-  useEffect(() => { setHover(null); }, [range, chart]);
-  // the graph: a line over a soft fill, with a few guide lines. 600 x 220 units, scaled to the width of the card.
+  useEffect(() => { setHover(null); }, [range, picked]);
+  // 600 x 220 units, scaled to the width of the card
   const W = 600, H = 220, L = 44, R = 10, T = 10, B = 24;
-  const max = Math.max(1, ...series);
-  const top = isRev ? max : max <= 4 ? 4 : Math.ceil(max / 4) * 4; // whole-number guide lines for counts
-  const px = (i) => L + (series.length > 1 ? (i / (series.length - 1)) * (W - L - R) : (W - L - R) / 2);
+  const n = data && data.edges ? data.edges.length : 0;
+  const max = Math.max(1, ...drawn.flatMap((l) => l.values));
+  const top = revCur ? max : max <= 4 ? 4 : Math.ceil(max / 4) * 4; // whole-number guide lines for counts
+  const px = (i) => L + (n > 1 ? (i / (n - 1)) * (W - L - R) : (W - L - R) / 2);
   const py = (v) => T + (1 - v / top) * (H - T - B);
-  const line = series.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
-  const area = series.length ? `${line} L${px(series.length - 1).toFixed(1)} ${py(0)} L${px(0).toFixed(1)} ${py(0)} Z` : '';
+  const pathOf = (values) => values.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
+  const only = drawn.length === 1 && drawn[0].values.length ? drawn[0] : null;
+  const area = only ? `${pathOf(only.values)} L${px(n - 1).toFixed(1)} ${py(0)} L${px(0).toFixed(1)} ${py(0)} Z` : '';
   const guides = [0, 1, 2, 3, 4].map((k) => (top * k) / 4);
-  const total = series.reduce((a, b) => a + b, 0);
-  const shown = hover !== null && series[hover] !== undefined ? hover : null;
+  const shown = hover !== null && hover < n ? hover : null;
+  const picks = (key) => drawn.find((l) => l.key === key);
   return (
     <div className="adm-card">
       <div className="adm-range">
@@ -1380,7 +1398,7 @@ function Stats() {
           </div>
         </div>
       )}
-      <p className="adm-muted" style={{ margin: 0 }}>{note}. Click a number to graph it, or pick one below the graph.</p>
+      <p className="adm-muted" style={{ margin: 0 }}>{note}. Click numbers to add or take away lines on the graph. Revenue is graphed on its own.</p>
       {data === null && <p className="adm-muted">Loading…</p>}
       {data === false && <p className="adm-muted">The numbers could not be loaded.</p>}
       {t && (
@@ -1393,40 +1411,49 @@ function Stats() {
               ['posts', t.posts, 'Posts'],
               ['newServers', t.newServers, 'Servers created'],
               ['sales', t.sales, 'Credit purchases'],
-            ].map(([key, value, name, note]) => (
-              <button key={key} type="button" className={'adm-stat pick' + (chart === key ? ' on' : '')} aria-pressed={chart === key} onClick={() => setChart(key)}>
-                <b>{num(value)}</b><span>{name}</span>{note && <small>{note}</small>}
-              </button>
-            ))}
+            ].map(([key, value, name, note]) => {
+              const p = picks(key);
+              return (
+                <button key={key} type="button" className={'adm-stat pick' + (p ? ' on' : '')} aria-pressed={!!p} style={p ? { borderColor: p.color } : undefined} onClick={() => togglePick(key)}>
+                  <b>{num(value)}</b><span>{name}</span>{note && <small>{note}</small>}
+                </button>
+              );
+            })}
             <div className="adm-stat flat">
               <b>{revenue.length ? revenue.map(([cur, c]) => money(c, cur)).join(' + ') : '—'}</b>
               <span>Revenue before tax</span>
               {revenue.length > 1 && <small>One amount per currency, not added together</small>}
             </div>
           </div>
-          <div className="adm-range">
-            <label className="adm-field" style={{ flex: '1 1 240px', maxWidth: 360 }}><span>Graph</span>
-              <select className="adm-input" value={options.some((o) => o[0] === chart) ? chart : 'newPeople'} onChange={(e) => setChart(e.target.value)}>
-                {options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
-              </select>
-            </label>
-            <div className="adm-graph-read" aria-live="polite">
-              {shown !== null ? <><b>{fmt(series[shown])}</b> <span className="adm-muted">{edgeLabel(data.edges[shown])}</span></> : <><b>{fmt(total)}</b> <span className="adm-muted">{chartName} in total, or hover the graph</span></>}
-            </div>
+          <div className="adm-subtabs adm-graph-pick" role="group" aria-label="Lines on the graph">
+            {options.map(([v, name]) => {
+              const p = picks(v);
+              return <button key={v} type="button" className={'adm-chip' + (p ? ' on' : '')} aria-pressed={!!p} onClick={() => togglePick(v)}>{p && <i className="adm-swatch" style={{ background: p.color }} />}{name}</button>;
+            })}
           </div>
-          <svg className="adm-graph" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${chartName} over this time range`} onMouseLeave={() => setHover(null)}>
+          <div className="adm-graph-read" aria-live="polite">
+            <span className="adm-muted">{shown !== null ? edgeLabel(data.edges[shown]) : `Totals, or hover the graph for one ${step}`}</span>
+            {drawn.map((l) => (
+              <span key={l.key} className="adm-graph-key">
+                <i className="adm-swatch" style={{ background: l.color }} />
+                <b>{fmt(shown !== null ? l.values[shown] : l.values.reduce((a, b) => a + b, 0))}</b> <span className="adm-muted">{l.name}</span>
+              </span>
+            ))}
+          </div>
+          <svg className="adm-graph" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${drawn.map((l) => l.name).join(', ')} over this time range`} onMouseLeave={() => setHover(null)}>
             {guides.map((g, k) => (
               <g key={k}>
                 <line x1={L} x2={W - R} y1={py(g)} y2={py(g)} className="adm-graph-grid" />
-                <text x={L - 6} y={py(g) + 4} textAnchor="end" className="adm-graph-txt">{isRev ? money(g, chart.slice(4)).replace(/\.00$/, '') : num(Math.round(g))}</text>
+                <text x={L - 6} y={py(g) + 4} textAnchor="end" className="adm-graph-txt">{revCur ? money(g, revCur).replace(/\.00$/, '') : num(Math.round(g))}</text>
               </g>
             ))}
-            {series.length > 0 && <path d={area} className="adm-graph-area" />}
-            {series.length > 0 && <path d={line} className="adm-graph-line" />}
-            {shown !== null && <><line x1={px(shown)} x2={px(shown)} y1={T} y2={H - B} className="adm-graph-cursor" /><circle cx={px(shown)} cy={py(series[shown])} r="4.5" className="adm-graph-dot" /></>}
-            {series.length <= 31 && series.map((v, i) => <circle key={i} cx={px(i)} cy={py(v)} r="2" className="adm-graph-pt" />)}
-            {series.map((_, i) => {
-              const w = (W - L - R) / Math.max(1, series.length - 1);
+            {only && <path d={area} className="adm-graph-area" style={{ fill: only.color }} />}
+            {drawn.map((l) => l.values.length > 0 && <path key={l.key} d={pathOf(l.values)} className="adm-graph-line" style={{ stroke: l.color }} />)}
+            {shown !== null && <line x1={px(shown)} x2={px(shown)} y1={T} y2={H - B} className="adm-graph-cursor" />}
+            {n <= 31 && drawn.map((l) => l.values.map((v, i) => <circle key={l.key + i} cx={px(i)} cy={py(v)} r="2" className="adm-graph-pt" style={{ fill: l.color }} />))}
+            {shown !== null && drawn.map((l) => <circle key={l.key} cx={px(shown)} cy={py(l.values[shown] || 0)} r="4.5" className="adm-graph-dot" style={{ fill: l.color }} />)}
+            {Array.from({ length: n }, (_, i) => {
+              const w = (W - L - R) / Math.max(1, n - 1);
               return <rect key={i} x={px(i) - w / 2} y={T} width={w} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} onMouseMove={() => setHover(i)} onClick={() => setHover(i)} />;
             })}
             {data.edges.length > 0 && <>
