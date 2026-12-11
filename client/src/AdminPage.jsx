@@ -9,11 +9,11 @@ import './admin.css';
 // visitor to the home page itself.
 // The page has its own small dialogs and messages (no dependence on the app's theme), and shows everything people wrote as plain text.
 
-const TABS = [['overview', 'Overview'], ['artists', 'Artist review'], ['shop', 'Shop'], ['people', 'People'], ['bots', 'Bots'], ['themes', 'Themes'], ['reports', 'Reports'], ['status', 'Status'], ['releases', 'Releases'], ['switches', 'Switches'], ['recap', 'Recap'], ['sales', 'Sales'], ['links', 'Links'], ['ipbans', 'IP bans'], ['admins', 'Admins'], ['log', 'Log']];
+const TABS = [['overview', 'Overview'], ['artists', 'Artist review'], ['shop', 'Shop'], ['people', 'People'], ['botcheck', 'Botting check'], ['bots', 'Bots'], ['themes', 'Themes'], ['reports', 'Reports'], ['status', 'Status'], ['releases', 'Releases'], ['switches', 'Switches'], ['recap', 'Recap'], ['sales', 'Sales'], ['links', 'Links'], ['ipbans', 'IP bans'], ['admins', 'Admins'], ['log', 'Log']];
 const REPORT_TABS = [['users', 'People and messages'], ['servers', 'Servers'], ['bots', 'Bots']];
 const ROLE = { creator: 'Founder', config: 'Admin (server settings)', admin: 'Admin', moderator: 'Moderator' };
 const MOD_TABS = ['overview', 'reports', 'people']; // a moderator reads and reviews reports, looks people up, and warns or mutes
-const ADMIN_TABS = ['overview', 'people', 'bots', 'themes', 'reports', 'status', 'recap', 'links', 'log']; // admins; creator accounts see every tab
+const ADMIN_TABS = ['overview', 'people', 'botcheck', 'bots', 'themes', 'reports', 'status', 'recap', 'links', 'log']; // admins; creator accounts see every tab
 const when = (t) => (t ? new Date(t).toLocaleString() : '—');
 // "for how long" choices (hours; the server's limits are in server/moderation.js)
 const MUTE_FOR = [[1, '1 hour'], [6, '6 hours'], [24, '1 day'], [72, '3 days'], [168, '7 days'], [720, '30 days']];
@@ -572,6 +572,70 @@ function People({ focusId, clearFocus, refresh }) {
         {sel ? <UserDetail id={sel} onChanged={changed} onClose={() => setSel(null)} /> : <div className="adm-card"><p className="adm-muted">Pick someone to see their details and moderate them.</p></div>}
       </div>
     </div>
+  );
+}
+
+// ---------- botting check ----------
+// Accounts that may be one person or one script running several, grouped by why they look alike (GET /api/admin/botcheck). It only shows; to act,
+// open someone from a group, which takes you to their page under People (warn, mute, suspend, delete).
+const BOT_STRENGTH = { strong: ['Strong', 'bad'], medium: ['Medium', 'warn'], weak: ['Weak', ''] };
+const BOT_KINDS = [['', 'All'], ['browser', 'Same browser'], ['app', 'Same phone or computer'], ['mailbox', 'Same mailbox'], ['repeat', 'Same message'], ['names', 'Similar names'], ['burst', 'Sign-up bursts']];
+function BottingCheck({ openUser }) {
+  const { say } = useAdm();
+  const [d, setD] = useState(null);
+  const [kind, setKind] = useState('');
+  const load = useCallback(() => {
+    setD(null);
+    api('/admin/botcheck').then(setD).catch((e) => { setD({ groups: [], total: 0, scanned: 0, coverage: { browser: 0, app: 0 } }); say(e.message, 'error'); });
+  }, [say]);
+  useEffect(() => { load(); }, [load]);
+  if (!d) return <p className="adm-muted">Checking everyone…</p>;
+  const shown = d.groups.filter((g) => !kind || g.kind === kind);
+  return (
+    <>
+      <div className="adm-card">
+        <h3>How this works</h3>
+        <ul className="adm-lines">
+          <li>Accounts are put in a group when they share something. A group is a lead, not proof: families, schools and shared computers look the same. Open the people in it and look at what they do.</li>
+          <li><b>Strong:</b> signed up from the same browser, or from the same phone or computer in the Aduna app. <b>Medium:</b> the same mailbox behind different addresses, or the same message sent from several accounts. <b>Weak:</b> usernames made from one name plus numbers, or many accounts created within minutes.</li>
+          <li>The browser and device ids are only kept for accounts made since those checks went in, and the device id only for sign-ups in newer app builds. Older accounts are only caught by the other signals.</li>
+          <li>Email addresses, device ids and cookies are never shown here.</li>
+        </ul>
+        <p className="adm-muted">Looked at {num(d.scanned)} accounts: {num(d.coverage.browser)} have a browser id and {num(d.coverage.app)} have an app device id. {num(d.total)} group{d.total === 1 ? '' : 's'} found{d.total > d.groups.length ? ` (showing the first ${d.groups.length})` : ''}.</p>
+        <div className="adm-actions"><button className="adm-btn small" onClick={load}>Check again</button></div>
+      </div>
+      <div className="adm-subtabs" role="group" aria-label="Filter by what they share">
+        {BOT_KINDS.map(([id, name]) => <button key={id} className={'adm-chip' + (kind === id ? ' on' : '')} aria-pressed={kind === id} onClick={() => setKind(id)}>{name}</button>)}
+      </div>
+      {!shown.length && <Empty text={d.total ? 'No groups of that kind.' : 'No groups found. Nobody shares a browser, device, mailbox or message right now.'} />}
+      {shown.map((g, i) => {
+        const [sName, sKind] = BOT_STRENGTH[g.strength] || ['', ''];
+        return (
+          <div className="adm-card" key={g.kind + i}>
+            <div className="adm-row">
+              <h3>{g.title}</h3>
+              <span className={'adm-tag ' + sKind}>{sName}</span>
+            </div>
+            <p className="adm-muted">{g.size} account{g.size === 1 ? '' : 's'}</p>
+            <ul>
+              {g.people.map((u) => (
+                <li key={u.id}>
+                  <button className="adm-person" onClick={() => openUser(u.id)}>
+                    <Face u={u} />
+                    <span><b>{u.displayName}</b><small className="adm-muted"> @{u.username} · joined {when(u.createdAt)} · {u.messages} message{u.messages === 1 ? '' : 's'}</small></span>
+                    {u.role && <span className="adm-tag">{u.role === 'creator' ? 'Founder' : 'Admin'}</span>}
+                    {u.suspended && <span className="adm-tag bad">Suspended</span>}
+                    {u.muted && <span className="adm-tag warn">Muted</span>}
+                    {u.reports > 0 && <span className="adm-tag warn">{u.reports}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {g.size > g.people.length && <p className="adm-muted">and {g.size - g.people.length} more</p>}
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -1620,6 +1684,7 @@ export default function AdminPage() {
               {cur === 'artists' && <ArtistReview />}
           {cur === 'shop' && <ShopItems />}
           {cur === 'people' && <People focusId={focusId} clearFocus={clearFocus} refresh={refresh} />}
+          {cur === 'botcheck' && <BottingCheck openUser={openUser} />}
           {cur === 'bots' && <BotVerify />}
           {cur === 'themes' && <ThemeReview />}
           {cur === 'reports' && <Reports sub={sub} setSub={setSub} openUser={openUser} />}

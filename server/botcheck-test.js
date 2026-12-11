@@ -1,0 +1,92 @@
+// The botting check on /admin: node server/botcheck-test.js (needs TEST_DATABASE_URL like the other DB tests)
+const assert = require('assert');
+const { cleanup } = require('./test-env');
+process.env.RESEND_API_KEY = 're_test_not_real'; // verification on (NODE_ENV=test keeps mail in mailer.outbox), so two addresses of one mailbox can both sign up
+process.env.ADMIN_USERNAMES = 'bc_admin';        // read when the server module loads, so set first
+process.env.MAX_ACCOUNTS_PER_PERSON = '10';      // the limit is tested in device-limit-test.js; here accounts have to be able to share a browser or an app id
+const mailer = require('./mailer');
+const { httpServer, ready } = require('./index');
+const store = require('./db');
+
+let base;
+const blob = { salt: 'a', iv: 'b', data: 'c' };
+const jar = () => ({ cookie: '' });
+async function signup(j, username, extra = {}) {
+  const r = await fetch(base + '/api/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(j.cookie ? { Cookie: j.cookie } : {}) },
+    body: JSON.stringify({ username, password: 'password123', publicKey: 'k', encPrivKey: blob, ...extra }),
+  });
+  for (const c of r.headers.getSetCookie()) if (c.startsWith('aduna_device=')) j.cookie = c.split(';')[0];
+  const body = await r.json();
+  assert.strictEqual(r.status, 200, 'sign-up ' + username + ': ' + JSON.stringify(body));
+  return body;
+}
+const call = async (p, token) => {
+  const r = await fetch(base + '/api' + p, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+  return { status: r.status, raw: await r.text() };
+};
+const step = (m) => console.log('✓', m);
+const names = (g) => g.people.map((u) => u.username).sort();
+const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.stringify(names(g)) === JSON.stringify(who.slice().sort()));
+
+(async () => {
+  await ready;
+  await new Promise((r) => httpServer.listen(0, r));
+  base = 'http://127.0.0.1:' + httpServer.address().port;
+
+  // the admin proves its address
+  const mark = mailer.outbox.length;
+  const adm = await signup(jar(), 'bc_admin', { email: 'bc_admin@example.com' });
+  const mail = mailer.outbox.slice(mark).find((x) => x.to === 'bc_admin@example.com');
+  const code = mail && (/\b(\d{6})\b/.exec(mail.subject) || [])[1];
+  const v = await fetch(base + '/api/me/verify-email', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + adm.token }, body: JSON.stringify({ code }) });
+  assert.strictEqual(v.status, 200, 'verify admin');
+
+  const plain = await signup(jar(), 'bc_plain');
+  assert.strictEqual((await call('/admin/botcheck', plain.token)).status, 404, 'not an admin: a plain 404');
+  step('only admins can open the botting check');
+
+  // the same browser
+  const shared = jar();
+  await signup(shared, 'bc_one'); await signup(shared, 'bc_two');
+  // the same phone or computer, with fresh cookies each time
+  const appId = 'c'.repeat(64);
+  await signup(jar(), 'bc_app1', { deviceId: appId }); await signup(jar(), 'bc_app2', { deviceId: appId });
+  // two addresses of one mailbox
+  await signup(jar(), 'bc_mail1', { email: 'one.box@gmail.com' }); await signup(jar(), 'bc_mail2', { email: 'onebox+shop@gmail.com' });
+  // usernames from one name plus numbers
+  for (const n of ['coolkid1', 'coolkid2', 'coolkid3']) await signup(jar(), n);
+  // the same message from two accounts
+  const by = (n) => Object.values(store.db.users).find((u) => u.username === n).id;
+  for (const [i, who] of [['1', 'bc_app1'], ['2', 'bc_app2'], ['3', 'bc_app2']]) {
+    store.db.messages['bcmsg' + i] = { id: 'bcmsg' + i, channelId: 'c1', authorId: by(who), content: 'Buy cheap followers at example dot com', createdAt: Date.now() };
+  }
+
+  let r = await call('/admin/botcheck', adm.token);
+  assert.strictEqual(r.status, 200);
+  const d = JSON.parse(r.raw);
+  assert.ok(find(d.groups, 'browser', ['bc_one', 'bc_two']), 'same browser'); step('accounts from one browser are grouped');
+  assert.ok(find(d.groups, 'app', ['bc_app1', 'bc_app2']), 'same app id'); step('accounts with one app device id are grouped, whatever their cookies');
+  assert.ok(find(d.groups, 'mailbox', ['bc_mail1', 'bc_mail2']), 'same mailbox'); step('two addresses of one mailbox are grouped');
+  assert.ok(find(d.groups, 'names', ['coolkid1', 'coolkid2', 'coolkid3']), 'names'); step('usernames made from one name plus numbers are grouped');
+  const rep = d.groups.find((g) => g.kind === 'repeat');
+  assert.ok(rep && JSON.stringify(names(rep)) === JSON.stringify(['bc_app1', 'bc_app2']), 'repeated message'); step('the same message from several accounts is grouped');
+  assert.ok(d.groups.some((g) => g.kind === 'burst'), 'burst'); step('a run of sign-ups within minutes is grouped');
+  assert.ok(!d.groups.some((g) => g.people.some((u) => u.username === 'bc_plain') && g.strength !== 'weak'), 'a lone account is in no strong or medium group');
+  const order = { strong: 0, medium: 1, weak: 2 };
+  assert.ok(d.groups.every((g, i) => !i || order[d.groups[i - 1].strength] <= order[g.strength]), 'strongest first'); step('strong groups come first');
+  const app2 = find(d.groups, 'app', ['bc_app1', 'bc_app2']).people.find((u) => u.username === 'bc_app2');
+  assert.strictEqual(app2.messages, 2, 'message count'); step('each person shows how many messages they sent');
+
+  // what the page may never see
+  assert.ok(!/deviceKey|appDeviceKey|@gmail|@example|one\.box|onebox/i.test(r.raw), 'no addresses and no ids in the answer'); step('no email address and no device id is sent to the page');
+  assert.ok(d.coverage.browser >= 10 && d.coverage.app >= 2, 'coverage'); step('it says how many accounts have each kind of id');
+
+  // deleted accounts drop out
+  Object.values(store.db.users).find((u) => u.username === 'bc_two').deleted = true;
+  const d2 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
+  assert.ok(!find(d2.groups, 'browser', ['bc_one', 'bc_two']) && !d2.groups.some((g) => g.kind === 'browser'), 'a group of one is no group'); step('a deleted account leaves its group');
+
+  console.log('\nbotcheck-test: all passed');
+})().catch((e) => { console.error('FAIL', e); process.exitCode = 1; }).finally(async () => { httpServer.close(); await cleanup(); process.exit(process.exitCode || 0); });

@@ -5028,6 +5028,69 @@ app.get('/api/admin/users/:id', auth, reviewOnly, (req, res) => {
   });
 });
 
+// ----- botting check (the "Botting check" tab on /admin) -----
+// Groups of accounts that may be one person, or one script, running several. Nothing here suspends anyone: an admin looks at a group, opens
+// the people in it, and decides. Every group says why its accounts were put together:
+//   strong: the same browser cookie (deviceKey) or the same app device id (appDeviceKey) at sign-up, see "one account per person" above
+//   medium: the same mailbox behind different addresses (a+1@, dots), or the same message sent by several accounts
+//   weak:   usernames made from one name plus numbers, or many accounts created within minutes of each other
+// Only what is already stored is used (no address is kept per account). The email address and the device hashes are never sent to the page.
+const BOT_GROUP_CAP = 100, BOT_PEOPLE_CAP = 40, BOT_SPAM_DAYS = 14;
+function bottingCheck() {
+  const t = now();
+  const users = Object.values(db().users).filter((u) => !u.bot && !u.deleted);
+  const sent = new Map(); // messages each account has sent (servers and DMs)
+  const texts = new Map(); // recent server messages by their text: who sent them and how many times
+  const since = t - BOT_SPAM_DAYS * 86400_000;
+  for (const m of Object.values(db().messages)) {
+    if (m.system || !m.authorId) continue;
+    sent.set(m.authorId, (sent.get(m.authorId) || 0) + 1);
+    if ((m.createdAt || 0) < since || typeof m.content !== 'string') continue;
+    const k = m.content.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (k.length < 8) continue;
+    let e = texts.get(k); if (!e) texts.set(k, e = { text: m.content.trim().replace(/\s+/g, ' ').slice(0, 60), by: new Set(), n: 0 });
+    e.by.add(m.authorId); e.n++;
+  }
+  for (const m of Object.values(db().dms)) if (m.from) sent.set(m.from, (sent.get(m.from) || 0) + 1);
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const row = (u) => ({ ...adminUserRow(u), messages: sent.get(u.id) || 0 });
+  const groups = [];
+  const add = (kind, strength, title, list) => {
+    const people = list.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    groups.push({ kind, strength, title, size: people.length, people: people.slice(0, BOT_PEOPLE_CAP).map(row) });
+  };
+  const sharing = (keyOf, min = 2) => {
+    const m = new Map();
+    for (const u of users) { const k = keyOf(u); if (k) (m.get(k) || m.set(k, []).get(k)).push(u); }
+    return [...m.values()].filter((l) => l.length >= min);
+  };
+  for (const l of sharing((u) => u.deviceKey)) add('browser', 'strong', 'Signed up from the same browser', l);
+  for (const l of sharing((u) => u.appDeviceKey)) add('app', 'strong', 'Signed up from the same phone or computer (app device id)', l);
+  for (const l of sharing((u) => (u.email ? security.emailKey(u.email) : ''))) add('mailbox', 'medium', 'The same mailbox behind different addresses', l);
+  for (const e of texts.values()) {
+    if (e.by.size < 2 || e.n < 3) continue;
+    const l = [...e.by].map((id) => byId.get(id)).filter(Boolean);
+    if (l.length >= 2) add('repeat', 'medium', `Sent the same message from ${l.length} accounts: “${e.text}”`, l);
+  }
+  for (const l of sharing((u) => { const s = String(u.username).toLowerCase().replace(/[\d_]+$/, ''); return s.length >= 4 && s !== String(u.username).toLowerCase() ? s : ''; }, 3)) {
+    add('names', 'weak', 'Usernames made from the same name plus numbers', l);
+  }
+  const byTime = users.filter((u) => u.createdAt).sort((a, b) => a.createdAt - b.createdAt);
+  for (let i = 0; i < byTime.length;) { // a chain of sign-ups, each within 5 minutes of the one before
+    let j = i + 1;
+    while (j < byTime.length && byTime[j].createdAt - byTime[j - 1].createdAt <= 5 * 60_000) j++;
+    if (j - i >= 5) add('burst', 'weak', `${j - i} accounts created within minutes of each other`, byTime.slice(i, j));
+    i = j;
+  }
+  const order = { strong: 0, medium: 1, weak: 2 };
+  groups.sort((a, b) => order[a.strength] - order[b.strength] || b.size - a.size);
+  return {
+    groups: groups.slice(0, BOT_GROUP_CAP), total: groups.length, scanned: users.length, at: t,
+    coverage: { browser: users.filter((u) => u.deviceKey).length, app: users.filter((u) => u.appDeviceKey).length }, // accounts that have each kind of id (older ones have none)
+  };
+}
+app.get('/api/admin/botcheck', auth, adminOnly, (_req, res) => res.json(bottingCheck()));
+
 // suspend = locked out everywhere right now, nothing is removed, and the username and email stay reserved (so it cannot just sign up again);
 // with `hours` it ends by itself (the minute sweep in start() lifts it), without it it lasts until an admin lifts it; unsuspend = they can sign in again
 app.post('/api/admin/users/:id/suspend', auth, adminOnly, ah(async (req, res) => {
