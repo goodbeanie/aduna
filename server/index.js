@@ -5661,13 +5661,13 @@ app.post('/api/links/check', auth, lookupLimiter, ah(async (req, res) => {
   if (!urls.length) return res.json({ results: [], lookup: false });
   res.json(await linkSafeLib.checkUrls({ urls, domains: linkBlockDomains(), safeBrowsing }));
 }));
-// /admin > Links (creator accounts only)
+// /admin > Links (admins and creator accounts)
 const linkAdminView = () => ({
   links: Object.values(db().linkblocks).map((l) => ({ domain: l.domain, note: l.note || '', at: l.at, by: l.by })).sort((a, b) => b.at - a.at),
   seed: linkFileDomains.length, max: linkSafeLib.MAX_DOMAINS, lookup: safeBrowsing.enabled,
 });
-app.get('/api/admin/links', auth, adminOnly, needCreator, (_req, res) => res.json(linkAdminView()));
-app.post('/api/admin/links', auth, adminOnly, needCreator, (req, res) => {
+app.get('/api/admin/links', auth, adminOnly, (_req, res) => res.json(linkAdminView()));
+app.post('/api/admin/links', auth, adminOnly, (req, res) => {
   const domain = linkSafeLib.cleanDomain(req.body && req.body.domain);
   if (!domain) return res.status(400).json({ error: 'Enter a domain like evil.example (not a bare ending like “com”)' });
   const own = linkSafeLib.hostOf(req.protocol + '://' + (req.headers.host || ''));
@@ -5681,7 +5681,7 @@ app.post('/api/admin/links', auth, adminOnly, needCreator, (req, res) => {
   linksChanged();
   res.json({ ok: true, ...linkAdminView() });
 });
-app.delete('/api/admin/links/:domain', auth, adminOnly, needCreator, (req, res) => {
+app.delete('/api/admin/links/:domain', auth, adminOnly, (req, res) => {
   const domain = linkSafeLib.cleanDomain(req.params.domain);
   if (!domain || !db().linkblocks[domain]) return res.status(404).json({ error: linkFileDomains.includes(domain) ? 'That one is in server/link-blocklist.json, so it is removed there, in the code' : 'Not on the list' });
   delete db().linkblocks[domain];
@@ -6883,7 +6883,7 @@ async function startRecapLedger() {
   store.closeHooks.add(saveRecapTotals);
   setInterval(() => { saveRecapTotals().catch(() => {}); }, 5000).unref();
 }
-app.get('/api/admin/recap/totals', auth, adminOnly, needCreator, (_req, res) => res.json(recapCount.totals())); // everyone, per year and for all time
+app.get('/api/admin/recap/totals', auth, adminOnly, (_req, res) => res.json(recapCount.totals())); // everyone, per year and for all time
 function recapSweep() {
   const year = recap.dueYear(RECAP_DIR, now());
   if (!year) return null;
@@ -6896,10 +6896,10 @@ app.get('/api/recap', auth, (req, res) => {
   if (!year) return res.json({ year: null });
   res.json({ year, global: recap.read(RECAP_DIR, year), mine: recap.read(RECAP_DIR, year, req.user.id) });
 });
-app.post('/api/admin/recap/test', auth, adminOnly, needCreator, (req, res) => { // the Recap tab on /admin
+app.post('/api/admin/recap/test', auth, adminOnly, (req, res) => { // the Recap tab on /admin
   const thisYear = new Date(now()).getUTCFullYear(), year = req.body?.year === undefined ? thisYear : req.body.year;
   if (!Number.isInteger(year) || year < 2024 || year > thisYear) return res.status(400).json({ error: 'Pick a year from 2024 to this one' });
-  const asId = req.body?.userId === undefined || req.body.userId === null || req.body.userId === '' ? req.user.id : req.body.userId; // a creator can try it as another person
+  const asId = req.body?.userId === undefined || req.body.userId === null || req.body.userId === '' ? req.user.id : req.body.userId; // an admin can try it as another person
   const as = typeof asId === 'string' ? db().users[asId] : null;
   if (!as || as.deleted) return res.status(404).json({ error: 'No such account' });
   const built = recap.buildAll(recapData(), year, Math.random, recapOptions(year));
@@ -6924,8 +6924,8 @@ const recapTests = () => Object.values(db().users)
   .filter((u) => u.recapTest && !u.deleted)
   .sort((a, b) => b.recapTest.at - a.recapTest.at)
   .map((u) => ({ user: publicUser(u), year: u.recapTest.year, at: u.recapTest.at, seenAt: u.recapTest.seenAt }));
-app.get('/api/admin/recap/popup-tests', auth, adminOnly, needCreator, (_req, res) => res.json({ tests: recapTests() }));
-app.post('/api/admin/recap/popup-tests', auth, adminOnly, needCreator, (req, res) => {
+app.get('/api/admin/recap/popup-tests', auth, adminOnly, (_req, res) => res.json({ tests: recapTests() }));
+app.post('/api/admin/recap/popup-tests', auth, adminOnly, (req, res) => {
   const t = now(), thisYear = new Date(t).getUTCFullYear(), { userIds, year, at } = req.body || {};
   if (!Number.isInteger(year) || year < 2024 || year > thisYear) return res.status(400).json({ error: 'Pick a year from 2024 to this one' });
   const ids = Array.isArray(userIds) ? [...new Set(userIds)] : [];
@@ -6939,7 +6939,7 @@ app.post('/api/admin/recap/popup-tests', auth, adminOnly, needCreator, (req, res
   adminLogAdd(req.user, 'recap popup test', ids.join(','), `${year} for ${people.map((u) => u.username).join(', ')}`);
   res.json({ tests: recapTests() });
 });
-app.delete('/api/admin/recap/popup-tests/:id', auth, adminOnly, needCreator, (req, res) => {
+app.delete('/api/admin/recap/popup-tests/:id', auth, adminOnly, (req, res) => {
   const u = Object.prototype.hasOwnProperty.call(db().users, req.params.id) ? db().users[req.params.id] : null;
   if (!u || !u.recapTest) return res.status(404).json({ error: 'Nothing lined up for that account' });
   delete u.recapTest;

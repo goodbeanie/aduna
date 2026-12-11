@@ -13,6 +13,7 @@ const TABS = [['overview', 'Overview'], ['artists', 'Artist review'], ['shop', '
 const REPORT_TABS = [['users', 'People and messages'], ['servers', 'Servers'], ['bots', 'Bots']];
 const ROLE = { creator: 'Founder', config: 'Admin (server settings)', admin: 'Admin', moderator: 'Moderator' };
 const MOD_TABS = ['overview', 'reports', 'people']; // a moderator reads and reviews reports, looks people up, and warns or mutes
+const ADMIN_TABS = ['overview', 'people', 'bots', 'themes', 'reports', 'status', 'recap', 'links', 'log']; // admins; creator accounts see every tab
 const when = (t) => (t ? new Date(t).toLocaleString() : '—');
 // "for how long" choices (hours; the server's limits are in server/moderation.js)
 const MUTE_FOR = [[1, '1 hour'], [6, '6 hours'], [24, '1 day'], [72, '3 days'], [168, '7 days'], [720, '30 days']];
@@ -828,16 +829,15 @@ function Releases() {
 }
 
 // ---------- unsafe links ----------
-// Creator accounts only. Links to these domains (and everything under them) are blocked for everybody, with no "Show anyway". The browser also checks
+// Admins and creator accounts. Links to these domains (and everything under them) are blocked for everybody, with no "Show anyway". The browser also checks
 // every link by itself for lookalike addresses, shorteners and program downloads; this list is for sites you know are bad. Changes reach open apps at once.
 function Links() {
-  const { me, say, run, ask } = useAdm();
+  const { say, run, ask } = useAdm();
   const [data, setData] = useState(null);
   const [domain, setDomain] = useState('');
   const [note, setNote] = useState('');
   const load = useCallback(() => api('/admin/links').then(setData).catch((e) => { setData({ links: [], seed: 0, max: 0, lookup: false }); say(e.message, 'error'); }), [say]);
-  useEffect(() => { if (me.canManageFeatures) load(); }, [load, me.canManageFeatures]);
-  if (!me.canManageFeatures) return <Empty text="Only a creator account can change the link blocklist." />;
+  useEffect(() => { load(); }, [load]);
   if (!data) return <p className="adm-muted">Loading…</p>;
   const add = async (e) => {
     e.preventDefault();
@@ -1167,7 +1167,6 @@ function Recap() {
     const id = setTimeout(() => api('/admin/users?q=' + encodeURIComponent(q.trim())).then((r) => setFound(r.users)).catch((e) => say(e.message, 'error')), 250);
     return () => clearTimeout(id);
   }, [q, say]);
-  if (!me.canManageFeatures) return <Empty text="Only a creator account can generate a test recap." />;
   const generate = async () => {
     setBusy(true);
     try { setData(await api('/admin/recap/test', { method: 'POST', body: { year, ...(target ? { userId: target.id } : {}) } })); setBuilt((n) => n + 1); } catch (e) { say(e.message, 'error'); }
@@ -1570,7 +1569,8 @@ export default function AdminPage() {
   const ctx = { me, summary, say, ask, run, refresh };
   const reportCount = summary ? Object.values(summary.reports).reduce((a, b) => a + b, 0) : 0;
   const modOnly = me.role === 'moderator';
-  const cur = modOnly && !MOD_TABS.includes(tab) ? 'overview' : tab;
+  const shown = me.role === 'creator' ? null : modOnly ? MOD_TABS : ADMIN_TABS;
+  const cur = shown && !shown.includes(tab) ? 'overview' : tab;
 
   return (
     <Ctx.Provider value={ctx}>
@@ -1578,7 +1578,7 @@ export default function AdminPage() {
         <header className="adm-top">
           <a className="adm-logo" href="/admin" onClick={(e) => { e.preventDefault(); go('overview'); }}>Aduna <small>{modOnly ? 'Moderation' : 'Admin'}</small></a>
           <nav className="adm-nav" aria-label="Admin pages">
-            {TABS.filter(([id]) => (!modOnly || MOD_TABS.includes(id)) && ((id !== 'releases' && id !== 'switches' && id !== 'recap' && id !== 'sales' && id !== 'links' && id !== 'ipbans') || me.canManageFeatures)).map(([id, name]) => (
+            {TABS.filter(([id]) => !shown || shown.includes(id)).map(([id, name]) => (
               <button key={id} className={'adm-tab' + (cur === id ? ' on' : '')} aria-current={cur === id ? 'page' : undefined} onClick={() => go(id)}>
                 {name}{id === 'reports' && reportCount > 0 && <b>{reportCount}</b>}
               </button>
