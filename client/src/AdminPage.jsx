@@ -459,6 +459,9 @@ function UserDetail({ id, onChanged, onClose }) {
     const r = await ask({ title: 'Reset the storage plan for this test account?', body: 'This clears the plan record on Aduna, so Subscribe works again for another test payment. It does not touch Stripe: the subscription and saved card there stay, and nothing is refunded. Payment testing only.', confirmLabel: 'Reset plan', danger: true });
     if (r && await run(() => api(`/admin/users/${u.id}/storage-reset`, { method: 'POST' }), (x) => `Storage plan cleared (was ${x.was})`)) after();
   };
+  const devId = (id, shared) => (id
+    ? <>{id}{shared > 0 && <span className="adm-muted"> · also on {shared} other account{shared === 1 ? '' : 's'}</span>}</>
+    : <span className="adm-muted">Not set yet</span>);
 
   return (
     <div className="adm-card adm-detail">
@@ -482,6 +485,8 @@ function UserDetail({ id, onChanged, onClose }) {
         {!u.limited && <div><dt>Bots</dt><dd>{u.bots}</dd></div>}
         <div><dt>Reports</dt><dd>{u.reports}</dd></div>
         <div><dt>User id</dt><dd className="adm-mono">{u.id}</dd></div>
+        {!u.limited && u.device && <div><dt>Browser id</dt><dd className="adm-mono">{devId(u.device.browser, u.device.browserShared)}</dd></div>}
+        {!u.limited && u.device && <div><dt>App device id</dt><dd className="adm-mono">{devId(u.device.app, u.device.appShared)}</dd></div>}
       </dl>
       {u.owned.length > 0 && <p className="adm-muted">Owns: {u.owned.map((s) => `${s.name} (${s.members})`).join(', ')}</p>}
 

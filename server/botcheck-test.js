@@ -83,6 +83,13 @@ const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.s
   assert.ok(!/deviceKey|appDeviceKey|@gmail|@example|one\.box|onebox/i.test(r.raw), 'no addresses and no ids in the answer'); step('no email address and no device id is sent to the page');
   assert.ok(d.coverage.browser >= 10 && d.coverage.app >= 2, 'coverage'); step('it says how many accounts have each kind of id');
 
+  // an admin opening one person sees the start of each stored id and how many other accounts share it
+  const det = JSON.parse((await call('/admin/users/' + by('bc_app2'), adm.token)).raw).user;
+  const rec = Object.values(store.db.users).find((u) => u.username === 'bc_app2');
+  assert.deepStrictEqual(det.device, { browser: rec.deviceKey.slice(0, 16), browserShared: 0, app: rec.appDeviceKey.slice(0, 16), appShared: 1 });
+  const none = JSON.parse((await call('/admin/users/' + by('bc_plain'), adm.token)).raw).user;
+  assert.deepStrictEqual([none.device.app, none.device.appShared], ['', 0]); step('the person page shows the browser id and app device id, and blank when there is none');
+
   // deleted accounts drop out
   Object.values(store.db.users).find((u) => u.username === 'bc_two').deleted = true;
   const d2 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);

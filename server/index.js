@@ -439,7 +439,22 @@ const userFromToken = (token) => sessions.user(token, (uid) => { const u = db().
 // then no script ever sees it.
 const TRUST_PROXY = process.env.TRUST_PROXY !== '0';
 const secureReq = (req) => security.isSecure(req.headers, req.socket && req.socket.encrypted, TRUST_PROXY);
+// Accounts made before the device checks have no ids. Signing in, or opening Aduna while signed in (POST /api/me/device), fills in whatever
+// is missing. An id that is already stored stays: it says where the account was made.
+function noteDevice(req, res, u) {
+  let changed = false;
+  if (!u.deviceKey) {
+    let deviceToken = security.readDeviceCookie(req.headers, secureReq(req));
+    if (!deviceToken) { deviceToken = security.newDeviceToken(); res.append('Set-Cookie', security.deviceCookie(deviceToken, { secure: secureReq(req) })); }
+    u.deviceKey = security.deviceKey(deviceToken);
+    changed = true;
+  }
+  const appId = u.appDeviceKey ? '' : security.readAppDeviceId(req.body?.deviceId);
+  if (appId) { u.appDeviceKey = security.appDeviceKey(appId); changed = true; }
+  if (changed) store.save();
+}
 function startSession(req, res, u) {
+  noteDevice(req, res, u);
   const token = signToken(u);
   res.append('Set-Cookie', security.sessionCookie(token, { secure: secureReq(req) }));
   return req.get('x-session') === 'cookie' ? undefined : token;
@@ -1588,6 +1603,8 @@ app.post('/api/me/2fa/disable', auth, ah(async (req, res) => {
 }));
 
 app.get('/api/me', authAny, (req, res) => res.json({ user: ownUser(req.user), encPrivKey: req.user.encPrivKey }));
+// Sent when Aduna opens with someone signed in, so an account without device ids gets them (see noteDevice). The apps put their device id in the body.
+app.post('/api/me/device', authAny, (req, res) => { noteDevice(req, res, req.user); res.json({ ok: true }); });
 // The server bar's folders and order follow the account, so a folder made on one device shows on all of them. Only the person's own devices hear about it.
 app.put('/api/me/rail', auth, (req, res) => {
   const layout = railLib.cleanRail(req.body?.layout);
@@ -5014,9 +5031,12 @@ app.get('/api/admin/users/:id', auth, reviewOnly, (req, res) => {
     });
   }
   const mine = myServers(u.id);
+  const sameDevice = (field) => (u[field] ? Object.values(db().users).filter((x) => x.id !== u.id && !x.bot && !x.deleted && x[field] === u[field]).length : 0);
   res.json({
     user: {
       ...adminUserRow(u), bio: u.bio || '', servers: mine.length,
+      // the stored hashes (first 16 characters, like the user id), blank when the account has none yet, and how many other accounts carry the same one
+      device: { browser: (u.deviceKey || '').slice(0, 16), browserShared: sameDevice('deviceKey'), app: (u.appDeviceKey || '').slice(0, 16), appShared: sameDevice('appDeviceKey') },
       owned: mine.filter((s) => s.ownerId === u.id).map((s) => ({ id: s.id, name: s.name, members: humanCount(s) })),
       bots: myBots(u.id).length,
       ownsOfficialServer: !!defaultServer() && defaultServer().ownerId === u.id,

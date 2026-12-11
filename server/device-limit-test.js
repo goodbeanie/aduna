@@ -80,5 +80,31 @@ const step = (m) => console.log('✓', m);
   r = await signup(jar(), 'appfive', { deviceId: id1 });
   assert.strictEqual(r.status, 200); step('deleting the account frees the app id');
 
+  // an account from before these checks has no ids: signing in and opening the app fill in what is missing
+  const old = Object.values(store.db.users).find((u) => u.username === 'appthree');
+  delete old.deviceKey; delete old.appDeviceKey;
+  const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'appthree', password: 'password123' }) });
+  assert.strictEqual(login.status, 200);
+  const dev = login.headers.getSetCookie().find((c) => c.startsWith('aduna_device='));
+  assert.ok(dev, 'signing in hands out a device cookie');
+  assert.strictEqual(old.deviceKey, S.deviceKey(dev.split(';')[0].split('=')[1]));
+  assert.ok(!old.appDeviceKey, 'the website sends no app id');
+  step('signing in gives an old account its browser id');
+
+  const auth = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await login.json()).token };
+  const opened = (body, cookie) => fetch(base + '/api/me/device', { method: 'POST', headers: { ...auth, ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body) });
+  assert.strictEqual((await opened({ deviceId: 'not-an-id' })).status, 200);
+  assert.ok(!old.appDeviceKey, 'a bad app id is ignored');
+  await opened({ deviceId: id2 });
+  assert.strictEqual(old.appDeviceKey, S.appDeviceKey(id2)); step('opening the app records its device id');
+  await opened({ deviceId: 'd'.repeat(64) });
+  assert.strictEqual(old.appDeviceKey, S.appDeviceKey(id2)); step('an id that is already stored is not replaced');
+
+  delete old.deviceKey;
+  const seen = S.newDeviceToken();
+  await opened({}, 'aduna_device=' + seen);
+  assert.strictEqual(old.deviceKey, S.deviceKey(seen)); step('opening Aduna in a browser records the cookie it already has');
+  assert.strictEqual((await fetch(base + '/api/me/device', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401); step('signed-out callers are refused');
+
   console.log('\ndevice-limit-test: all passed');
 })().catch((e) => { console.error('FAIL', e); process.exitCode = 1; }).finally(async () => { httpServer.close(); await cleanup(); process.exit(process.exitCode || 0); });

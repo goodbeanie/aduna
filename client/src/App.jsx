@@ -14,6 +14,7 @@ import { ServerSettings } from './ServerSettings.jsx';
 import { ChannelSettings, CategorySettings } from './ChannelSettings.jsx';
 import { ServerModal, ChannelModal, CategoryModal, InviteModal, NewDmModal, UserCard, ProfileEditor, SafetyModal, KickModal } from './Modals.jsx';
 import { api, connectSocket, emitAck, markSignedIn, endSession, adoptLegacyToken } from './api.js';
+import { appDeviceId } from './appdevice.js';
 import { SettingsScreen } from './Settings.jsx';
 import { SitePreviewBar } from './DevThemes.jsx';
 import { toolPageFor } from './toolpages.js';
@@ -166,6 +167,12 @@ export default function App() {
 
   // the language saved on the account follows you to every device
   useEffect(() => { if (me?.lang) setLang(me.lang); }, [me?.lang]);
+
+  // once per sign-in or app start: an account without device ids gets them now (the server ignores this when they are already there)
+  useEffect(() => {
+    if (!me?.id) return;
+    appDeviceId().then((deviceId) => api('/me/device', { method: 'POST', body: { deviceId } })).catch(() => {});
+  }, [me?.id]);
 
   useEffect(() => {
     if (resetToken !== null) return undefined;
