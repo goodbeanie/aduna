@@ -1,30 +1,31 @@
 @font-face{font-family:'Bree Serif';src:url('/fonts/bree-serif.woff2') format('woff2');font-display:swap}
-:root{--cream:#070707;--ink:#111112;--muted:#a1987f;--line:#26231d;--card:#fff;--gold:#e0b04a}
+:root{--cream:#070707;--ink:#111112;--fg:#f4efe2;--muted:#a1987f;--line:#26231d;--card:#fff;--gold:#e0b04a}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;scroll-padding-top:20px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{font-family:'Bree Serif',Georgia,serif;background:var(--cream);color:var(--ink);line-height:1.55;-webkit-font-smoothing:antialiased}
+body{font-family:'Bree Serif',Georgia,serif;background:var(--cream);color:var(--fg);line-height:1.55;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration-color:var(--gold);text-underline-offset:3px}
-a:hover{text-decoration-color:var(--ink)}
-a:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
+a:hover{text-decoration-color:var(--fg)}
+a:focus-visible{outline:2px solid var(--fg);outline-offset:3px;border-radius:4px}
 .wrap{max-width:760px;margin:0 auto;padding:0 22px 70px}
 nav{display:flex;align-items:center;justify-content:space-between;height:84px}
-nav img{height:44px;display:block}
+.logo-wm{display:block;width:140px;height:44px;background:var(--fg);-webkit-mask:url(/aduna-wordmark.png) no-repeat left center/contain;mask:url(/aduna-wordmark.png) no-repeat left center/contain}
 nav a.back{color:var(--muted);font-size:18px;text-decoration:none}
-nav a.back:hover{color:var(--ink)}
+nav a.back:hover{color:var(--fg)}
 header{padding:18px 0 22px}
 h1{font-weight:400;font-size:clamp(34px,6vw,50px);line-height:1.05;letter-spacing:-.01em;margin-bottom:10px}
 .lead{font-size:clamp(18px,2.2vw,21px);color:var(--muted)}
-.toc{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 22px;margin:8px 0 34px}
+.toc{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:20px;padding:18px 22px;margin:8px 0 34px}
 .toc h2{font-weight:400;font-size:20px;margin:0 0 8px}
 .toc ol{padding-left:22px;columns:2;column-gap:32px;font-size:17px}
 .toc li{break-inside:avoid;padding:2px 0}
 .toc a{text-decoration:none}
 .toc a:hover{text-decoration:underline}
+.toc a:focus-visible{outline-color:var(--ink)}
 main h2{font-weight:400;font-size:25px;line-height:1.2;margin:38px 0 8px}
 main p,main ul{font-size:18px;margin:10px 0}
 main ul{padding-left:24px}
 main li{margin:5px 0}
-main b{font-weight:400;background:rgba(224,176,74,.35);padding:0 4px;border-radius:4px}
+main b{font-weight:400;color:var(--fg);background:rgba(224,176,74,.35);padding:0 4px;border-radius:4px}
 .note{background:#fff7dd;border:1px solid var(--gold);border-radius:16px;padding:14px 18px;margin:18px 0;font-size:17px;color:#4a4330}
 @media(max-width:560px){.toc ol{columns:1}}
