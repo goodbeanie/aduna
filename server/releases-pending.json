@@ -1289,5 +1289,13 @@
       { "title": "Desktop cards match the phone", "text": "In the desktop app, notification cards now show the sender’s picture, a one-line title and the message, on a frosted glass background tinted with your theme. This needs desktop 1.4.122." },
       { "title": "Read the whole message on desktop", "text": "If a desktop notification card cuts the message off, press the arrow at the bottom to show all of it. The card stays open until you close it." }
     ]
+  },
+  {
+    "id": "2026.12.10.4",
+    "date": "2026-12-10",
+    "title": "Terms of Service page is readable again",
+    "items": [
+      { "title": "Readable Terms page", "text": "The text on the Terms of Service page was dark on a dark background. The text, links and logo are now light, and the contents box keeps its own colours. The terms themselves did not change." }
+    ]
   }
 ]
