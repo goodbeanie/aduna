@@ -1297,5 +1297,14 @@
     "items": [
       { "title": "Readable Terms page", "text": "The text on the Terms of Service page was dark on a dark background. The text, links and logo are now light, and the contents box keeps its own colours. The terms themselves did not change." }
     ]
+  },
+  {
+    "id": "2026.12.11",
+    "date": "2026-12-11",
+    "title": "Admin page tabs for admins",
+    "items": [
+      { "title": "Admin tabs", "text": "Admins now see Overview, People, Bots, Themes, Reports, Status, Recap, Links and Log on the admin page. Artist review, Shop and Admins are left to creator accounts." },
+      { "title": "Recap and Links for admins", "text": "Admins can generate test recaps, line up recap popup tests and change the blocked link list. These used to be for creator accounts only." }
+    ]
   }
 ]
