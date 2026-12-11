@@ -1314,5 +1314,17 @@
     "items": [
       { "title": "Admin graph", "text": "Click more than one number on the admin Overview to compare them on the same graph, each in its own color. Revenue is still graphed on its own." }
     ]
+  },
+  {
+    "id": "2026.12.11.3",
+    "date": "2026-12-11",
+    "desktop": "1.4.123",
+    "android": "2026.12.11.2318",
+    "title": "One account per device, and a botting check",
+    "items": [
+      { "title": "One account per device", "text": "Sign-up now allows one account per browser instead of two. Deleting your account frees the place, so you can make another." },
+      { "title": "Apps count the device too", "text": "The desktop and Android apps now send an ID for the computer or phone when you sign up, so clearing cookies inside the app no longer gives you a second account. This needs desktop 1.4.123 or the new Android version. The website and older app versions still go by the browser only." },
+      { "title": "Botting check for admins", "text": "The admin page has a new Botting check tab. It groups accounts that share a browser, a device ID, a mailbox or a message, or that have similar usernames or joined within minutes of each other. Open anyone in a group to warn, mute or suspend them." }
+    ]
   }
 ]
