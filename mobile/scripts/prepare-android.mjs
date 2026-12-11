@@ -243,6 +243,25 @@ public class AdunaUpdater extends Plugin {
         call.resolve(r);
     }
 
+    // The Android ID, hashed: the same after a reinstall of the app, new after a factory reset. Sign-up sends it to limit accounts per phone.
+    @PluginMethod
+    public void getDeviceId(PluginCall call) {
+        String id = "";
+        try {
+            String raw = Settings.Secure.getString(getContext().getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (raw != null && !raw.isEmpty()) {
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] d = md.digest(("aduna-android:" + raw).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                for (byte b : d) sb.append(String.format("%02x", b));
+                id = sb.toString();
+            }
+        } catch (Exception e) { id = ""; }
+        JSObject r = new JSObject();
+        r.put("id", id);
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void install(PluginCall call) {
         final String url = call.getString("url", "");

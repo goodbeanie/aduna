@@ -3,7 +3,7 @@ const assert = require('assert');
 const { cleanup } = require('./test-env');
 const S = require('./security');
 const { httpServer, ready } = require('./index');
-const { db } = require('./db');
+const store = require('./db'); // read store.db at the moment it is needed: it is replaced when the database loads
 
 let base;
 // a tiny cookie jar: one per "browser"
@@ -41,9 +41,9 @@ const step = (m) => console.log('✓', m);
 
   r = await signup(a, 'devtwo');
   assert.strictEqual(r.status, 403); assert.strictEqual(r.code, 'account_limit');
-  assert.ok(!Object.values(db.users).some((u) => u.username === 'devtwo')); step('a second account on the same browser is refused and makes nothing');
+  assert.ok(!Object.values(store.db.users).some((u) => u.username === 'devtwo')); step('a second account on the same browser is refused and makes nothing');
 
-  const stored = Object.values(db.users).find((u) => u.username === 'devone');
+  const stored = Object.values(store.db.users).find((u) => u.username === 'devone');
   assert.ok(/^[0-9a-f]{64}$/.test(stored.deviceKey) && !a.cookie.includes(stored.deviceKey)); step('the account keeps a hash, not the cookie');
 
   const b = jar();
@@ -53,6 +53,32 @@ const step = (m) => console.log('✓', m);
   stored.deleted = true;
   r = await signup(a, 'devfive');
   assert.strictEqual(r.status, 200); step('deleting the account frees the place');
+
+  const id1 = 'a'.repeat(64), id2 = 'b'.repeat(64);
+  assert.strictEqual(S.readAppDeviceId(id1), id1);
+  assert.strictEqual(S.readAppDeviceId('short'), '', 'a malformed app id is ignored');
+  assert.strictEqual(S.readAppDeviceId('A'.repeat(64)), '', 'only lowercase hex counts');
+  assert.ok(/^[0-9a-f]{64}$/.test(S.appDeviceKey(id1)) && S.appDeviceKey(id1) !== id1);
+  step('the app id is validated and hashed again');
+
+  r = await signup(jar(), 'appone', { deviceId: id1 });
+  assert.strictEqual(r.status, 200);
+  r = await signup(jar(), 'apptwo', { deviceId: id1 });
+  assert.strictEqual(r.status, 403); assert.strictEqual(r.code, 'account_limit');
+  assert.ok(!Object.values(store.db.users).some((u) => u.username === 'apptwo')); step('the same app id is refused even with fresh cookies');
+
+  const app1 = Object.values(store.db.users).find((u) => u.username === 'appone');
+  assert.ok(/^[0-9a-f]{64}$/.test(app1.appDeviceKey) && app1.appDeviceKey !== id1); step('the account keeps a hash of the app id, not the id');
+
+  r = await signup(jar(), 'appthree', { deviceId: id2 });
+  assert.strictEqual(r.status, 200); step('a different app id is a different device');
+
+  r = await signup(jar(), 'appfour', { deviceId: 'not-an-id' });
+  assert.strictEqual(r.status, 200); step('a bad app id is ignored and the cookie rule still applies');
+
+  app1.deleted = true;
+  r = await signup(jar(), 'appfive', { deviceId: id1 });
+  assert.strictEqual(r.status, 200); step('deleting the account frees the app id');
 
   console.log('\ndevice-limit-test: all passed');
 })().catch((e) => { console.error('FAIL', e); process.exitCode = 1; }).finally(async () => { httpServer.close(); await cleanup(); process.exit(process.exitCode || 0); });

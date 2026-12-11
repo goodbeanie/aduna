@@ -271,6 +271,12 @@ const newDeviceToken = () => nodeCrypto.randomBytes(32).toString('base64url');
 const readDeviceCookie = (headers, secure) => { const v = parseCookies((headers || {}).cookie)[deviceCookieName(secure)] || ''; return DEVICE_RE.test(v) ? v : ''; };
 const deviceCookie = (token, { secure = false } = {}) => `${deviceCookieName(secure)}=${token}; Path=/; Max-Age=${2 * 365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 const deviceKey = (token) => nodeCrypto.createHash('sha256').update('aduna-device:' + token).digest('hex');
+// The Android and desktop apps send a hash of an id they read from the device (a 64-character hex string). The server hashes it again, so what is
+// stored cannot be replayed as an app id either. The website has no such id. Anyone who calls the API directly can send any value, so this only
+// stops people who sign up through the real apps.
+const APP_DEVICE_RE = /^[0-9a-f]{64}$/;
+const readAppDeviceId = (v) => (typeof v === 'string' && APP_DEVICE_RE.test(v) ? v : '');
+const appDeviceKey = (id) => nodeCrypto.createHash('sha256').update('aduna-app-device:' + id).digest('hex');
 
 // ---------- affiliate link cookie ----------
 // Opening an affiliate's link (/<name>) sets this for a week and sends the visitor to sign-up, which reads it. It holds only the link name,
@@ -322,4 +328,4 @@ const resetLink = (origin, token) => `${origin}/reset#${token}`;
 module.exports = { CSP, securityHeaders, cleanEmail, emailKey, weakPassword, RateWindow, LoginGuard, RevokedTokens, createSessions,
   parseCookies, isSecure, readSessionCookie, hasSessionCookie, sessionCookie, clearedSessionCookies, originAllowed, csrfGuard,
   newResetToken, validResetToken, resetTokenHash, siteOrigin, resetLink,
-  newDeviceToken, readDeviceCookie, deviceCookie, deviceKey, readRefCookie, refCookie, clearedRefCookie };
+  newDeviceToken, readDeviceCookie, deviceCookie, deviceKey, readAppDeviceId, appDeviceKey, readRefCookie, refCookie, clearedRefCookie };

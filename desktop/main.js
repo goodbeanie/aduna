@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const games = require('./games');
 const zoomLib = require('./zoom'); // screen-share zoom: hotkey, cursor and scroll wheel (the picture itself is zoomed by the page)
 
@@ -144,6 +145,27 @@ const clean = (v, n) => String(v == null ? '' : v).slice(0, n);
 const prefsFile = () => path.join(app.getPath('userData'), 'desktop-prefs.json');
 function readPrefs() { try { return JSON.parse(fs.readFileSync(prefsFile(), 'utf8')) || {}; } catch { return {}; } }
 function writePrefs(p) { try { fs.writeFileSync(prefsFile(), JSON.stringify(p)); } catch { /* not critical */ } }
+
+// ---- device id: the sign-up page sends it so the server can refuse a second account from the same computer (POST /api/register) ----
+// Windows gives the machine GUID; anywhere else, or if that cannot be read, a random id kept in the prefs file. Only a hash leaves this file.
+function machineGuid() {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve('');
+    execFile('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { windowsHide: true, timeout: 5000 }, (err, out) => {
+      const m = !err && /MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]{16,})/.exec(String(out || ''));
+      resolve(m ? m[1].toLowerCase() : '');
+    });
+  });
+}
+let deviceIdOnce = null;
+function deviceId() {
+  return (deviceIdOnce ||= machineGuid().then((guid) => {
+    let raw = guid;
+    if (!raw) { const p = readPrefs(); raw = p.deviceId || crypto.randomUUID(); if (!p.deviceId) { p.deviceId = raw; writePrefs(p); } }
+    return crypto.createHash('sha256').update('aduna-desktop:' + raw).digest('hex');
+  }));
+}
+ipcMain.handle('device:id', (e) => (fromPage(e) ? deviceId() : ''));
 
 // Is the person looking at Aduna right now? The page asks this instead of guessing from document.hasFocus().
 const isActive = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused();

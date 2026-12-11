@@ -8,6 +8,7 @@ import SignupFlow from './SignupFlow.jsx';
 import { passkeysSupported, signInWithPasskey } from './passkeys.js';
 import { GoogleButton, GoogleFlow, startGoogle, pendingGoogle, clearGoogle } from './GoogleLogin.jsx';
 import { LANGS, getLang, setLang, useLang } from './i18n.js';
+import { appDeviceId } from './appdevice.js';
 
 // A problem with one field: submit() shows it under that field and moves focus there, instead of in the general box above the button.
 const fieldError = (field, msg) => Object.assign(new Error(msg), { field });
@@ -47,9 +48,10 @@ export default function Auth({ onAuthed }) {
       const { useKey, useMail } = form;
       if (!useKey && !useMail) throw fieldError('method', 'Pick at least one way to get back into your account.');
       const ident = await createIdentity(form.password);
+      const deviceId = await appDeviceId();
       const { user: made, applied } = await api('/register', {
         method: 'POST',
-        body: { username: form.username, email: form.email, password: form.password, lang: getLang(), setup: true, publicKey: ident.publicKey, encPrivKey: ident.encPrivKey, design: form.design, ...(form.acceptTerms === true && form.over13 === true ? { acceptTerms: true, over13: true } : {}), ...(form.google ? { google: form.google } : {}), ...(form.turnstile ? { turnstile: form.turnstile } : {}), ...(form.reason ? { reason: form.reason, source: form.source } : {}), ...(useKey ? { recovery: { blob: ident.recovery.blob, auth: ident.recovery.auth } } : {}), ...(useMail ? { emailRecovery: true } : {}) },
+        body: { username: form.username, email: form.email, password: form.password, lang: getLang(), setup: true, publicKey: ident.publicKey, encPrivKey: ident.encPrivKey, design: form.design, ...(deviceId ? { deviceId } : {}), ...(form.acceptTerms === true && form.over13 === true ? { acceptTerms: true, over13: true } : {}), ...(form.google ? { google: form.google } : {}), ...(form.turnstile ? { turnstile: form.turnstile } : {}), ...(form.reason ? { reason: form.reason, source: form.source } : {}), ...(useKey ? { recovery: { blob: ident.recovery.blob, auth: ident.recovery.auth } } : {}), ...(useMail ? { emailRecovery: true } : {}) },
       });
       if (form.google) { clearGoogle(); setGprofile(null); setGid(''); } // used up: the account (or application) exists now
       if (applied) { // no account yet: an admin decides. The recovery key is shown now because it cannot be shown later.

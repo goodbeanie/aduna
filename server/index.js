@@ -705,13 +705,17 @@ function inviteLimiter(req, res, next) {
 
 // ----- one account per person -----
 // "A person" is a browser: the first sign-up sets a device cookie (security.js), and accounts and pending applications keep a hash of it.
+// The Android and desktop apps also send an id read from the device (appDeviceKey in security.js); that counts too, so clearing cookies
+// inside an app does not help.
 // MAX_ACCOUNTS_PER_PERSON (default 1) is how many may exist for one hash. Deleted accounts and denied applications do not count, so a person
 // can delete their account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address hourly limit and
 // Turnstile still apply on top.
 const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, 1);
-const accountsOnDevice = (key) =>
-  Object.values(db().users).filter((u) => u.deviceKey === key && !u.bot && !u.deleted).length +
-  Object.values(db().applications || {}).filter((a) => a.deviceKey === key && a.status === 'pending').length;
+const accountsOnDevice = (key, appKey) => {
+  const same = (x) => x.deviceKey === key || (appKey && x.appDeviceKey === appKey); // the browser cookie, or the id an app read from the device
+  return Object.values(db().users).filter((u) => same(u) && !u.bot && !u.deleted).length +
+    Object.values(db().applications || {}).filter((a) => same(a) && a.status === 'pending').length;
+};
 const ACCOUNT_LIMIT_MSG = MAX_ACCOUNTS_PER_PERSON === 1
   ? 'You already have an account on this device. Log in to it instead.'
   : `You already have ${MAX_ACCOUNTS_PER_PERSON} accounts on this device. Log in to one of them instead.`;
@@ -786,6 +790,7 @@ function newUserFromSignup(f) {
     encPrivKey: f.encPrivKey,
     ...(f.recovery ? { recovery: f.recovery } : {}),
     ...(f.deviceKey ? { deviceKey: f.deviceKey } : {}), // hash of the browser's device cookie: only used to count accounts per person
+    ...(f.appDeviceKey ? { appDeviceKey: f.appDeviceKey } : {}), // hash of the id the Android or desktop app sent: counted the same way
     ...(f.emailRecovery === true && mailer.enabled() ? { emailRecovery: true } : {}), // chosen at sign-up; only takes effect once the address is verified (emailRecoveryPossible)
     // Signed up with Google: Google already proved the address, so there is no emailed code, and the creator address works with no mail provider.
     ...(f.googleSub ? { googleSub: f.googleSub, emailVerified: true, ...(isCreatorEmail(f.email) ? { developer: { at: now() } } : {}) } : {}),
@@ -837,7 +842,9 @@ app.post('/api/register', authLimiter, async (req, res) => {
   let deviceToken = security.readDeviceCookie(req.headers, secure);
   if (!deviceToken) { deviceToken = security.newDeviceToken(); res.append('Set-Cookie', security.deviceCookie(deviceToken, { secure })); }
   const devKey = security.deviceKey(deviceToken);
-  const overLimit = () => !isCreatorEmail(email) && accountsOnDevice(devKey) >= MAX_ACCOUNTS_PER_PERSON;
+  const appId = security.readAppDeviceId(req.body?.deviceId);
+  const appKey = appId ? security.appDeviceKey(appId) : '';
+  const overLimit = () => !isCreatorEmail(email) && accountsOnDevice(devKey, appKey) >= MAX_ACCOUNTS_PER_PERSON;
   if (overLimit()) return res.status(403).json({ error: ACCOUNT_LIMIT_MSG, code: 'account_limit' });
   if (!isCreatorEmail(email) && !signups.allow(req.ip)) return res.status(429).json({ error: 'Too many accounts were created from this connection. Try again later.' });
 
@@ -848,7 +855,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
     if (g) googleLogins.consume(gid); // used once, before the slow password hash, so two quick submits cannot both make an account
     const d = req.body?.design && typeof req.body.design === 'object' ? req.body.design : {};
     const a = {
-      id: store.id(), status: 'pending', username, email, deviceKey: devKey,
+      id: store.id(), status: 'pending', username, email, deviceKey: devKey, ...(appKey ? { appDeviceKey: appKey } : {}),
       ...(g ? { googleSub: g.profile.sub } : {}), // approving it makes an account that is already verified, and linked to this Google identity
       passHash: await bcrypt.hash(password, 10), publicKey, encPrivKey,
       ...(recovery ? { recovery } : {}),
@@ -870,7 +877,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
   }
 
   if (g) googleLogins.consume(gid); // used once, before the slow password hash (see above)
-  const user = newUserFromSignup({ username, email, googleSub: g ? g.profile.sub : '', passHash: await bcrypt.hash(password, 10), publicKey, encPrivKey, recovery, emailRecovery: req.body?.emailRecovery, lang: req.body?.lang, setup: req.body?.setup, deviceKey: devKey, terms: agreed });
+  const user = newUserFromSignup({ username, email, googleSub: g ? g.profile.sub : '', passHash: await bcrypt.hash(password, 10), publicKey, encPrivKey, recovery, emailRecovery: req.body?.emailRecovery, lang: req.body?.lang, setup: req.body?.setup, deviceKey: devKey, appDeviceKey: appKey, terms: agreed });
   if (overLimit()) return res.status(403).json({ error: ACCOUNT_LIMIT_MSG, code: 'account_limit' }); // checked again after the slow password hash
   db().users[user.id] = user;
   recapCount.joined(user);

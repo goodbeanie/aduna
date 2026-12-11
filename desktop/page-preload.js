@@ -19,6 +19,8 @@ if (location.protocol === 'https:') {
     statusBar: (s) => ipcRenderer.send('status-bar', s && typeof s === 'object' ? { kind: String(s.kind || ''), text: String(s.text || '') } : null),
     onClick: (cb) => { onClick = typeof cb === 'function' ? cb : null; return () => { onClick = null; }; },
     isActive: () => active,
+    // A stable id for this computer (a hash, see main.js deviceId); the sign-up sends it to limit accounts per device.
+    deviceId: () => ipcRenderer.invoke('device:id'),
     // Screen sharing: the page draws its own picker from these two calls (see main.js setupScreenShare).
     screen: {
       sources: () => ipcRenderer.invoke('screen:sources'),
