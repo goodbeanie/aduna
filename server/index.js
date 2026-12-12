@@ -730,7 +730,7 @@ function inviteLimiter(req, res, next) {
 // where an admin can delete them (see "botting check" below). Deleting for botting keeps the usernames held for BOT_HOLD_MS: nobody can take
 // them, and signing in with one says why it is gone. After that the names are free.
 const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, Infinity);
-const BOT_PAIR_MS = 86400_000, BOT_HOLD_MS = 86400_000;
+const BOT_PAIR_MS = 60_000, BOT_HOLD_MS = 86400_000;
 const accountsOnDevice = (key, appKey) => {
   const same = (x) => x.deviceKey === key || (appKey && x.appDeviceKey === appKey); // the browser cookie, or the id an app read from the device
   return Object.values(db().users).filter((u) => same(u) && !u.bot && !u.deleted).length +
@@ -5071,8 +5071,9 @@ app.get('/api/admin/users/:id', auth, reviewOnly, (req, res) => {
 // Groups of accounts that may be one person, or one script, running several. Nothing here suspends anyone: an admin looks at a group, opens
 // the people in it, and decides. Every group says why its accounts were put together:
 //   strong: the same browser cookie (deviceKey) or the same app device id (appDeviceKey) at sign-up, see "accounts per browser" above. Only accounts made
-//           within a day of each other count. These groups have a button that deletes the accounts.
-//   medium: the same mailbox behind different addresses (a+1@, dots), or the same message sent by several accounts
+//           within a minute of each other count. These groups have a button that deletes the accounts.
+//   medium: the same mailbox behind different addresses (a+1@, dots), the same message sent by several accounts, or accounts that share a browser or
+//           device and also a server (made further apart than the strong rule looks at)
 //   weak:   usernames made from one name plus numbers, or many accounts created within minutes of each other
 // Only what is already stored is used (no address is kept per account). The email address and the device hashes are never sent to the page.
 const BOT_GROUP_CAP = 100, BOT_PEOPLE_CAP = 40, BOT_SPAM_DAYS = 14;
@@ -5105,15 +5106,24 @@ function bottingCheck() {
     return [...m.values()].filter((l) => l.length >= min);
   };
   // Accounts can share a browser or app device, so sharing one is only a lead when sign-ups were made within BOT_PAIR_MS of each other. Only those
-  // accounts are flagged (one made months earlier is left out), and the group can be deleted from the page.
+  // accounts are flagged (one made earlier is left out), and the group can be deleted from the page.
   const closeTogether = (l) => {
     const s = l.filter((u) => u.createdAt).sort((a, b) => a.createdAt - b.createdAt);
     return s.filter((u, i) => (i > 0 && u.createdAt - s[i - 1].createdAt <= BOT_PAIR_MS) || (i < s.length - 1 && s[i + 1].createdAt - u.createdAt <= BOT_PAIR_MS));
   };
+  // Made further apart, they are still a lead when they sit in the same server (the official one does not count, everybody joins it). Not deletable.
+  const official = defaultServer();
+  const serversOf = new Map();
+  for (const s of Object.values(db().servers)) {
+    if (official && s.id === official.id) continue;
+    for (const id of s.members || []) (serversOf.get(id) || serversOf.set(id, new Set()).get(id)).add(s.id);
+  }
+  const inSameServer = (l) => l.filter((u) => l.some((v) => v !== u && [...(serversOf.get(u.id) || [])].some((sid) => serversOf.get(v.id)?.has(sid))));
   const addDevice = (kind, what, l) => {
     const close = closeTogether(l);
-    if (close.length < 2) return;
-    add(kind, 'strong', `${close.length} accounts from the same ${what}, made within a day of each other`, close, true);
+    if (close.length >= 2) return add(kind, 'strong', `${close.length} accounts from the same ${what}, made within a minute of each other`, close, true);
+    const together = inSameServer(l);
+    if (together.length >= 2) add('together', 'medium', `${together.length} accounts from the same ${what}, in the same server`, together);
   };
   for (const l of sharing((u) => u.deviceKey)) addDevice('browser', 'browser', l);
   for (const l of sharing((u) => u.appDeviceKey)) addDevice('app', 'phone or computer (app device id)', l);

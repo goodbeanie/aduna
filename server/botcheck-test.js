@@ -94,21 +94,33 @@ const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.s
   const d2 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
   assert.ok(!find(d2.groups, 'browser', ['bc_one', 'bc_two']) && !d2.groups.some((g) => g.kind === 'browser'), 'a group of one is no group'); step('a deleted account leaves its group');
 
-  // accounts from one browser are flagged when made within a day of each other, left alone when made days apart
+  // accounts from one browser are flagged when made within a minute of each other, left alone when made further apart
   const post = async (p, token, body) => { const x = await fetch(base + '/api' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }); return { status: x.status, body: await x.json().catch(() => ({})) }; };
-  const quick = jar(), apart = jar(), three = jar();
+  const quick = jar(), apart = jar(), three = jar(), mid = jar();
   await signup(quick, 'bc_x1'); await signup(quick, 'bc_x2');
   await signup(apart, 'bc_far1'); await signup(apart, 'bc_far2');
   await signup(three, 'bc_t1'); await signup(three, 'bc_t2'); await signup(three, 'bc_t3');
+  await signup(mid, 'bc_mid1'); await signup(mid, 'bc_mid2');
   store.db.users[by('bc_far1')].createdAt -= 3 * 86400_000;
   store.db.users[by('bc_t1')].createdAt -= 5 * 86400_000;
+  store.db.users[by('bc_mid1')].createdAt -= 10 * 60_000;
   const d3 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
   const flagged = find(d3.groups, 'browser', ['bc_x1', 'bc_x2']);
-  assert.ok(flagged && flagged.deletable && flagged.strength === 'strong' && /within a day/.test(flagged.title), 'a pair within a day is flagged');
+  assert.ok(flagged && flagged.deletable && flagged.strength === 'strong' && /within a minute/.test(flagged.title), 'a pair within a minute is flagged');
   assert.ok(!find(d3.groups, 'browser', ['bc_far1', 'bc_far2']), 'a pair made days apart is not flagged');
-  step('accounts from one browser are flagged when made within a day, and left alone when made days apart');
+  assert.ok(!find(d3.groups, 'browser', ['bc_mid1', 'bc_mid2']), 'a pair made ten minutes apart is not flagged');
+  step('accounts from one browser are flagged when made within a minute, and left alone when made further apart');
   assert.ok(find(d3.groups, 'browser', ['bc_t2', 'bc_t3']), 'only the two made close together are flagged, the earlier one is left out');
   step('a third account from the same browser is allowed, and only the accounts made close together are flagged');
+
+  // made further apart on one browser, it takes a shared server to be a lead
+  assert.ok(!d3.groups.some((g) => g.kind === 'together'), 'no shared server, no lead');
+  store.db.servers.bcsrv = { id: 'bcsrv', name: 'bcsrv', members: [by('bc_far1'), by('bc_far2')] };
+  const d4 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
+  const together = find(d4.groups, 'together', ['bc_far1', 'bc_far2']);
+  assert.ok(together && together.strength === 'medium' && !together.deletable, 'same browser and same server is a medium lead with no delete button');
+  delete store.db.servers.bcsrv;
+  step('accounts from one browser made far apart are a medium lead when they are in the same server');
 
   // deleting the flagged pair
   assert.strictEqual((await post('/admin/botcheck/delete', plain.token, { ids: [by('bc_x1')] })).status, 404, 'only admins');

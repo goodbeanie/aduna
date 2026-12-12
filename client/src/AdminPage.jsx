@@ -583,9 +583,9 @@ function People({ focusId, clearFocus, refresh }) {
 // ---------- botting check ----------
 // Accounts that may be one person or one script running several, grouped by why they look alike (GET /api/admin/botcheck). It only shows; to act,
 // open someone from a group, which takes you to their page under People (warn, mute, suspend, delete). Accounts from one browser or device made
-// within a day of each other are flagged and can be deleted together from here (POST /api/admin/botcheck/delete).
+// within a minute of each other are flagged and can be deleted together from here (POST /api/admin/botcheck/delete).
 const BOT_STRENGTH = { strong: ['Strong', 'bad'], medium: ['Medium', 'warn'], weak: ['Weak', ''] };
-const BOT_KINDS = [['', 'All'], ['browser', 'Same browser'], ['app', 'Same phone or computer'], ['mailbox', 'Same mailbox'], ['repeat', 'Same message'], ['names', 'Similar names'], ['burst', 'Sign-up bursts']];
+const BOT_KINDS = [['', 'All'], ['browser', 'Same browser'], ['app', 'Same phone or computer'], ['together', 'Same browser, same server'], ['mailbox', 'Same mailbox'], ['repeat', 'Same message'], ['names', 'Similar names'], ['burst', 'Sign-up bursts']];
 function BottingCheck({ openUser }) {
   const { say, run, ask } = useAdm();
   const [d, setD] = useState(null);
@@ -612,7 +612,7 @@ function BottingCheck({ openUser }) {
         <h3>How this works</h3>
         <ul className="adm-lines">
           <li>Accounts are put in a group when they share something. A group is a lead, not proof: families, schools and shared computers look the same. Open the people in it and look at what they do.</li>
-          <li><b>Strong:</b> accounts made within a day of each other from the same browser, or from the same phone or computer in the Aduna app (accounts from one browser are allowed, so ones made days apart are not flagged). <b>Medium:</b> the same mailbox behind different addresses, or the same message sent from several accounts. <b>Weak:</b> usernames made from one name plus numbers, or many accounts created within minutes.</li>
+          <li><b>Strong:</b> accounts made within a minute of each other from the same browser, or from the same phone or computer in the Aduna app (accounts from one browser are allowed, so ones made further apart are not flagged as strong). <b>Medium:</b> the same mailbox behind different addresses, the same message sent from several accounts, or accounts that share a browser or device and are also in the same server. <b>Weak:</b> usernames made from one name plus numbers, or many accounts created within minutes.</li>
           <li>A strong group has a Delete accounts button. The usernames stay unavailable for a day, and signing in with one says the account was deleted for looking like botting.</li>
           <li>The browser and device ids are only kept for accounts made since those checks went in, and the device id only for sign-ups in newer app builds. Older accounts are only caught by the other signals.</li>
           <li>Email addresses, device ids and cookies are never shown here.</li>
