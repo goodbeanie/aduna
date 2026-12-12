@@ -1326,5 +1326,16 @@
       { "title": "Apps count the device too", "text": "The desktop and Android apps now send an ID for the computer or phone when you sign up, so clearing cookies inside the app no longer gives you a second account. This needs desktop 1.4.123 or the new Android version. The website and older app versions still go by the browser only." },
       { "title": "Botting check for admins", "text": "The admin page has a new Botting check tab. It groups accounts that share a browser, a device ID, a mailbox or a message, or that have similar usernames or joined within minutes of each other. Open anyone in a group to warn, mute or suspend them." }
     ]
+  },
+  {
+    "id": "2026.12.11.4",
+    "date": "2026-12-11",
+    "title": "The site address opens the app",
+    "items": [
+      { "title": "The web address opens the app", "text": "aduna.dpdns.org now opens the app when you are signed in. If you are not, it takes you to the public page, which has moved to aduna.dpdns.org/home. The desktop and Android apps still open the app as before." },
+      { "title": "Log in and sign up have their own addresses", "text": "Log in is at aduna.dpdns.org/login and sign-up is at aduna.dpdns.org/register, and the address changes as you switch between them. Logging out on the web now ends on the public page." },
+      { "title": "Old /app links still work", "text": "Bookmarks, notification links and payment returns that use /app are sent to the new address with everything after it kept." },
+      { "title": "Device ids on the admin person page", "text": "When an admin opens a person on the admin page, it now shows the start of their browser ID and app device ID and how many other accounts share each. Accounts made before the device checks get theirs filled in when they sign in or open Aduna." }
+    ]
   }
 ]
