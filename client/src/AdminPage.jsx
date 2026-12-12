@@ -582,11 +582,12 @@ function People({ focusId, clearFocus, refresh }) {
 
 // ---------- botting check ----------
 // Accounts that may be one person or one script running several, grouped by why they look alike (GET /api/admin/botcheck). It only shows; to act,
-// open someone from a group, which takes you to their page under People (warn, mute, suspend, delete).
+// open someone from a group, which takes you to their page under People (warn, mute, suspend, delete). Two accounts from one browser or device made
+// within a day of each other are flagged and can be deleted together from here (POST /api/admin/botcheck/delete).
 const BOT_STRENGTH = { strong: ['Strong', 'bad'], medium: ['Medium', 'warn'], weak: ['Weak', ''] };
 const BOT_KINDS = [['', 'All'], ['browser', 'Same browser'], ['app', 'Same phone or computer'], ['mailbox', 'Same mailbox'], ['repeat', 'Same message'], ['names', 'Similar names'], ['burst', 'Sign-up bursts']];
 function BottingCheck({ openUser }) {
-  const { say } = useAdm();
+  const { say, run, ask } = useAdm();
   const [d, setD] = useState(null);
   const [kind, setKind] = useState('');
   const load = useCallback(() => {
@@ -594,6 +595,15 @@ function BottingCheck({ openUser }) {
     api('/admin/botcheck').then(setD).catch((e) => { setD({ groups: [], total: 0, scanned: 0, coverage: { browser: 0, app: 0 } }); say(e.message, 'error'); });
   }, [say]);
   useEffect(() => { load(); }, [load]);
+  const dropGroup = async (g) => {
+    const names = g.people.map((u) => '@' + u.username);
+    const r = await ask({
+      title: `Delete ${g.people.length} account${g.people.length === 1 ? '' : 's'} for botting?`,
+      body: 'They are deleted now, with their servers, bots and messages in servers. This cannot be undone. Their usernames stay unavailable for a day, and anyone who tries to sign in with one is told the account was deleted for looking like botting. Admins and creators in the group are skipped.',
+      lines: names, confirmLabel: 'Delete accounts', danger: true,
+    });
+    if (r && await run(() => api('/admin/botcheck/delete', { method: 'POST', body: { ids: g.people.map((u) => u.id) } }), (x) => `Deleted ${x.deleted} account${x.deleted === 1 ? '' : 's'}${x.skipped ? `, skipped ${x.skipped}` : ''}`)) load();
+  };
   if (!d) return <p className="adm-muted">Checking everyone…</p>;
   const shown = d.groups.filter((g) => !kind || g.kind === kind);
   return (
@@ -602,7 +612,8 @@ function BottingCheck({ openUser }) {
         <h3>How this works</h3>
         <ul className="adm-lines">
           <li>Accounts are put in a group when they share something. A group is a lead, not proof: families, schools and shared computers look the same. Open the people in it and look at what they do.</li>
-          <li><b>Strong:</b> signed up from the same browser, or from the same phone or computer in the Aduna app. <b>Medium:</b> the same mailbox behind different addresses, or the same message sent from several accounts. <b>Weak:</b> usernames made from one name plus numbers, or many accounts created within minutes.</li>
+          <li><b>Strong:</b> two accounts made within a day of each other from the same browser, or from the same phone or computer in the Aduna app (two accounts per browser are allowed, so a pair made days apart is not flagged). <b>Medium:</b> the same mailbox behind different addresses, or the same message sent from several accounts. <b>Weak:</b> usernames made from one name plus numbers, or many accounts created within minutes.</li>
+          <li>A strong group has a Delete accounts button. The usernames stay unavailable for a day, and signing in with one says the account was deleted for looking like botting.</li>
           <li>The browser and device ids are only kept for accounts made since those checks went in, and the device id only for sign-ups in newer app builds. Older accounts are only caught by the other signals.</li>
           <li>Email addresses, device ids and cookies are never shown here.</li>
         </ul>
@@ -637,6 +648,7 @@ function BottingCheck({ openUser }) {
               ))}
             </ul>
             {g.size > g.people.length && <p className="adm-muted">and {g.size - g.people.length} more</p>}
+            {g.deletable && <div className="adm-actions"><button className="adm-btn small danger" onClick={() => dropGroup(g)}>Delete accounts</button></div>}
           </div>
         );
       })}

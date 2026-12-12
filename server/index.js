@@ -322,7 +322,8 @@ function usernameTaken(name, exceptId) {
   const l = String(name).toLowerCase();
   return Object.values(db().users).some((x) => x.id !== exceptId && String(x.username).toLowerCase() === l)
     // a name someone has applied with is held for them while the application waits for a decision
-    || Object.values(db().applications || {}).some((a) => a.id !== exceptId && a.status === 'pending' && String(a.username).toLowerCase() === l);
+    || Object.values(db().applications || {}).some((a) => a.id !== exceptId && a.status === 'pending' && String(a.username).toLowerCase() === l)
+    || botHoldLeft(l) > 0; // a name removed for botting stays held for a day
 }
 // An approved artist can switch on a link to their marketplace (their items in the shop) on their profile (Settings > Artist). null otherwise.
 const artistShopOf = (u) => (u && !u.bot && u.showShop === true && artistsLib.isArtist(db().artists && db().artists[u.id]) ? u.id : null);
@@ -722,15 +723,29 @@ function inviteLimiter(req, res, next) {
 // "A person" is a browser: the first sign-up sets a device cookie (security.js), and accounts and pending applications keep a hash of it.
 // The Android and desktop apps also send an id read from the device (appDeviceKey in security.js); that counts too, so clearing cookies
 // inside an app does not help.
-// MAX_ACCOUNTS_PER_PERSON (default 1) is how many may exist for one hash. Deleted accounts and denied applications do not count, so a person
+// MAX_ACCOUNTS_PER_PERSON (default 2) is how many may exist for one hash. Deleted accounts and denied applications do not count, so a person
 // can delete their account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address hourly limit and
 // Turnstile still apply on top.
-const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, 1);
+// Two accounts from one browser or app device are fine, but when they were made within BOT_PAIR_MS of each other the pair is flagged on the botting
+// check, where an admin can delete them (see "botting check" below). Deleting for botting keeps the usernames held for BOT_HOLD_MS: nobody can take
+// them, and signing in with one says why it is gone. After that the names are free.
+const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, 2);
+const BOT_PAIR_MS = 86400_000, BOT_HOLD_MS = 86400_000;
 const accountsOnDevice = (key, appKey) => {
   const same = (x) => x.deviceKey === key || (appKey && x.appDeviceKey === appKey); // the browser cookie, or the id an app read from the device
   return Object.values(db().users).filter((u) => same(u) && !u.bot && !u.deleted).length +
     Object.values(db().applications || {}).filter((a) => same(a) && a.status === 'pending').length;
 };
+// milliseconds a username removed for botting is still held, 0 when it is not held (or the hold is over)
+function botHoldLeft(name) {
+  const l = String(name).trim().toLowerCase();
+  if (!l) return 0;
+  const t = now();
+  let left = 0;
+  for (const x of Object.values(db().users)) if (x.bottingHold && x.bottingHold.name === l && x.bottingHold.until > t) left = Math.max(left, x.bottingHold.until - t);
+  return left;
+}
+const BOT_DELETED_MSG = (left) => `These accounts looked like botting, so they were deleted. The username can be used again in about ${left > 5400_000 ? Math.ceil(left / 3600_000) + ' hours' : left > 90_000 ? Math.ceil(left / 60_000) + ' minutes' : 'a minute'}.`;
 const ACCOUNT_LIMIT_MSG = MAX_ACCOUNTS_PER_PERSON === 1
   ? 'You already have an account on this device. Log in to it instead.'
   : `You already have ${MAX_ACCOUNTS_PER_PERSON} accounts on this device. Log in to one of them instead.`;
@@ -1061,6 +1076,10 @@ app.post('/api/login', authLimiter, ah(async (req, res) => {
     return res.status(429).json({ error: `Too many failed attempts. Try again in ${Math.ceil(lock.retryAfterSec / 60)} minute${lock.retryAfterSec > 90 ? 's' : ''}.` });
   }
   const applicant = user ? null : appByName(typed);
+  if (!user && !applicant && !typed.includes('@')) { // a name whose accounts were deleted for botting: say so for a day (the account is gone, so there is no password to check)
+    const left = botHoldLeft(typed);
+    if (left) return res.status(403).json({ error: BOT_DELETED_MSG(left), code: 'botting_deleted' });
+  }
   const ok = await bcrypt.compare(String(password || ''), user ? user.passHash : applicant ? applicant.passHash : DUMMY_HASH); // always one comparison: no timing hint about which names exist
   if (!user && ok && applicant) {
     // someone who applied and knows their password is told where the application stands (names cannot be probed: the password has to be right)
@@ -5051,7 +5070,8 @@ app.get('/api/admin/users/:id', auth, reviewOnly, (req, res) => {
 // ----- botting check (the "Botting check" tab on /admin) -----
 // Groups of accounts that may be one person, or one script, running several. Nothing here suspends anyone: an admin looks at a group, opens
 // the people in it, and decides. Every group says why its accounts were put together:
-//   strong: the same browser cookie (deviceKey) or the same app device id (appDeviceKey) at sign-up, see "one account per person" above
+//   strong: the same browser cookie (deviceKey) or the same app device id (appDeviceKey) at sign-up, see "one account per person" above. Two accounts
+//           are allowed, so a pair only counts when made within a day of each other. These groups have a button that deletes the accounts.
 //   medium: the same mailbox behind different addresses (a+1@, dots), or the same message sent by several accounts
 //   weak:   usernames made from one name plus numbers, or many accounts created within minutes of each other
 // Only what is already stored is used (no address is kept per account). The email address and the device hashes are never sent to the page.
@@ -5075,17 +5095,25 @@ function bottingCheck() {
   const byId = new Map(users.map((u) => [u.id, u]));
   const row = (u) => ({ ...adminUserRow(u), messages: sent.get(u.id) || 0 });
   const groups = [];
-  const add = (kind, strength, title, list) => {
+  const add = (kind, strength, title, list, deletable = false) => {
     const people = list.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    groups.push({ kind, strength, title, size: people.length, people: people.slice(0, BOT_PEOPLE_CAP).map(row) });
+    groups.push({ kind, strength, title, size: people.length, people: people.slice(0, BOT_PEOPLE_CAP).map(row), ...(deletable ? { deletable: true } : {}) });
   };
   const sharing = (keyOf, min = 2) => {
     const m = new Map();
     for (const u of users) { const k = keyOf(u); if (k) (m.get(k) || m.set(k, []).get(k)).push(u); }
     return [...m.values()].filter((l) => l.length >= min);
   };
-  for (const l of sharing((u) => u.deviceKey)) add('browser', 'strong', 'Signed up from the same browser', l);
-  for (const l of sharing((u) => u.appDeviceKey)) add('app', 'strong', 'Signed up from the same phone or computer (app device id)', l);
+  // Two accounts per browser or app device are allowed (MAX_ACCOUNTS_PER_PERSON), so sharing one is only a lead when the sign-ups are within BOT_PAIR_MS
+  // of each other, or when there are more than the limit allows (older accounts, creator addresses). Those groups can be deleted from the page.
+  const closeTogether = (l) => { const ts = l.map((u) => u.createdAt || 0).sort((a, b) => a - b); return ts.some((x, i) => i && x - ts[i - 1] <= BOT_PAIR_MS); };
+  const addDevice = (kind, what, l) => {
+    const over = l.length > MAX_ACCOUNTS_PER_PERSON;
+    if (!over && !closeTogether(l)) return;
+    add(kind, 'strong', over ? `Signed up from the same ${what} (${l.length} accounts)` : `Two accounts from the same ${what}, made within a day of each other`, l, true);
+  };
+  for (const l of sharing((u) => u.deviceKey)) addDevice('browser', 'browser', l);
+  for (const l of sharing((u) => u.appDeviceKey)) addDevice('app', 'phone or computer (app device id)', l);
   for (const l of sharing((u) => (u.email ? security.emailKey(u.email) : ''))) add('mailbox', 'medium', 'The same mailbox behind different addresses', l);
   for (const e of texts.values()) {
     if (e.by.size < 2 || e.n < 3) continue;
@@ -5110,6 +5138,28 @@ function bottingCheck() {
   };
 }
 app.get('/api/admin/botcheck', auth, adminOnly, (_req, res) => res.json(bottingCheck()));
+// Deletes the accounts of a flagged group for botting. Same deletion as the one on a person's page (their servers, bots and messages go), and the
+// usernames stay held for BOT_HOLD_MS (see botHoldLeft). Creators, other admins (unless a creator asks), moderators (unless an admin asks), the
+// owner of the official server and the admin's own account are skipped and counted.
+app.post('/api/admin/botcheck/delete', auth, adminOnly, ah(async (req, res) => {
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))].slice(0, BOT_PEOPLE_CAP);
+  if (!ids.length) return res.status(400).json({ error: 'No accounts picked' });
+  const dflt = defaultServer();
+  const until = now() + BOT_HOLD_MS;
+  const gone = [];
+  let skipped = 0;
+  for (const id of ids) {
+    const u = db().users[id];
+    if (!canActOn(req.user, u) || (dflt && dflt.ownerId === id)) { skipped++; continue; }
+    const name = u.username;
+    await deleteAccount(u, { purge: true, botHold: until });
+    gone.push(name);
+  }
+  for (const x of Object.values(db().users)) if (x.bottingHold && x.bottingHold.until <= now()) delete x.bottingHold; // holds that ran out
+  store.save();
+  if (gone.length) adminLogAdd(req.user, 'delete for botting', gone.join(', ').slice(0, 80), `${gone.length} account${gone.length === 1 ? '' : 's'}${skipped ? `, ${skipped} skipped` : ''}`);
+  res.json({ ok: true, deleted: gone.length, skipped });
+}));
 
 // suspend = locked out everywhere right now, nothing is removed, and the username and email stay reserved (so it cannot just sign up again);
 // with `hours` it ends by itself (the minute sweep in start() lifts it), without it it lasts until an admin lifts it; unsuspend = they can sign in again
@@ -5351,7 +5401,7 @@ function dropArtistItems(id) {
 // profile song, their sign-up application and their call history, plus their game progress, their reactions and poll votes, their shop items,
 // and what they added in servers they only belonged to (sounds, webhooks, events, to-do items). Only the bare "Deleted user" shell stays, and the payment records the
 // law makes us keep.
-async function deleteAccount(u, { purge, full = false }) {
+async function deleteAccount(u, { purge, full = false, botHold = 0 }) {
   const id = u.id, out = { servers: 0, serversDeleted: 0, messages: 0, bots: 0, dms: 0, groups: 0, files: 0 };
   const avatar = u.avatarImage || null, banner = u.bannerImage || null, avatarAnim = u.avatarAnim || null, bannerAnim = u.bannerAnim || null;
   const song = (u.song && u.song.id) || null, mail = String(u.email || '').toLowerCase(), uname = String(u.username || '').toLowerCase();
@@ -5361,6 +5411,7 @@ async function deleteAccount(u, { purge, full = false }) {
   const shell = {
     id, username: 'deleted-' + crypto.randomBytes(4).toString('hex'), passHash, displayName: 'Deleted user', bio: '', avatarColor: '#8c6b4f', avatarEmoji: '',
     bannerColor: '#e3dccb', accentColor: '#2a251e', status: 'offline', publicKey: u.publicKey, tokenVersion: u.tokenVersion, createdAt: u.createdAt, deleted: { at: now() },
+    ...(botHold ? { bottingHold: { name: uname, until: botHold } } : {}), // deleted for botting: the old username stays held until then (botHoldLeft)
   };
   for (const k of Object.keys(u)) delete u[k];
   Object.assign(u, shell);

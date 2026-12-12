@@ -95,5 +95,41 @@ const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.s
   const d2 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
   assert.ok(!find(d2.groups, 'browser', ['bc_one', 'bc_two']) && !d2.groups.some((g) => g.kind === 'browser'), 'a group of one is no group'); step('a deleted account leaves its group');
 
+  // two accounts per browser: flagged when made within a day, left alone when made days apart
+  const post = async (p, token, body) => { const x = await fetch(base + '/api' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }); return { status: x.status, body: await x.json().catch(() => ({})) }; };
+  const quick = jar(), apart = jar();
+  await signup(quick, 'bc_x1'); await signup(quick, 'bc_x2');
+  await signup(apart, 'bc_far1'); await signup(apart, 'bc_far2');
+  store.db.users[by('bc_far1')].createdAt -= 3 * 86400_000;
+  const d3 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
+  const flagged = find(d3.groups, 'browser', ['bc_x1', 'bc_x2']);
+  assert.ok(flagged && flagged.deletable && flagged.strength === 'strong' && /within a day/.test(flagged.title), 'a pair within a day is flagged');
+  assert.ok(!find(d3.groups, 'browser', ['bc_far1', 'bc_far2']), 'a pair made days apart is not flagged');
+  step('two accounts from one browser are flagged when made within a day, and left alone when made days apart');
+
+  // deleting the flagged pair
+  assert.strictEqual((await post('/admin/botcheck/delete', plain.token, { ids: [by('bc_x1')] })).status, 404, 'only admins');
+  assert.strictEqual((await post('/admin/botcheck/delete', adm.token, { ids: [] })).status, 400, 'something has to be picked');
+  const x1 = by('bc_x1'), x2 = by('bc_x2');
+  let del = await post('/admin/botcheck/delete', adm.token, { ids: [x1, x2, adm.user.id] });
+  assert.deepStrictEqual([del.status, del.body.deleted, del.body.skipped], [200, 2, 1], 'the pair goes, the admin is skipped');
+  assert.ok(store.db.users[x1].deleted && store.db.users[x2].deleted && !store.db.users[adm.user.id].deleted);
+  step('the admin can delete the flagged accounts, and not their own');
+
+  // signing in with a deleted name says why, and the name stays held for a day
+  const json = { username: 'bc_x1', password: 'password123' };
+  let lg = await post('/login', '', json);
+  assert.strictEqual(lg.status, 403); assert.strictEqual(lg.body.code, 'botting_deleted'); assert.ok(/botting/.test(lg.body.error) && /deleted/.test(lg.body.error), lg.body.error);
+  assert.strictEqual((await post('/login', '', { ...json, username: 'BC_X2' })).body.code, 'botting_deleted', 'any capitalisation');
+  step('signing in with a deleted username says the accounts looked like botting and were deleted');
+  const again = await post('/register', '', { username: 'bc_x1', password: 'password123', publicKey: 'k', encPrivKey: blob });
+  assert.strictEqual(again.status, 409); step('the username cannot be registered during the hold');
+
+  // after the day the names are free again
+  for (const u of Object.values(store.db.users)) if (u.bottingHold) u.bottingHold.until = Date.now() - 1;
+  lg = await post('/login', '', json);
+  assert.strictEqual(lg.status, 401); assert.notStrictEqual(lg.body.code, 'botting_deleted');
+  await signup(jar(), 'bc_x1'); step('after the hold the message is gone and the username can be used again');
+
   console.log('\nbotcheck-test: all passed');
 })().catch((e) => { console.error('FAIL', e); process.exitCode = 1; }).finally(async () => { httpServer.close(); await cleanup(); process.exit(process.exitCode || 0); });
