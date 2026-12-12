@@ -61,6 +61,7 @@ const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.s
   for (const [i, who] of [['1', 'bc_app1'], ['2', 'bc_app2'], ['3', 'bc_app2']]) {
     store.db.messages['bcmsg' + i] = { id: 'bcmsg' + i, channelId: 'c1', authorId: by(who), content: 'Buy cheap followers at example dot com', createdAt: Date.now() };
   }
+  store.db.messages.bcscam = { id: 'bcscam', channelId: 'c1', serverId: 's1', authorId: by('coolkid1'), content: 'FREE NITRO giveaway, click the link http://get-nitro.xyz', createdAt: Date.now() };
 
   let r = await call('/admin/botcheck', adm.token);
   assert.strictEqual(r.status, 200);
@@ -81,6 +82,11 @@ const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.s
   // what the page may never see
   assert.ok(!/deviceKey|appDeviceKey|@gmail|@example|one\.box|onebox/i.test(r.raw), 'no addresses and no ids in the answer'); step('no email address and no device id is sent to the page');
   assert.ok(d.coverage.browser >= 10 && d.coverage.app >= 2, 'coverage'); step('it says how many accounts have each kind of id');
+
+  const sus = d.suspects.find((u) => u.username === 'coolkid1');
+  assert.ok(sus && sus.risk === 'medium' && sus.reasons.some((x) => /promo wording/.test(x)) && /FREE NITRO/.test(sus.sample), 'suspect'); step('an account posting scam wording with a link is listed with its reasons and the message');
+  assert.ok(!d.suspects.some((u) => ['bc_plain', 'bc_admin', 'bc_one'].includes(u.username)), 'ordinary accounts and admins are not suspects'); step('ordinary accounts and admins are not listed as suspicious');
+  assert.strictEqual(find(d.groups, 'names', ['coolkid1', 'coolkid2', 'coolkid3']).people.find((u) => u.username === 'coolkid1').risk, 'medium'); step('a group shows which of its people look suspicious');
 
   // an admin opening one person sees the start of each stored id and how many other accounts share it
   const det = JSON.parse((await call('/admin/users/' + by('bc_app2'), adm.token)).raw).user;

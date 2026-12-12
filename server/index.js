@@ -78,6 +78,7 @@ const botfetch = require('./botfetch');
 const webhooksLib = require('./webhooks'); // incoming webhooks and the GitHub integration (rules only; the routes sit next to the bot routes, see "webhooks" below)
 const linkpreview = require('./linkpreview');
 const linkSafeLib = require('./linksafe'); // unsafe link protection: the blocklist and the Safe Browsing lookup (see the "unsafe links" block below)
+const botSignals = require('./botsignals'); // what the admin botting check looks for in one account's messages, profile and reach
 const linkPreviewLib = require('./linkpreview'); // the cards under a message with a link: title, description, picture (see the "link previews" block below)
 const translateLib = require('./translate'); // "Translate messages" (Settings > Language): server channels only, see the "translate messages" block below
 const { createBotHost } = require('./bothost');
@@ -5076,7 +5077,8 @@ app.get('/api/admin/users/:id', auth, reviewOnly, (req, res) => {
 //           device and also a server (made further apart than the strong rule looks at)
 //   weak:   usernames made from one name plus numbers, or many accounts created within minutes of each other
 // Only what is already stored is used (no address is kept per account). The email address and the device hashes are never sent to the page.
-const BOT_GROUP_CAP = 100, BOT_PEOPLE_CAP = 40, BOT_SPAM_DAYS = 14;
+// Next to the groups, `suspects` lists single accounts by what they do (scam or promo messages, blocked links, repeats, profile text, reach), see botsignals.js.
+const BOT_GROUP_CAP = 100, BOT_PEOPLE_CAP = 40, BOT_SPAM_DAYS = 14, BOT_SUSPECT_MIN = 3, BOT_SUSPECT_CAP = 50;
 function bottingCheck() {
   const t = now();
   const users = Object.values(db().users).filter((u) => !u.bot && !u.deleted);
@@ -5094,7 +5096,12 @@ function bottingCheck() {
   }
   for (const m of Object.values(db().dms)) if (m.from) sent.set(m.from, (sent.get(m.from) || 0) + 1);
   const byId = new Map(users.map((u) => [u.id, u]));
-  const row = (u) => ({ ...adminUserRow(u), messages: sent.get(u.id) || 0 });
+  // Each account's own activity: scam or promo messages, links to blocked sites, repeats, pings, bursts, profile text, how many people it reaches.
+  // Admins and creators are left out, they post links for a living.
+  const ownHosts = new Set(['aduna.dpdns.org']);
+  try { ownHosts.add(new URL(String(process.env.PUBLIC_URL || '').trim()).hostname); } catch { /* not set */ }
+  const found = botSignals.analyze({ users, messages: db().messages, dms: db().dms, friendships: db().friendships, now: t, blocked: linkBlockDomains(), own: ownHosts, skip: isAdmin });
+  const row = (u) => ({ ...adminUserRow(u), messages: sent.get(u.id) || 0, risk: found.get(u.id)?.risk || '' });
   const groups = [];
   const add = (kind, strength, title, list, deletable = false) => {
     const people = list.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -5145,8 +5152,11 @@ function bottingCheck() {
   }
   const order = { strong: 0, medium: 1, weak: 2 };
   groups.sort((a, b) => order[a.strength] - order[b.strength] || b.size - a.size);
+  const flagged = [...found].filter(([, f]) => f.score >= BOT_SUSPECT_MIN).sort((a, b) => b[1].score - a[1].score);
+  const suspects = flagged.slice(0, BOT_SUSPECT_CAP).map(([id, f]) => ({ ...row(byId.get(id)), score: f.score, reasons: f.reasons, sample: f.sample }));
   return {
     groups: groups.slice(0, BOT_GROUP_CAP), total: groups.length, scanned: users.length, at: t,
+    suspects, suspectTotal: flagged.length,
     coverage: { browser: users.filter((u) => u.deviceKey).length, app: users.filter((u) => u.appDeviceKey).length }, // accounts that have each kind of id (older ones have none)
   };
 }
