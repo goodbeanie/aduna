@@ -719,17 +719,17 @@ function inviteLimiter(req, res, next) {
   next();
 }
 
-// ----- one account per person -----
+// ----- accounts per browser -----
 // "A person" is a browser: the first sign-up sets a device cookie (security.js), and accounts and pending applications keep a hash of it.
 // The Android and desktop apps also send an id read from the device (appDeviceKey in security.js); that counts too, so clearing cookies
 // inside an app does not help.
-// MAX_ACCOUNTS_PER_PERSON (default 2) is how many may exist for one hash. Deleted accounts and denied applications do not count, so a person
-// can delete their account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address hourly limit and
-// Turnstile still apply on top.
-// Two accounts from one browser or app device are fine, but when they were made within BOT_PAIR_MS of each other the pair is flagged on the botting
-// check, where an admin can delete them (see "botting check" below). Deleting for botting keeps the usernames held for BOT_HOLD_MS: nobody can take
+// There is no limit by default. MAX_ACCOUNTS_PER_PERSON, when set, is how many may exist for one hash. Deleted accounts and denied applications do
+// not count, so a person can delete their account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address
+// hourly limit and Turnstile apply either way.
+// Any number of accounts can share a browser or app device, but the ones made within BOT_PAIR_MS of each other are flagged on the botting check,
+// where an admin can delete them (see "botting check" below). Deleting for botting keeps the usernames held for BOT_HOLD_MS: nobody can take
 // them, and signing in with one says why it is gone. After that the names are free.
-const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, 2);
+const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, Infinity);
 const BOT_PAIR_MS = 86400_000, BOT_HOLD_MS = 86400_000;
 const accountsOnDevice = (key, appKey) => {
   const same = (x) => x.deviceKey === key || (appKey && x.appDeviceKey === appKey); // the browser cookie, or the id an app read from the device
@@ -867,7 +867,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
     const human = await turnstile.verify(req.body?.turnstile, req.ip);
     if (!human.ok) { console.warn('sign-up check failed:', human.reason); return res.status(400).json({ error: 'We could not confirm you are a person. Try again.', code: 'turnstile_failed' }); }
   }
-  // At most MAX_ACCOUNTS_PER_PERSON accounts per browser (see above). A browser with no device cookie yet gets one now.
+  // The optional MAX_ACCOUNTS_PER_PERSON limit per browser (see above). A browser with no device cookie yet gets one now.
   const secure = secureReq(req);
   let deviceToken = security.readDeviceCookie(req.headers, secure);
   if (!deviceToken) { deviceToken = security.newDeviceToken(); res.append('Set-Cookie', security.deviceCookie(deviceToken, { secure })); }
@@ -5070,8 +5070,8 @@ app.get('/api/admin/users/:id', auth, reviewOnly, (req, res) => {
 // ----- botting check (the "Botting check" tab on /admin) -----
 // Groups of accounts that may be one person, or one script, running several. Nothing here suspends anyone: an admin looks at a group, opens
 // the people in it, and decides. Every group says why its accounts were put together:
-//   strong: the same browser cookie (deviceKey) or the same app device id (appDeviceKey) at sign-up, see "one account per person" above. Two accounts
-//           are allowed, so a pair only counts when made within a day of each other. These groups have a button that deletes the accounts.
+//   strong: the same browser cookie (deviceKey) or the same app device id (appDeviceKey) at sign-up, see "accounts per browser" above. Only accounts made
+//           within a day of each other count. These groups have a button that deletes the accounts.
 //   medium: the same mailbox behind different addresses (a+1@, dots), or the same message sent by several accounts
 //   weak:   usernames made from one name plus numbers, or many accounts created within minutes of each other
 // Only what is already stored is used (no address is kept per account). The email address and the device hashes are never sent to the page.
@@ -5104,13 +5104,16 @@ function bottingCheck() {
     for (const u of users) { const k = keyOf(u); if (k) (m.get(k) || m.set(k, []).get(k)).push(u); }
     return [...m.values()].filter((l) => l.length >= min);
   };
-  // Two accounts per browser or app device are allowed (MAX_ACCOUNTS_PER_PERSON), so sharing one is only a lead when the sign-ups are within BOT_PAIR_MS
-  // of each other, or when there are more than the limit allows (older accounts, creator addresses). Those groups can be deleted from the page.
-  const closeTogether = (l) => { const ts = l.map((u) => u.createdAt || 0).sort((a, b) => a - b); return ts.some((x, i) => i && x - ts[i - 1] <= BOT_PAIR_MS); };
+  // Accounts can share a browser or app device, so sharing one is only a lead when sign-ups were made within BOT_PAIR_MS of each other. Only those
+  // accounts are flagged (one made months earlier is left out), and the group can be deleted from the page.
+  const closeTogether = (l) => {
+    const s = l.filter((u) => u.createdAt).sort((a, b) => a.createdAt - b.createdAt);
+    return s.filter((u, i) => (i > 0 && u.createdAt - s[i - 1].createdAt <= BOT_PAIR_MS) || (i < s.length - 1 && s[i + 1].createdAt - u.createdAt <= BOT_PAIR_MS));
+  };
   const addDevice = (kind, what, l) => {
-    const over = l.length > MAX_ACCOUNTS_PER_PERSON;
-    if (!over && !closeTogether(l)) return;
-    add(kind, 'strong', over ? `Signed up from the same ${what} (${l.length} accounts)` : `Two accounts from the same ${what}, made within a day of each other`, l, true);
+    const close = closeTogether(l);
+    if (close.length < 2) return;
+    add(kind, 'strong', `${close.length} accounts from the same ${what}, made within a day of each other`, close, true);
   };
   for (const l of sharing((u) => u.deviceKey)) addDevice('browser', 'browser', l);
   for (const l of sharing((u) => u.appDeviceKey)) addDevice('app', 'phone or computer (app device id)', l);

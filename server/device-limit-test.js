@@ -1,7 +1,7 @@
-// One account per person (per browser): node server/device-limit-test.js
+// The optional accounts-per-browser limit: node server/device-limit-test.js
 const assert = require('assert');
 const { cleanup } = require('./test-env');
-process.env.MAX_ACCOUNTS_PER_PERSON = '1'; // the default is 2 now; this test is about the limit itself
+process.env.MAX_ACCOUNTS_PER_PERSON = '1'; // there is no limit by default; this test is about the optional limit
 const S = require('./security');
 const { httpServer, ready } = require('./index');
 const store = require('./db'); // read store.db at the moment it is needed: it is replaced when the database loads

@@ -3,7 +3,6 @@ const assert = require('assert');
 const { cleanup } = require('./test-env');
 process.env.RESEND_API_KEY = 're_test_not_real'; // verification on (NODE_ENV=test keeps mail in mailer.outbox), so two addresses of one mailbox can both sign up
 process.env.ADMIN_USERNAMES = 'bc_admin';        // read when the server module loads, so set first
-process.env.MAX_ACCOUNTS_PER_PERSON = '10';      // the limit is tested in device-limit-test.js; here accounts have to be able to share a browser or an app id
 const mailer = require('./mailer');
 const { httpServer, ready } = require('./index');
 const store = require('./db');
@@ -95,17 +94,21 @@ const find = (groups, kind, who) => groups.find((g) => g.kind === kind && JSON.s
   const d2 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
   assert.ok(!find(d2.groups, 'browser', ['bc_one', 'bc_two']) && !d2.groups.some((g) => g.kind === 'browser'), 'a group of one is no group'); step('a deleted account leaves its group');
 
-  // two accounts per browser: flagged when made within a day, left alone when made days apart
+  // accounts from one browser are flagged when made within a day of each other, left alone when made days apart
   const post = async (p, token, body) => { const x = await fetch(base + '/api' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }); return { status: x.status, body: await x.json().catch(() => ({})) }; };
-  const quick = jar(), apart = jar();
+  const quick = jar(), apart = jar(), three = jar();
   await signup(quick, 'bc_x1'); await signup(quick, 'bc_x2');
   await signup(apart, 'bc_far1'); await signup(apart, 'bc_far2');
+  await signup(three, 'bc_t1'); await signup(three, 'bc_t2'); await signup(three, 'bc_t3');
   store.db.users[by('bc_far1')].createdAt -= 3 * 86400_000;
+  store.db.users[by('bc_t1')].createdAt -= 5 * 86400_000;
   const d3 = JSON.parse((await call('/admin/botcheck', adm.token)).raw);
   const flagged = find(d3.groups, 'browser', ['bc_x1', 'bc_x2']);
   assert.ok(flagged && flagged.deletable && flagged.strength === 'strong' && /within a day/.test(flagged.title), 'a pair within a day is flagged');
   assert.ok(!find(d3.groups, 'browser', ['bc_far1', 'bc_far2']), 'a pair made days apart is not flagged');
-  step('two accounts from one browser are flagged when made within a day, and left alone when made days apart');
+  step('accounts from one browser are flagged when made within a day, and left alone when made days apart');
+  assert.ok(find(d3.groups, 'browser', ['bc_t2', 'bc_t3']), 'only the two made close together are flagged, the earlier one is left out');
+  step('a third account from the same browser is allowed, and only the accounts made close together are flagged');
 
   // deleting the flagged pair
   assert.strictEqual((await post('/admin/botcheck/delete', plain.token, { ids: [by('bc_x1')] })).status, 404, 'only admins');
