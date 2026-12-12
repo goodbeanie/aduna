@@ -1,6 +1,6 @@
 # Aduna desktop app
 
-A Windows app that opens https://aduna.dpdns.org/app in its own window. That is all it does: all secrets and
+A Windows app that opens https://aduna.dpdns.org in its own window. That is all it does: all secrets and
 settings stay on the server, and nothing sensitive is stored in the app. Website updates show up in the app automatically.
 If there is no connection it shows a small page and keeps retrying.
 

@@ -7076,8 +7076,8 @@ if (fs.existsSync(dist)) {
   // /login and /register are the app too: the page starts on that screen (the generic route at the end serves it).
   const landing = path.join(dist, 'landing.html');
   const hasLanding = fs.existsSync(landing);
-  // The desktop app (Electron) and the Android app open the site itself and ask for /app, which the installed copies cannot change.
-  // Signed out, they must land on the sign-in screen, never on the public page.
+  // The desktop app (Electron) and the Android app open the site's own address. Signed out, they go to the sign-in screen, never to the public page.
+  // Older installed copies still ask for /app, which lands here through the redirect above.
   const inAppWindow = (req) => /\bElectron\/|AdunaAndroid/.test(String(req.headers['user-agent'] || ''));
   const queryOf = (req) => { const i = req.originalUrl.indexOf('?'); return i < 0 ? '' : req.originalUrl.slice(i); };
   if (hasLanding) app.get('/home', (_req, res) => res.sendFile(landing));
@@ -7086,7 +7086,7 @@ if (fs.existsSync(dist)) {
     res.vary('Cookie'); res.vary('User-Agent'); // the same address answers differently for a signed-in person and a signed-out one
     const signedIn = !!userFromToken(security.readSessionCookie(req.headers, secureReq(req)));
     // Only a plain visit is sent away. Anything with a query (Google's return, a notification link, Stripe's return) goes into the app, which sorts it out.
-    if (hasLanding && !signedIn && !queryOf(req) && !inAppWindow(req)) return res.set('Cache-Control', 'no-store').redirect(302, '/home');
+    if (hasLanding && !signedIn && !queryOf(req)) return res.set('Cache-Control', 'no-store').redirect(302, inAppWindow(req) ? '/login' : '/home');
     res.sendFile(path.join(dist, 'index.html'));
   });
   // /admin is for admins only: anyone else (signed out, or signed in without the role) goes to the home page before any of the page loads.

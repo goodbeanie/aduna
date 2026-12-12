@@ -4,7 +4,7 @@
   "webDir": "www",
   "backgroundColor": "#fffbef",
   "server": {
-    "url": "https://aduna.dpdns.org/app",
+    "url": "https://aduna.dpdns.org",
     "androidScheme": "https",
     "allowNavigation": ["aduna.dpdns.org"],
     "errorPath": "offline.html"

@@ -54,10 +54,14 @@ const goesTo = (res, where, what) => { assert.strictEqual(res.status, 302, what)
   await isApp(await get('/?credits=paid'), '/?credits=paid signed out');
   step('a / with a query is the app, even signed out');
 
-  await isApp(await get('/', { ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) aduna-desktop/1.4.123 Chrome/124.0.0.0 Electron/30.0.0 Safari/537.36' }), 'desktop app');
-  await isApp(await get('/', { ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36 AdunaAndroid/1.0' }), 'Android app');
+  const desktopUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) aduna-desktop/1.4.123 Chrome/124.0.0.0 Electron/30.0.0 Safari/537.36';
+  const androidUa = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36 AdunaAndroid/1.0';
+  goesTo(await get('/', { ua: desktopUa }), '/login', 'desktop app signed out');
+  goesTo(await get('/', { ua: androidUa }), '/login', 'Android app signed out');
+  await isApp(await get('/', { ua: desktopUa, cookie }), 'desktop app signed in');
+  await isApp(await get('/', { ua: androidUa, cookie }), 'Android app signed in');
   goesTo(await get('/', { ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36' }), '/home', 'a plain browser');
-  step('the desktop and Android apps get the app when signed out');
+  step('the desktop and Android apps go to /login when signed out and get the app when signed in');
 
   goesTo(await get('/app'), '/', '/app');
   goesTo(await get('/app/'), '/', '/app/');
