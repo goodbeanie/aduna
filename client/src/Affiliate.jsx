@@ -305,7 +305,7 @@ export default function Affiliate() {
   useEffect(() => {
     document.title = 'Affiliate - Aduna';
     api('/affiliate/me').then((r) => { setInfo(r); setRec(r.affiliate); setWaiting(r.waiting || 0); }).catch((e) => {
-      if (e.status === 401) { location.replace('/app'); return; }
+      if (e.status === 401) { location.replace('/login'); return; }
       say(e.message, 'error');
     });
   }, [say]);
@@ -315,7 +315,7 @@ export default function Affiliate() {
     <div className="pay-page">
       <div className="pay-wrap">
         <header className="pay-head">
-          <a className="pay-back" href="/app" aria-label="Back to Aduna" title="Back to Aduna"><Icon name="back" size={20} /></a>
+          <a className="pay-back" href="/" aria-label="Back to Aduna" title="Back to Aduna"><Icon name="back" size={20} /></a>
           <h1>Affiliate program</h1>
         </header>
         <p className="pay-sub">Make a video about Aduna and earn credits for it. It is free: no payment, no fee.</p>

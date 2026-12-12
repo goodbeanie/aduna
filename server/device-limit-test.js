@@ -106,5 +106,20 @@ const step = (m) => console.log('✓', m);
   assert.strictEqual(old.deviceKey, S.deviceKey(seen)); step('opening Aduna in a browser records the cookie it already has');
   assert.strictEqual((await fetch(base + '/api/me/device', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401); step('signed-out callers are refused');
 
+  // the cookie is handed out on the first page load, before anyone signs up
+  const page = (cookie, accept = 'text/html') => fetch(base + '/login', { headers: { Accept: accept, ...(cookie ? { Cookie: cookie } : {}) } });
+  const given = (res) => res.headers.getSetCookie().find((c) => c.startsWith('aduna_device='));
+  const first = given(await page(''));
+  assert.ok(first && /HttpOnly/.test(first), 'a first page load sets the device cookie');
+  const mine = first.split(';')[0];
+  assert.ok(!given(await page(mine)), 'a browser that already has one is not given another');
+  assert.ok(!given(await page('', '*/*')) && !given(await fetch(base + '/api/auth-options')) && !given(await fetch(base + '/assets/x.js', { headers: { Accept: 'text/html' } })), 'scripts, the API and assets get none');
+  step('the first page load hands out the device cookie, once');
+  const visitor = { cookie: mine };
+  r = await signup(visitor, 'pagevisit');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(Object.values(store.db.users).find((u) => u.username === 'pagevisit').deviceKey, S.deviceKey(mine.split('=')[1]));
+  step('an account made after a page load keeps the hash of that cookie');
+
   console.log('\ndevice-limit-test: all passed');
 })().catch((e) => { console.error('FAIL', e); process.exitCode = 1; }).finally(async () => { httpServer.close(); await cleanup(); process.exit(process.exitCode || 0); });

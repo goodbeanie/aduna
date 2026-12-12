@@ -1,7 +1,11 @@
+// Old sign-up links ended in #signup.
+if(location.hash==='#signup') location.replace('/register');
+
 // If you're already signed in, the buttons just open the app.
 try{
   if(localStorage.getItem('aduna_in')||localStorage.getItem('aduna_token')){ // aduna_token: people who signed in before cookies existed
-    document.querySelectorAll('a.go').forEach(function(a){a.textContent='Open Aduna';a.setAttribute('href','/app');});
+    // /login, not /: with the flag but no cookie, "/" would come straight back here, and /login lets the app sort it out
+    document.querySelectorAll('a.go').forEach(function(a){a.textContent='Open Aduna';a.setAttribute('href','/login');});
     document.querySelectorAll('a.login').forEach(function(a){a.style.display='none'});
   }
 }catch(e){}

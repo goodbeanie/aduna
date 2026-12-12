@@ -65,7 +65,7 @@ const yt = (id) => `https://www.youtube.com/watch?v=${id}`;
 // ---- names for links ----
 {
   assert.strictEqual(A.cleanSlug('  Ada-Cat  ').slug, 'ada-cat');
-  for (const bad of ['', 'ab', 'a'.repeat(25), '-ada', 'ada-', 'a--b', 'ada cat', 'ada_cat', 'ada/cat', 'ada.cat', 'admin', 'API', 'Payments', 'aduna', 'clips']) assert.ok(A.cleanSlug(bad).error, JSON.stringify(bad));
+  for (const bad of ['', 'ab', 'a'.repeat(25), '-ada', 'ada-', 'a--b', 'ada cat', 'ada_cat', 'ada/cat', 'ada.cat', 'admin', 'API', 'Payments', 'aduna', 'clips', 'home', 'login', 'register']) assert.ok(A.cleanSlug(bad).error, JSON.stringify(bad));
   assert.ok(A.cleanSlug('adacat1').ok && A.cleanSlug('123').ok);
   step('link names are short lowercase words, and real pages are not available');
 }

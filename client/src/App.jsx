@@ -174,6 +174,12 @@ export default function App() {
     appDeviceId().then((deviceId) => api('/me/device', { method: 'POST', body: { deviceId } })).catch(() => {});
   }, [me?.id]);
 
+  // signed in: the app lives at "/", whichever address it was opened from (/login or /register after signing in, or the old /app). A query stays (a notification target).
+  useEffect(() => {
+    if (boot !== 'ready' || !/^\/(?:login|register|app)\/?$/.test(location.pathname)) return;
+    try { history.replaceState(null, '', '/' + location.search); } catch { /* the address just stays */ }
+  }, [boot]);
+
   useEffect(() => {
     if (resetToken !== null) return undefined;
     (async () => {
@@ -196,7 +202,7 @@ export default function App() {
     return () => window.removeEventListener('aduna:unverified', h);
   }, []);
 
-  const leaveInvite = () => { history.replaceState(null, '', '/app'); setInvite(null); setSigningIn(false); };
+  const leaveInvite = () => { history.replaceState(null, '', '/'); setInvite(null); setSigningIn(false); };
 
   if (resetToken !== null) return <ResetPassword token={resetToken} />;
   if (boot === 'loading' || !splashDone) return <BootSplash />;
@@ -495,7 +501,7 @@ function Main({ me, setMe, privKey, openServerId }) {
       if (payReturn.current) { // back from Stripe Checkout: show the Shop (where credits are bought)
         setView({ kind: 'dm', userId: null, shop: true }); setShowList(false);
         if (payReturn.current === 'paid') setJustPaid(true);
-        history.replaceState(null, '', '/app');
+        history.replaceState(null, '', '/');
         payReturn.current = null;
       }
       if (sponsorReturn.current) { // back from a sponsored server's Checkout: open that server's Publish tab
@@ -503,12 +509,12 @@ function Main({ me, setMe, privKey, openServerId }) {
         const back = sv.find((x) => x.id === serverId);
         if (back) { setView({ kind: 'server', serverId: back.id, channelId: back.channels[0]?.id }); setModal({ type: 'serverSettings', tab: 'publish' }); }
         showToast(result === 'paid' ? 'Payment received. Your server will show as sponsored in a moment.' : 'Checkout cancelled. You were not charged.');
-        history.replaceState(null, '', '/app');
+        history.replaceState(null, '', '/');
         sponsorReturn.current = null;
       }
       if (postLink.current) { // opened from a shared post link (/posts/<id>)
         if (hasFeature(meRef.current, 'social-posts')) location.assign('/posts/' + encodeURIComponent(postLink.current));
-        else history.replaceState(null, '', '/app');
+        else history.replaceState(null, '', '/');
         postLink.current = null;
       }
       setLoaded(true);
@@ -836,11 +842,11 @@ function Main({ me, setMe, privKey, openServerId }) {
     const id = pendingGroup.current; pendingGroup.current = null;
     if (groups.byId[id]) openGroup(id);
   }, [groups.ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { // the app was opened by tapping a notification (/app?n=...)
+  useEffect(() => { // the app was opened by tapping a notification (/?n=..., or the older /app?n=...)
     if (!loaded || !pendingNav.current) return;
     const t = pendingNav.current; pendingNav.current = null;
     const focus = pendingFocus.current; pendingFocus.current = false;
-    history.replaceState(null, '', '/app');
+    history.replaceState(null, '', '/');
     openTargetRef.current(t, { focus });
   }, [loaded]);
   useEffect(() => { // Android app: a notification tapped while the app was closed (it fired before this page was ready)

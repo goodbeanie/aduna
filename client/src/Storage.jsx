@@ -226,7 +226,7 @@ export function StorageDock({ storage, setStorage }) {
   useEffect(() => {
     if (!RETURN || returnUsed) return;
     returnUsed = true;
-    try { history.replaceState(null, '', '/app'); } catch { /* ignore */ }
+    try { history.replaceState(null, '', '/'); } catch { /* ignore */ }
     if (RETURN.kind === 'cancelled') { toast('Checkout cancelled. You were not charged.'); return; }
     if (RETURN.kind !== 'paid' || !RETURN.id) return;
     toast('Confirming your plan with Stripe…');

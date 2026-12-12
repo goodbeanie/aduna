@@ -340,8 +340,8 @@ function SongPage({ song, onBack, onOpen }) {
 const TABS = [['all', 'Everyone'], ['foryou', 'For you'], ['following', 'Following']]; // Everyone is newest first, no algorithm; For you is ranked for the person
 
 // The Posts page. `start` opens it on one post ({ postId }, in the feed, scrolled to that post) or one person ({ profileId }); otherwise it shows the feed.
-// onUser(id) opens the full profile card, onShop() the shop. home is the address of the feed: '/posts' when this is its own page, '/app' inside the app.
-export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics, start, home = '/app' }) {
+// onUser(id) opens the full profile card, onShop() the shop. home is the address of the feed: '/posts' when this is its own page, '/' inside the app.
+export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics, start, home = '/' }) {
   const own = home === '/posts';
   const [route, setRoute] = useState(() => (start?.profileId ? { kind: 'profile', id: start.profileId } : { kind: 'feed', focus: start?.postId || null }));
   const [tab, setTab] = useState('foryou');
@@ -350,14 +350,14 @@ export default function Posts({ onBack, servers, me, onUser, onShop, onAnalytics
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
-  useEffect(() => () => { if (!own && postIdFromPath(location.pathname)) setAddress('/app'); }, [own]);
+  useEffect(() => () => { if (!own && postIdFromPath(location.pathname)) setAddress('/'); }, [own]);
 
   const showFeed = () => { setRoute({ kind: 'feed', focus: null }); setAddress(home); };
   const showPost = (id) => { setTab('foryou'); setTyped(''); setQ(''); setSearching(false); setRoute({ kind: 'feed', focus: id }); setAddress('/posts/' + id); };
   const showProfile = (id) => {
     setRoute({ kind: 'profile', id });
     if (own) setAddress('/posts/u/' + encodeURIComponent(id));
-    else if (postIdFromPath(location.pathname)) setAddress('/app');
+    else if (postIdFromPath(location.pathname)) setAddress('/');
   };
   const go = (href) => { const id = postIdFromPath(href); if (id) showPost(id); };
   const openCompose = () => {

@@ -116,7 +116,7 @@ const RESERVED = new Set(('admin api app affiliate affiliates login logout signu
   'terms privacy download downloads clips clip creator creators artist artists dev developer art help support staff team mod mods moderator moderators official aduna security ' +
   'status about blog news press legal contact abuse report reports webhook webhooks bot bots oauth auth static assets public updates favicon robots sitemap ' +
   'www mail email root system null undefined me you everyone here channels servers server dm dms friends groups gift gifts boost boosts plus premium credits ' +
-  'reset recover recovery verify forgot password passkey passkeys fonts sounds icons deco badges tossface landing manifest socket').split(/\s+/));
+  'reset recover recovery verify forgot password passkey passkeys fonts sounds icons deco badges tossface landing home manifest socket').split(/\s+/));
 function cleanSlug(raw) {
   const text = String(raw || '').trim().toLowerCase();
   if (!text) return { error: 'Choose a name for your link' };

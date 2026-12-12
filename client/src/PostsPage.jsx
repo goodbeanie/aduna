@@ -7,10 +7,10 @@ import Analytics from './Analytics.jsx';
 import './posts.css';
 
 // /posts, /posts/<id> and /posts/u/<id>: the Posts feed on its own page, outside the app shell.
-const toApp = () => location.assign('/app');
+const toApp = () => location.assign('/');
 
 function Note({ children }) {
-  return <div className="posts-page"><div className="posts-page-note">{children}<a className="btn primary" href="/app">Open Aduna</a></div></div>;
+  return <div className="posts-page"><div className="posts-page-note">{children}<a className="btn primary" href="/">Open Aduna</a></div></div>;
 }
 
 export default function PostsPage() {

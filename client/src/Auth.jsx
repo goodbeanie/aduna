@@ -15,12 +15,20 @@ const fieldError = (field, msg) => Object.assign(new Error(msg), { field });
 
 export default function Auth({ onAuthed }) {
   const { lang, t } = useLang();
-  // Back from Google (the server sends the web app to /app?google=1): pick the sign-in up where it left off. Otherwise a stale request id is ignored.
+  // Back from Google (the server sends the web app to /login?google=1): pick the sign-in up where it left off. Otherwise a stale request id is ignored.
   const [gid, setGid] = useState(() => (typeof location !== 'undefined' && /[?&]google=1(&|$)/.test(location.search) ? pendingGoogle() : ''));
   const [gprofile, setGprofile] = useState(null); // Google's answer for a NEW account: { id, email, name }; the sign-up then skips the email box and the emailed code
   const [googleOn, setGoogleOn] = useState(false); // the server has Google sign-in set up
-  const [mode, setMode] = useState(gid ? 'google' : typeof location !== 'undefined' && location.hash === '#signup' ? 'register' : 'login');
+  // /register opens the sign-up; /login (and the plain app address) the log in. "#signup" is how older links asked for the sign-up.
+  const [mode, setMode] = useState(gid ? 'google' : typeof location !== 'undefined' && (/^\/register\/?$/.test(location.pathname) || location.hash === '#signup') ? 'register' : 'login');
   useEffect(() => { if (gid && typeof history !== 'undefined') { try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* ignore */ } } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The address follows the screen: /register for the sign-up, /login for logging in and the other ways in (device, recovery, Google). Only the plain addresses
+  // are rewritten: an invite page or a reset link keeps its own. A query (a notification target, say) stays, so it still works after logging in.
+  useEffect(() => {
+    if (typeof history === 'undefined' || !/^\/(?:login|register|app)?\/?$/.test(location.pathname)) return;
+    const want = mode === 'register' ? '/register' : '/login';
+    if (location.pathname !== want) { try { history.replaceState(null, '', want + location.search); } catch { /* the screen still works */ } }
+  }, [mode]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');

@@ -297,7 +297,7 @@ function BotVerify() {
 // A developer theme is CSS plus pictures. An admin reads the CSS, looks at every picture, tries it in the app, then approves or rejects exactly that:
 // the server refuses the decision if the developer changed anything after it was opened (hash), and an approval lapses if the theme changes later.
 const THEME_STATE = { draft: 'Draft', pending: 'Waiting', approved: 'Verified', rejected: 'Turned down' };
-const previewLink = (t) => `/app?devthemepreview=${encodeURIComponent(t.id)}.${t.key}.${t.seed.dark ? 'dark' : 'light'}.${t.seed.bg.slice(1)}.${t.seed.accent.slice(1)}`;
+const previewLink = (t) => `/?devthemepreview=${encodeURIComponent(t.id)}.${t.key}.${t.seed.dark ? 'dark' : 'light'}.${t.seed.bg.slice(1)}.${t.seed.accent.slice(1)}`;
 
 function ThemeReview() {
   const { say, run, ask } = useAdm();
@@ -1681,7 +1681,7 @@ export default function AdminPage() {
             ))}
           </nav>
           <span className="adm-me">{me.username} · {ROLE[me.role]}</span>
-          <a className="adm-btn small" href="/app">Back to Aduna</a>
+          <a className="adm-btn small" href="/">Back to Aduna</a>
         </header>
         <main className="adm-main">
           <h1>{TABS.find((t) => t[0] === cur)[1]}</h1>

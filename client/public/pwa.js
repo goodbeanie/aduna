@@ -13,7 +13,7 @@
   if (!btns.length) return;
 
   if (standalone) {
-    btns.forEach(function (b) { b.textContent = 'Open Aduna'; b.setAttribute('href', '/app'); });
+    btns.forEach(function (b) { b.textContent = 'Open Aduna'; b.setAttribute('href', '/login'); });
     return;
   }
 

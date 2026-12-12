@@ -31,7 +31,7 @@ function PlanCard({ s, busy, onCancel, onBilling }) {
       <div className="pay-actions">
         {s.subscriber && !s.lifetime && s.status !== 'none' && <button type="button" className="btn" onClick={onBilling} disabled={busy}>Billing</button>}
         {s.subscriber && s.renews && !s.lifetime && <button type="button" className="btn danger" onClick={onCancel} disabled={busy}>Cancel plan</button>}
-        {!s.subscriber && !s.lifetime && <a className="btn primary" href="/app">Get Plus in the app</a>}
+        {!s.subscriber && !s.lifetime && <a className="btn primary" href="/">Get Plus in the app</a>}
       </div>
     </div>
   );
@@ -53,7 +53,7 @@ export default function Payments() {
   const [ask, setAsk] = useState(false);
 
   const load = useCallback(() => Promise.all([api('/storage'), api('/payments')]).then(([s, h]) => { setPlan(s); setHist(h); setErr(''); }).catch((e) => {
-    if (e.status === 401) { location.replace('/app'); return; }
+    if (e.status === 401) { location.replace('/login'); return; }
     setErr(e.message);
   }), []);
   useEffect(() => { document.title = 'Payments - Aduna'; load(); }, [load]);
@@ -81,7 +81,7 @@ export default function Payments() {
     <div className="pay-page">
       <div className="pay-wrap">
         <header className="pay-head">
-          <a className="pay-back" href="/app" aria-label="Back to Aduna" title="Back to Aduna"><Icon name="back" size={20} /></a>
+          <a className="pay-back" href="/" aria-label="Back to Aduna" title="Back to Aduna"><Icon name="back" size={20} /></a>
           <h1>Payments</h1>
         </header>
         {err && <p className="pay-msg error" role="alert">{err}</p>}

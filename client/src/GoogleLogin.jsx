@@ -7,7 +7,7 @@ import { Avatar } from './ui.jsx';
 // Continue with Google (the server side is server/googlelogin.js and the "Google" block in server/index.js).
 // Google only proves who the person is. The password still locks the encryption key that opens their messages, so after Google says yes
 // a device that does not hold the key yet asks for the password once (it never leaves this device).
-//   web: this tab goes to Google and comes back to /app?google=1; the secret request id waits in sessionStorage meanwhile
+//   web: this tab goes to Google and comes back to /login?google=1; the secret request id waits in sessionStorage meanwhile
 //   desktop / Android: Google refuses embedded browsers, so the address opens in the system browser and this window keeps polling
 const KEY = 'aduna-google-req';
 const ask = () => { try { return sessionStorage.getItem(KEY) || ''; } catch { return ''; } };

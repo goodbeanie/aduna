@@ -3,7 +3,7 @@
   "short_name": "Aduna",
   "description": "A chat app for your people: servers, live chat, encrypted DMs, calls and themes.",
   "id": "/app",
-  "start_url": "/app",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#fffbef",

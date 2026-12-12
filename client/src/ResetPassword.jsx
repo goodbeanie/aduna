@@ -12,7 +12,7 @@ import { RecoveryKeyCard } from './Recovery.jsx';
 export const RESET_PATH = /^\/reset\/?$/;
 export const resetTokenFromLocation = () => (RESET_PATH.test(location.pathname) ? location.hash.replace(/^#/, '') : null);
 
-const goToApp = () => location.replace('/app'); // a full load: the new login cookie and the key saved in this browser are picked up from scratch
+const goToApp = () => location.replace('/'); // a full load: the new login cookie and the key saved in this browser are picked up from scratch
 
 export default function ResetPassword({ token }) {
   const [phase, setPhase] = useState('checking'); // checking | bad | form | done

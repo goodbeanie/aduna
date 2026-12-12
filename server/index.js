@@ -1215,7 +1215,7 @@ app.post('/api/auth/google/start', authLimiter, (req, res) => {
   if (r.error) return res.status(503).json({ error: 'Busy right now. Try again in a minute.' });
   res.json({ id: r.id, url: googleLogins.authUrl(cfg, googleRedirectUri(req), r) }); // `id` is the secret only this page holds; the address carries a different, throw-away state
 });
-// Google sends the browser back here. Nothing secret is shown or put in the address: the web app is sent back to /app and finds its result by polling
+// Google sends the browser back here. Nothing secret is shown or put in the address: the web app is sent back to /login and finds its result by polling
 // with its secret id, and the apps show a plain page (their own window is the one polling).
 const openAppLink = (html) => html
   .replace('</head>', '<meta http-equiv="refresh" content="0;url=aduna://signin"></head>')
@@ -1224,9 +1224,9 @@ app.get('/api/auth/google/callback', ah(async (req, res) => {
   const cfg = googlelogin.settings();
   const r = cfg ? await googleLogins.finish({ state: req.query.state, code: req.query.code, error: req.query.error }, cfg, googleRedirectUri(req)) : null;
   res.set({ 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
-  if (!r) return res.redirect(302, '/app'); // not a sign-in this server started (or already used): nothing to say
+  if (!r) return res.redirect(302, '/login'); // not a sign-in this server started (or already used): nothing to say
   if (r.native) return res.type('html').send(openAppLink(googleDonePage(r.status === 'ready', r.status === 'ready' ? 'Go back to Aduna to finish.' : r.error)));
-  res.redirect(302, '/app?google=1');
+  res.redirect(302, '/login?google=1');
 }));
 // The page asks how its sign-in went. 'ready' carries the accounts that match (none, one or several) so the page can choose what to show.
 app.post('/api/auth/google/poll', (req, res) => {
@@ -7056,12 +7056,39 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
+// ----- the device cookie on the first page load -----
+// A browser that has none is given one when it first opens a page (it asks for HTML), so the cookie is there before anyone signs up or signs in.
+// Sign-up and sign-in then read it (see noteDevice) and keep only its hash on the account. It is the same cookie sign-up has always handed out:
+// httpOnly, 2 years, nothing in it but a random value. Assets, the update feeds, the API and live connections never get one.
+app.use((req, res, next) => {
+  if ((req.method === 'GET' || req.method === 'HEAD') && /\btext\/html\b/i.test(req.headers.accept || '') && !/^\/(?:api|socket\.io|assets|updates)(?:\/|$)/.test(req.path)
+    && !security.readDeviceCookie(req.headers, secureReq(req))) {
+    res.append('Set-Cookie', security.deviceCookie(security.newDeviceToken(), { secure: secureReq(req) }));
+  }
+  next();
+});
+
 // ----- static client -----
 const dist = path.join(__dirname, '..', 'client', 'dist');
 if (fs.existsSync(dist)) {
-  // "/" is the public home page; the app itself lives at /app (and any other path falls through to it).
+  // The site's own address, aduna.dpdns.org, is the app. A browser that is not signed in is sent to /home (the public page) instead.
+  // /app was the app's old address and still works: it goes to "/" with its query kept (older bookmarks, push notification links and Stripe's return all use it).
+  // /login and /register are the app too: the page starts on that screen (the generic route at the end serves it).
   const landing = path.join(dist, 'landing.html');
-  if (fs.existsSync(landing)) app.get('/', (_req, res) => res.sendFile(landing));
+  const hasLanding = fs.existsSync(landing);
+  // The desktop app (Electron) and the Android app open the site itself and ask for /app, which the installed copies cannot change.
+  // Signed out, they must land on the sign-in screen, never on the public page.
+  const inAppWindow = (req) => /\bElectron\/|AdunaAndroid/.test(String(req.headers['user-agent'] || ''));
+  const queryOf = (req) => { const i = req.originalUrl.indexOf('?'); return i < 0 ? '' : req.originalUrl.slice(i); };
+  if (hasLanding) app.get('/home', (_req, res) => res.sendFile(landing));
+  app.get(/^\/app\/?$/, (req, res) => res.redirect(302, '/' + queryOf(req)));
+  app.get('/', (req, res) => {
+    res.vary('Cookie'); res.vary('User-Agent'); // the same address answers differently for a signed-in person and a signed-out one
+    const signedIn = !!userFromToken(security.readSessionCookie(req.headers, secureReq(req)));
+    // Only a plain visit is sent away. Anything with a query (Google's return, a notification link, Stripe's return) goes into the app, which sorts it out.
+    if (hasLanding && !signedIn && !queryOf(req) && !inAppWindow(req)) return res.set('Cache-Control', 'no-store').redirect(302, '/home');
+    res.sendFile(path.join(dist, 'index.html'));
+  });
   // /admin is for admins only: anyone else (signed out, or signed in without the role) goes to the home page before any of the page loads.
   // The page checks again through /api/admin/me, and every admin route refuses non-admins on its own.
   app.get(/^\/admin\/?$/, (req, res, next) => {
@@ -7073,7 +7100,7 @@ if (fs.existsSync(dist)) {
   // /payments, /affiliate, /dev, /art and /posts (a feed, one post: /posts/<id>, or one person's profile: /posts?user=<id>) need a signed-in person; anyone else goes to the app's sign-in first.
   app.get(/^\/(?:payments|affiliate|dev|art|posts(?:\/[A-Za-z0-9_-]{1,64})?)\/?$/, (req, res, next) => {
     const me = userFromToken(security.readSessionCookie(req.headers, secureReq(req)));
-    if (!me || needsVerify(me)) return res.redirect(302, '/app');
+    if (!me || needsVerify(me)) return res.redirect(302, '/login');
     res.set('Cache-Control', 'no-store');
     next();
   });
@@ -7087,12 +7114,12 @@ if (fs.existsSync(dist)) {
   app.get('/download/file', (_req, res) => {
     const file = ((readFeed() || '').match(/^path:\s*(\S+)\s*$/m) || [])[1];
     if (file && /^[\w.\-]+\.exe$/.test(file) && (DL_BASE || fs.existsSync(path.join(dist, 'updates', file)))) return res.redirect(302, (DL_BASE ? DL_BASE + '/' : '/updates/') + file);
-    res.redirect(302, '/app');
+    res.redirect(302, '/');
   });
   // Android app (Aduna.apk). Put the built APK in client/public/updates/ (or in the DOWNLOAD_BASE_URL bucket) under this exact name.
   app.get('/download/android', (_req, res) => {
     if (DL_BASE || fs.existsSync(path.join(dist, 'updates', 'Aduna.apk'))) return res.redirect(302, (DL_BASE ? DL_BASE + '/' : '/updates/') + 'Aduna.apk');
-    res.redirect(302, '/app');
+    res.redirect(302, '/');
   });
   // The desktop app's update feed. With DOWNLOAD_BASE_URL set, the file addresses inside it are rewritten to point at R2.
   app.get('/updates/latest.yml', (_req, res) => {

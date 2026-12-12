@@ -24,7 +24,7 @@ export default function ToolPage({ kind }) {
     document.title = page.doc;
     let live = true;
     api('/me').then(({ user }) => { if (live) { setMe(user); setState('ready'); } }).catch((e) => {
-      if (e.status === 401) { location.replace('/app'); return; }
+      if (e.status === 401) { location.replace('/login'); return; }
       if (live) setState('error');
     });
     return () => { live = false; };
@@ -33,7 +33,7 @@ export default function ToolPage({ kind }) {
   return (
     <div className="tp-page">
       <header className="tp-head">
-        <a className="tp-back" href="/app"><Icon name="back" size={18} /><span>Back to Aduna</span></a>
+        <a className="tp-back" href="/"><Icon name="back" size={18} /><span>Back to Aduna</span></a>
       </header>
       <main className="settings-content tp-content">
         <h1>{page.title}</h1>
