@@ -618,6 +618,7 @@ function BottingCheck({ openUser }) {
           <li><b>Suspicious accounts</b> are single accounts picked by what they do, not by who they share things with: links to blocked sites, scam or ad wording, the same message again and again or in many channels, pinging everyone, a burst of messages, ads in the bio or display name, or messaging or friending many people in a day. Each one lists its reasons. Admins and creators are left out.</li>
           <li>Only messages in server channels are read. Direct messages and group chats are end-to-end encrypted, so for those only the number of different people reached counts.</li>
           <li>A strong group has a Delete accounts button. The usernames stay unavailable for a day, and signing in with one says the account was deleted for looking like botting.</li>
+          <li>Sign-ups from one browser or device less than 10 seconds apart are deleted automatically: the account made moments before is removed, the new sign-up is refused, and the usernames stay held for a day. It shows up in the Log as “auto delete for botting”. Admins, moderators and creators are never touched.</li>
           <li>The browser and device ids are only kept for accounts made since those checks went in, and the device id only for sign-ups in newer app builds. Older accounts are only caught by the other signals.</li>
           <li>Email addresses, device ids and cookies are never shown here.</li>
         </ul>

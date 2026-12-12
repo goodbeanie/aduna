@@ -728,7 +728,8 @@ function inviteLimiter(req, res, next) {
 // not count, so a person can delete their account and make another. Creator addresses are exempt. Clearing cookies gets round it; the per-address
 // hourly limit and Turnstile apply either way.
 // Any number of accounts can share a browser or app device, but the ones made within BOT_PAIR_MS of each other are flagged on the botting check,
-// where an admin can delete them (see "botting check" below). Deleting for botting keeps the usernames held for BOT_HOLD_MS: nobody can take
+// where an admin can delete them (see "botting check" below); ones made less than BOT_AUTO_MS apart are deleted on their own (see "auto delete" below).
+// Deleting for botting keeps the usernames held for BOT_HOLD_MS: nobody can take
 // them, and signing in with one says why it is gone. After that the names are free.
 const MAX_ACCOUNTS_PER_PERSON = posNum(process.env.MAX_ACCOUNTS_PER_PERSON, Infinity);
 const BOT_PAIR_MS = 60_000, BOT_HOLD_MS = 86400_000;
@@ -747,6 +748,33 @@ function botHoldLeft(name) {
   return left;
 }
 const BOT_DELETED_MSG = (left) => `These accounts looked like botting, so they were deleted. The username can be used again in about ${left > 5400_000 ? Math.ceil(left / 3600_000) + ' hours' : left > 90_000 ? Math.ceil(left / 60_000) + ' minutes' : 'a minute'}.`;
+
+// ----- auto delete for botting -----
+// Two sign-ups from one browser or app device less than BOT_AUTO_MS apart are a script, not a person. When the second one arrives, the account made
+// moments ago on that device is deleted (the same deletion as the botting check's button, with the username held for a day) and the new sign-up is
+// refused, so no second account is made either. Creators, admins, moderators and the owner of the official server are never deleted, and their
+// sign-ups always go through. A sign-up with the same username as the one just made is a double click, not a second account, and is left alone.
+// BOT_AUTO_DELETE=off turns it off. It is off in tests unless a test sets BOT_AUTO_DELETE=on.
+const BOT_AUTO_MS = 10_000;
+const BOT_SIGNUP_MSG = 'Accounts made this fast from one device look like botting, so they were deleted. Wait a minute and sign up once.';
+function botAutoDeleteOn() {
+  const v = String(process.env.BOT_AUTO_DELETE ?? '').trim().toLowerCase();
+  return v ? v !== 'off' && v !== '0' && v !== 'false' : process.env.NODE_ENV !== 'test';
+}
+async function catchBotSignup(devKey, appKey, username, email) {
+  if (!botAutoDeleteOn() || isCreatorEmail(email) || ADMINS.has(String(username).toLowerCase())) return false;
+  const t = now(), dflt = defaultServer();
+  const exempt = (u) => isAdmin(u) || isCreatorEmail(u.email) || !!u.moderator || !!(dflt && dflt.ownerId === u.id);
+  const victims = Object.values(db().users).filter((u) => !u.bot && !u.deleted && u.createdAt && t - u.createdAt <= BOT_AUTO_MS && u.createdAt <= t
+    && (u.deviceKey === devKey || (appKey && u.appDeviceKey === appKey)) && String(u.username).toLowerCase() !== String(username).toLowerCase() && !exempt(u));
+  if (!victims.length) return false;
+  const names = victims.map((u) => u.username);
+  const until = t + BOT_HOLD_MS;
+  for (const v of victims) await deleteAccount(v, { purge: true, botHold: until });
+  store.save();
+  adminLogAdd({ username: 'auto' }, 'auto delete for botting', names.join(', ').slice(0, 80), `${names.length} account${names.length === 1 ? '' : 's'} made less than ${BOT_AUTO_MS / 1000} seconds before another sign-up from the same browser or device`);
+  return true;
+}
 const ACCOUNT_LIMIT_MSG = MAX_ACCOUNTS_PER_PERSON === 1
   ? 'You already have an account on this device. Log in to it instead.'
   : `You already have ${MAX_ACCOUNTS_PER_PERSON} accounts on this device. Log in to one of them instead.`;
@@ -910,6 +938,8 @@ app.post('/api/register', authLimiter, async (req, res) => {
   if (g) googleLogins.consume(gid); // used once, before the slow password hash (see above)
   const user = newUserFromSignup({ username, email, googleSub: g ? g.profile.sub : '', passHash: await bcrypt.hash(password, 10), publicKey, encPrivKey, recovery, emailRecovery: req.body?.emailRecovery, lang: req.body?.lang, setup: req.body?.setup, deviceKey: devKey, appDeviceKey: appKey, terms: agreed });
   if (overLimit()) return res.status(403).json({ error: ACCOUNT_LIMIT_MSG, code: 'account_limit' }); // checked again after the slow password hash
+  if (usernameTaken(username)) return res.status(409).json({ error: 'Username already taken' }); // checked again too: a double click can get here twice
+  if (await catchBotSignup(devKey, appKey, username, email)) return res.status(403).json({ error: BOT_SIGNUP_MSG, code: 'bot_signup' });
   db().users[user.id] = user;
   recapCount.joined(user);
 
