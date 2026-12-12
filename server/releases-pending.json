@@ -1348,5 +1348,15 @@
       { "title": "Delete for botting", "text": "Admins can delete a flagged group from the Botting check tab. The usernames stay unavailable for a day, and signing in with one says the account was deleted for looking like botting. After the day the usernames can be used again." },
       { "title": "Apps go to log in when signed out", "text": "The desktop and Android apps now open the site address, and when you are signed out they land on the log in screen. Installed copies that still ask for /app end up in the same place." }
     ]
+  },
+  {
+    "id": "2026.12.11.6",
+    "date": "2026-12-11",
+    "title": "Bots deleted automatically, suspicious accounts list",
+    "items": [
+      { "title": "Fast sign-ups are deleted", "text": "If a second account is made from the same browser or device less than 10 seconds after the first, the first account is deleted, the new sign-up is refused, and the deleted username stays unavailable for a day. Admins, moderators and creators are never deleted. Each deletion shows in the admin Log." },
+      { "title": "Suspicious accounts on the Botting check tab", "text": "Admins now get a list of single accounts that look like bots by what they do: links to blocked sites, scam or ad wording, the same message again and again, pinging everyone, bursts of messages, ads in the bio, or messaging many people in a day. Each one shows its reasons and the message that caused it." },
+      { "title": "Botting check flags a minute, not a day", "text": "Accounts from one browser or device are now flagged as a strong group when they were made within a minute of each other. Ones made further apart show as a medium lead only if they are in the same server." }
+    ]
   }
 ]
